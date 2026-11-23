@@ -44,3 +44,14 @@ The 23 November local runtime activation is a historical PASS. On 24 November Do
 Per-cup cancellation/editing, occupied-session merge, split-group collection and no-charge close remain BLOCKED pending their separate approved contracts. Old stopped containers and SQL rollback proposals are not authorization for destructive rollback.
 
 Push and remote SHA verification are recorded after the code commit in the Git publication result. PR #50 stays open for CI/review; main is not updated.
+
+
+## Verified code publication
+
+- Code/test/rollout commit: **37204b397bf6be0f48c9fda089b5f4ae3bf80624** (fix(operations): validate cancellation ACL and guarded CRUD rollout), 30 reviewed files.
+- Pushed to origin refs/heads/be/payment-main-integration-20261119; git ls-remote exactly matched the code commit.
+- GitHub PR #50 remained OPEN and merged=false; its head SHA matched the published code commit. No merge/main push.
+- WIP verification PASS: all 84 original Backend modified/untracked file contents, four payOS files and 23 Mobile WIP file contents remain byte-identical; original Backend and Mobile porcelain state also unchanged. Four payOS files remain intentionally unstaged.
+- CI snapshot at the code commit: gitleaks and Trivy config/filesystem PASS; other build/service/CodeQL jobs still running. Dependency review (PR) FAIL annotation explicitly says the repository does not support dependency review / Dependency graph needs enabling at repository security settings. Do not remove/bypass that check. No claim of all-green CI.
+- The documentation-only follow-up commit records this result; no source/test behavior changed after the successful 1,031 PASS / 69 SKIP regression. The final branch SHA is verified again after that push and reported to the user.
+- Current local runtime/device remain deferred. No database, credentials, tunnel/provider activation, destructive cleanup or Mobile publication by this Git task.
