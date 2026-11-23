@@ -1,5 +1,45 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+// Device acceptance fixture (`--crud --device-hold`): seeds labelled TEST sessions in the disposable stack, then holds it
+// so a real phone can drive the CRUD screens. Never touches the operating Docker stack; no Flutter test is run here.
+// Credentials go to a private file outside the repository and are never printed.
+export async function runDeviceFixtureFlow(c) {
+ const {request,open,add,barista,branch,report,until,base,staffPassword,tenantCode}=c;
+ const key=prefix=>prefix+'-'+crypto.randomUUID();
+ const admitted=async o=>until(async()=>{const rows=(await request('GET','/api/v1/kitchen/queue',barista,null,null,200)).data;return rows.find(t=>t.orderId===o.id);},'device fixture ticket admission');
+ const seeded=[];
+ const seed=async(code,purpose,{orders=2,accept=false}={})=>{
+  const session=await open(code),made=[];
+  for(let i=0;i<orders;i++)made.push(await add(session));
+  for(const order of made)await admitted(order);
+  if(accept){const ticket=await admitted(made[0]);await request('POST','/api/v1/kitchen/barista/tickets/'+ticket.id+'/accept',barista,{expectedStatus:'Pending',expectedRemakeCount:0},key('accept'),200);}
+  seeded.push({table:code,purpose,orders:made.map(o=>o.orderCode)});
+ };
+ await seed('TEST-GIAM-GIA-1','Discount VND/%/remove, review after cart change');
+ await seed('TEST-GIAM-GIA-2','Second discount session (spare)');
+ await seed('TEST-HUY-DON-1','Cancel whole order before Bar: expected success');
+ await seed('TEST-HUY-DON-2','Cancel with lost ACK / retry (toggle USB reverse during send)');
+ await seed('TEST-SAU-BAR','Barista already accepted first order: cancel must be refused',{accept:true});
+ report('Device fixture: 5 labelled TEST sessions seeded in the disposable stack (no operating data)');
+
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'aicos-device-test-'));
+ const stop=path.join(dir,'STOP'),info=path.join(dir,'connection.json');
+ const port=Number(new URL(base).port);
+ await fs.writeFile(info,JSON.stringify({gatewayBase:base,hostPort:port,tenantCode,login:'cashier@billstack.invalid',password:staffPassword,branchName:'Test Branch',otherLogins:['barista@billstack.invalid (same password)','cashier2@billstack.invalid (same password)'],fixtures:seeded,stopFile:stop,holdMinutes:Number(process.env.AICOS_DEVICE_HOLD_MINUTES||90)},null,2));
+ console.log('DEVICE-READY port='+port+' tenant='+tenantCode+' info='+info);
+ console.log('DEVICE-HOLD create the STOP file in the same folder to tear down this disposable stack.');
+ const deadline=Date.now()+Number(process.env.AICOS_DEVICE_HOLD_MINUTES||90)*60000;
+ while(Date.now()<deadline){
+  if(await fs.access(stop).then(()=>true,()=>false)){console.log('DEVICE-STOP requested');break;}
+  await new Promise(r=>setTimeout(r,2000));
+ }
+ await fs.rm(info,{force:true});
+ report('Device hold finished; disposable stack will be removed by the runner cleanup');
+}
 
 // Only called by the labelled, cluster-guarded disposable stack runner.
 export async function runTableCrudFlow(c) {

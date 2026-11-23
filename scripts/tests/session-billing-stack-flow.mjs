@@ -3,7 +3,7 @@ import {startSessionQrUi} from './session-qr-ui-flow.mjs';
 import {precheckContracts} from './cash-precheck-flow.mjs';
 import {dashboardSnapshot, dashboardFinalChecks} from './cashier-dashboard-flow.mjs';
 import {runOperationsFlow} from './table-transfer-split-flow.mjs';
-import {runTableCrudFlow} from './table-crud-flow.mjs';
+import {runTableCrudFlow,runDeviceFixtureFlow} from './table-crud-flow.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -44,6 +44,7 @@ export async function runFlow(c){
  const orderBody=(s,quantity=1)=>({branchId:branch.id,type:'DineIn',tableId:s.table.id,tableNumber:s.table.tableCode,tableQrToken:s.table.qrToken,expectedSessionId:s.session,items:[{productId:product.id,quantity}]});
  async function add(s,quantity=1){return (await request('POST','/api/v1/orders',cashier,orderBody(s,quantity),'order-'+crypto.randomUUID(),201)).data;}
  const bill=async(s)=>(await request('GET','/api/v1/payments/bills?sessionId='+s.session,cashier,null,null,200)).data;
+ if(c.deviceMode){await runDeviceFixtureFlow({...c,request,open,add,barista,branch,staffPassword,tenantCode:'billtest-'+stamp});return;}
  if(c.crudMode){await runTableCrudFlow({...c,request,open,add,bill,cashier,cashier2,barista,owner,branch,staffPassword});return;}
  const collect=(b,who=cashier,key='cash-'+crypto.randomUUID())=>request('POST','/api/v1/payments/bills/'+b.id+'/payments/cash',who,{sessionId:b.sessionId,fingerprint:b.fingerprint,amountTendered:200000,confirmReceived:true},key);
  async function synced(s){return until(async()=>{const b=await bill(s);return b.orderingAcknowledged&&b;},'durable paid sync',75);}

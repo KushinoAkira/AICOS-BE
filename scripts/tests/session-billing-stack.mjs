@@ -11,6 +11,7 @@ import {runBaristaFlow} from './barista-stack-flow.mjs';
 import {validateCrudPrerequisite} from './crud-prerequisite-migration.mjs';
 const baristaMode=process.argv.includes('--barista');
 const crudMode=process.argv.includes('--crud');
+const deviceMode=crudMode&&process.argv.includes('--device-hold');
 const takeawayOnly=process.argv.includes('--takeaway-only');
 const operationsMode=process.argv.includes('--operations');
 const precheckMode=process.argv.includes('--precheck');
@@ -19,6 +20,16 @@ const requireShift=process.argv.includes('--require-shift');
 const mobileRoot=process.env.AICOS_MOBILE_WORKSPACE||path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../AICOS-Mobile');
 const cashierMode=process.argv.includes('--cashier')||operationsMode||dashboardMode;
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
+// Preflight before any temp dir, Docker network or container exists: the Flutter live tests live in the separate Mobile repository.
+if(!baristaMode&&!deviceMode){
+ const flutterBat='C:/src/flutter/bin/flutter.bat',fixtures=['test/session_bill_live_stack_test.dart',...(crudMode?['test/table_crud_live_stack_test.dart']:[])];
+ const missing=[];
+ const exists=async p=>fs.access(p).then(()=>true,()=>false);
+ if(!await exists(path.join(mobileRoot,'pubspec.yaml')))missing.push('Mobile workspace not found at "'+mobileRoot+'". Set AICOS_MOBILE_WORKSPACE to a checkout of the AICOS-Mobile repository (a plain clone of Mobile main does not contain every live-stack test).');
+ else for(const f of fixtures)if(!await exists(path.join(mobileRoot,f)))missing.push('Mobile fixture "'+f+'" is missing in "'+mobileRoot+'". It may exist only in an unpublished Mobile working tree; choose that workspace with AICOS_MOBILE_WORKSPACE.');
+ if(!await exists(flutterBat))missing.push('Flutter SDK not found at '+flutterBat+' (path used by the flow scripts).');
+ if(missing.length){console.error('PREFLIGHT FAIL (no Docker network, container or database was created):\n- '+missing.join('\n- '));process.exit(2);}
+}
 const purpose='session-bill-e2e',suffix=crypto.randomBytes(5).toString('hex'),network='aicos-bill-e2e-'+suffix;
 const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'aicos-bill-e2e-'));
 const containers=[],checks=[],serviceIds={};let cluster,pg,gateway,base;
@@ -206,7 +217,8 @@ try{
  gateway=serviceIds.gateway;const inspection=JSON.parse(await docker(['inspect',gateway]))[0];const binding=inspection.NetworkSettings.Ports['8080/tcp'][0];assert.equal(binding.HostIp,'127.0.0.1');base='http://127.0.0.1:'+binding.HostPort;
  await until(async()=>{const r=await fetch(base+'/api/v1/identity/public/subscription-plans');return r.status===200;},'Gateway Identity');
  await docker(['run','--rm','--network',network,'--mount','type=bind,src='+tools+',dst=/testtools,readonly','--entrypoint','dotnet','aicos-main/identity:local','/testtools/AICOS.Billing.StackTools.dll','health']);report('Eight services live/ready/Swagger; Gateway metadata/live (ready/Swagger N/A by source)');
- const ctx={base,userPassword,webhook,sql,databases,report,until,docker,run,serviceIds,redis,temporary,root,checks,cashierMode,operationsMode,dashboardMode,requireShift,mobileRoot,precheckMode,takeawayOnly,crudMode};if(baristaMode){await runBaristaFlow(ctx);await sql(databases.kitchen,await fs.readFile(path.join(root,'docs/migrations/barista-workflow/90_rollback.EMPTY_ONLY.sql'),'utf8'),{schema:'kitchen',approval:'rollback',deny:true});report('Nonempty Barista acceptance/print audit rollback refused');}else await runFlow(ctx);
+ const ctx={base,userPassword,webhook,sql,databases,report,until,docker,run,serviceIds,redis,temporary,root,checks,cashierMode,operationsMode,dashboardMode,requireShift,mobileRoot,precheckMode,takeawayOnly,crudMode,deviceMode};if(baristaMode){await runBaristaFlow(ctx);await sql(databases.kitchen,await fs.readFile(path.join(root,'docs/migrations/barista-workflow/90_rollback.EMPTY_ONLY.sql'),'utf8'),{schema:'kitchen',approval:'rollback',deny:true});report('Nonempty Barista acceptance/print audit rollback refused');}else await runFlow(ctx);
+ if(!deviceMode){
  if(operationsMode){for(const schema of ['ordering','kitchen','payment'])await sql(databases[schema],await fs.readFile(path.join(baselines,schema+'.operations.down.sql'),'utf8'),{deny:true});report('Nonempty transfer/split audit and used routing rollback refused');}
  if(cashierMode){await sql(databases.payment,await fs.readFile(path.join(baselines,'payment.cashier.down.sql'),'utf8'),{deny:true});await sql(databases.reporting,await fs.readFile(path.join(baselines,'reporting.cashier.down.sql'),'utf8'),{deny:true});report('Nonempty cashier ledger and Reporting inbox rollback refused');}
  if(!takeawayOnly){await sql(databases.payment,await script('90_payments_rollback.sql'),{schema:'payment',approval:'rollback',deny:true});report('Nonempty financial rollback rejected; received money/audit retained');}
@@ -219,11 +231,12 @@ try{
  }report('Paid ledger/attempts/audit and Ordering sessions/orders restored exactly into separate copies');
  assert.equal(await snapshot(existing),before);report('All preexisting container IDs/images/start times/status/restart counts unchanged');
  console.log('RESULT '+checks.filter(x=>x.status==='PASS').length+' PASS; '+checks.filter(x=>x.status==='BLOCKED').length+' BLOCKED');
+}
 }catch(error){console.log('FAIL '+error.message);checks.push({name:error.message,status:'FAIL'});process.exitCode=1;
  // Container logs stay in ephemeral containers. Do not dump secrets or authorization bodies.
  if(error.detail){let diagnostic=error.detail;for(const value of [adminPassword,userPassword,cancellationKey,printerKey,jwt,machine,admission,webhook,printerKey,...Object.values(passwords)])diagnostic=diagnostic.replaceAll(value,'[redacted]');console.log('Diagnostic: '+diagnostic.replace(/eyJ[A-Za-z0-9_.-]{40,}/g,'[redacted token]').slice(-2500));}
 }finally{
- await fs.writeFile(path.join(root,'docs',crudMode?'TABLE_CRUD_E2E_EVIDENCE.json':process.env.AICOS_TAKEAWAY_QR_TEST==='true'?'TAKEAWAY_QR_E2E_EVIDENCE.json':precheckMode?(requireShift?'CASH_PRECHECK_E2E_EVIDENCE.json':'CASH_PRECHECK_OFF_EVIDENCE.json'):dashboardMode?(requireShift?'CASHIER_DASHBOARD_ENFORCED_EVIDENCE.json':'CASHIER_DASHBOARD_E2E_EVIDENCE.json'):baristaMode?'BARISTA_STACK_TEST_EVIDENCE.json':operationsMode?'TABLE_TRANSFER_SPLIT_E2E_EVIDENCE.json':cashierMode?'CASHIER_SHIFT_STACK_TEST_EVIDENCE.json':'SESSION_BILL_STACK_TEST_EVIDENCE.json'),JSON.stringify({cluster,checks,operatingContainersUnchanged:await snapshot(existing)===before,qr:'Mock only; not bank verification'},null,2)+'\n');
+ if(!deviceMode)await fs.writeFile(path.join(root,'docs',crudMode?'TABLE_CRUD_E2E_EVIDENCE.json':process.env.AICOS_TAKEAWAY_QR_TEST==='true'?'TAKEAWAY_QR_E2E_EVIDENCE.json':precheckMode?(requireShift?'CASH_PRECHECK_E2E_EVIDENCE.json':'CASH_PRECHECK_OFF_EVIDENCE.json'):dashboardMode?(requireShift?'CASHIER_DASHBOARD_ENFORCED_EVIDENCE.json':'CASHIER_DASHBOARD_E2E_EVIDENCE.json'):baristaMode?'BARISTA_STACK_TEST_EVIDENCE.json':operationsMode?'TABLE_TRANSFER_SPLIT_E2E_EVIDENCE.json':cashierMode?'CASHIER_SHIFT_STACK_TEST_EVIDENCE.json':'SESSION_BILL_STACK_TEST_EVIDENCE.json'),JSON.stringify({cluster,checks,operatingContainersUnchanged:await snapshot(existing)===before,qr:'Mock only; not bank verification'},null,2)+'\n');
  if(process.exitCode && dashboardMode && process.argv.includes('--keep-failed-test')){console.log('Retained only this labelled disposable test stack for diagnosis: '+network);}
  else {
  for(const id of containers.reverse()){const x=JSON.parse(await docker(['inspect',id]))[0];assert.equal(x.Config.Labels['aicos.purpose'],purpose);assert.deepEqual(Object.keys(x.NetworkSettings.Networks),[network]);await docker(['rm','-f',id]);}
