@@ -25,3 +25,11 @@ docs/proposals/order-cancellation/*SHA256SUMS.txt text eol=lf
 src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/*OrderingSafeOrderCancellation*.cs text eol=lf
 src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/*KitchenSafeOrderCancellation*.cs text eol=lf
 src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/KitchenOperationsDbContextModelSnapshot.cs text eol=lf
+
+# Canonical LF for reviewed table transfer/split SQL and portable checksums.
+docs/migrations/table-transfer-split/*.sql text eol=lf
+docs/migrations/table-transfer-split/SHA256SUMS.txt text eol=lf
+
+# Guarded CRUD prerequisite proposal and reviewed hashes.
+docs/proposals/crud-prerequisites/*.sql text eol=lf
+docs/proposals/crud-prerequisites/*SHA256SUMS.txt text eol=lf

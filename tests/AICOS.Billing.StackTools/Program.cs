@@ -113,8 +113,11 @@ if(args is ["scripts",var path])
     using var reporting=new ReportingAnalyticsDbContext(Options<ReportingAnalyticsDbContext>("reporting",offline));
     using var workforce=new WorkforceSchedulingDbContext(Options<WorkforceSchedulingDbContext>("workforce",offline));
     using var customer=new CustomerEngagementDbContext(Options<CustomerEngagementDbContext>("customer",offline));
+    // Apriori precedes SessionCheckout; post.sql cannot add it when starting after checkout.
+    File.WriteAllText(Path.Combine(path,"ordering.apriori.baseline.sql"),order.GetService<IMigrator>().GenerateScript("0","20261106183340_OrderingCupFulfillmentFoundation"));
+    File.WriteAllText(Path.Combine(path,"ordering.apriori.sql"),order.GetService<IMigrator>().GenerateScript("20261106183340_OrderingCupFulfillmentFoundation","20261113093202_OrderBasketsAssociationRules",MigrationsSqlGenerationOptions.Idempotent | MigrationsSqlGenerationOptions.NoTransactions));
     var models=new Dictionary<string,object>();
-    foreach(var (name,db,to) in new (string,DbContext,string?)[]{("reporting",reporting,null),("workforce",workforce,null),("identity",identity,null),("customer",customer,null),("menu",menu,null),("table_reservation",table,null),("ordering",order,"20261106183340_OrderingCupFulfillmentFoundation"),("kitchen",kitchen,null),("payment",payment,"20261021102642_ConstraintsAndIndexes")})
+    foreach(var (name,db,to) in new (string,DbContext,string?)[]{("reporting",reporting,null),("workforce",workforce,null),("identity",identity,null),("customer",customer,null),("menu",menu,null),("table_reservation",table,null),("ordering",order,"20261113093202_OrderBasketsAssociationRules"),("kitchen",kitchen,null),("payment",payment,"20261021102642_ConstraintsAndIndexes")})
     {
         File.WriteAllText(Path.Combine(path,name+".sql"),db.GetService<IMigrator>().GenerateScript("0",to));
         if (name is "ordering" or "payment")

@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {runFlow} from './session-billing-stack-flow.mjs';
 import {runBaristaFlow} from './barista-stack-flow.mjs';
+import {validateCrudPrerequisite} from './crud-prerequisite-migration.mjs';
 const baristaMode=process.argv.includes('--barista');
+const crudMode=process.argv.includes('--crud');
 const takeawayOnly=process.argv.includes('--takeaway-only');
 const operationsMode=process.argv.includes('--operations');
 const precheckMode=process.argv.includes('--precheck');
@@ -21,7 +23,7 @@ const purpose='session-bill-e2e',suffix=crypto.randomBytes(5).toString('hex'),ne
 const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'aicos-bill-e2e-'));
 const containers=[],checks=[],serviceIds={};let cluster,pg,gateway,base;
 const secret=()=>crypto.randomBytes(32).toString('hex');
-const printerKey=secret();
+const printerKey=secret(),cancellationKey=secret();
 const adminPassword=secret(),userPassword='Test-Aa1!'+secret(),jwt=secret(),machine=secret(),admission=secret(),webhook=secret();
 const services=[['identity','IdentityOrganization','AICOS.IdentityOrganization.Api','identity'],['menu','MenuCatalog','AICOS.MenuCatalog.Api','menu'],['table','TableReservation','AICOS.TableReservation.Api','table_reservation'],['order','Ordering','AICOS.Ordering.Api','ordering'],['kitchen','KitchenOperations','AICOS.KitchenOperations.Api','kitchen'],['payment','Payments','AICOS.Payments.Api','payment'],['reporting','ReportingAnalytics','AICOS.ReportingAnalytics.Api','reporting'],['workforce','WorkforceScheduling','AICOS.WorkforceScheduling.Api','workforce'],['gateway',null,'AICOS.Gateway',null]];
 const databases=Object.fromEntries(services.filter(s=>s[3]).map(([name,,,schema])=>[schema,schema==='payment'?'aicos_billflow_test':'aicos_billstack_'+schema]));
@@ -43,7 +45,7 @@ async function guard(){
 }
 async function sql(db,text,{schema,approval,user='bill_stack_admin',deny=false}={}){
  text=text.replace(/\uFEFF/g,''); // EF exports may carry a UTF-8 BOM after session guard statements.
- await guard();assert.ok(Object.values(databases).includes(db)||db.startsWith('aicos_billstack_restore_')||db==='postgres');
+ await guard();assert.ok(Object.values(databases).includes(db)||db.startsWith('aicos_billstack_restore_')||db==='postgres'||crudMode&&db==='aicos_ordering');
  const env={},args=['exec','-i'];if(user!=='bill_stack_admin'){env.PGPASSWORD=passwords[schema];args.push('-e','PGPASSWORD');}
  args.push(pg,'psql','-X','-v','ON_ERROR_STOP=1','-U',user,'-d',db,'-Atq');if(user!=='bill_stack_admin')args.push('-h','127.0.0.1');
  const settings=schema?"SET aicos.expected_database='"+db+"'; SET aicos.expected_schema='"+schema+"'; ":'';
@@ -77,6 +79,7 @@ try{
   await sql(db,await fs.readFile(path.join(baselines,baristaMode&&schema==='kitchen'?'kitchen.pre-barista.sql':schema+'.sql'),'utf8'));
   await sql(db,'GRANT USAGE ON SCHEMA '+schema+' TO '+role(schema)+'; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA '+schema+' TO '+role(schema)+'; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA '+schema+' TO '+role(schema)+'; REVOKE ALL ON '+schema+'.__ef_migrations_history FROM '+role(schema)+';');
  }
+ if(crudMode)await validateCrudPrerequisite({sql,docker,pg,databases,baselines,root,cluster,report});
  if(cashierMode){
   const clone='aicos_billstack_restore_reporting';await docker(['exec',pg,'pg_dump','-U','bill_stack_admin','-Fc','-d',databases.reporting,'-f','/tmp/reporting-before.dump']);await sql('postgres','CREATE DATABASE '+clone+';');await docker(['exec',pg,'pg_restore','-U','bill_stack_admin','-d',clone,'/tmp/reporting-before.dump']);
   await sql(clone,await fs.readFile(path.join(baselines,'reporting.cashier.down.sql'),'utf8'));await sql(clone,await fs.readFile(path.join(baselines,'reporting.cashier.sql'),'utf8'));assert.equal(await sql(clone,'SELECT count(*) FROM reporting.collection_facts;'),'0');report('Reporting empty inbox backup/restore/rollback/reapply verified on clone');
@@ -155,6 +158,17 @@ try{
  if(baristaMode){
   const env={BARISTA_PRINT_TEST_KEY:printerKey};const id=await docker(['run','-d','--name',network+'-printer','--label','aicos.purpose='+purpose,'--network',network,'--network-alias','printer','-e','BARISTA_PRINT_TEST_KEY','--mount','type=bind,src='+tools+',dst=/testtools,readonly','--entrypoint','dotnet','aicos-main/identity:local','/testtools/AICOS.Billing.StackTools.dll','test-printer'],{env});containers.push(id);
  }
+ if(crudMode){
+  assert.equal(await sql(databases.ordering,"SELECT has_table_privilege('ordering_svc','ordering.table_transfer_operations','SELECT');"),'f');
+  await sql(databases.ordering,'GRANT SELECT ON ordering.table_transfer_operations TO ordering_svc;');
+  await sql(databases.ordering,'GRANT SELECT,INSERT ON ordering.session_discount_events TO ordering_svc; GRANT UPDATE(discount_amount,updated_at_utc,updated_by) ON ordering.orders TO ordering_svc; GRANT SELECT,INSERT ON ordering.order_cancellation_operations TO ordering_svc; GRANT UPDATE(state,reason_code,after_json,next_attempt_at_utc,completed_at_utc,legacy_published_at_utc,attempts,version) ON ordering.order_cancellation_operations TO ordering_svc;');
+  await sql(databases.kitchen,'REVOKE ALL ON kitchen.order_cancellation_receipts FROM kitchen_svc; GRANT SELECT,INSERT ON kitchen.order_cancellation_receipts TO kitchen_svc; GRANT UPDATE(state,reason_code,completed_at_utc) ON kitchen.order_cancellation_receipts TO kitchen_svc;');
+  for(const [schema,table] of [['ordering','session_discount_events'],['ordering','order_cancellation_operations'],['kitchen','order_cancellation_receipts']]){
+   assert.equal(await sql(databases[schema],"SELECT has_table_privilege('"+role(schema)+"','"+schema+"."+table+"','DELETE');"),'f');
+   await sql(databases[schema],'DELETE FROM '+schema+'.'+table+' WHERE false;',{schema,user:role(schema),deny:true});
+  }
+  report('CRUD least-privilege audit/receipt ACL: API rights granted; DELETE denied on all three new tables');
+ }
  const redis=await create('redis','redis:7-alpine',['--tmpfs','/data:rw']);
  if(operationsMode){
   const folder=path.join(root,'docs/migrations/table-transfer-split');
@@ -176,6 +190,9 @@ try{
   console.log('Preparing TEST '+name);const output=path.join(temporary,name);await publish(folder?'src/Services/'+folder+'/'+assembly:'src/Gateway/'+assembly,output);
   const env={ASPNETCORE_ENVIRONMENT:'Development',Database__MigrateOnStartup:'false',Seed__DemoPlans:'false',Swagger__Enabled:'true',Jwt__SigningKey:jwt,Jwt__Issuer:'aicos-billstack-test',Jwt__Audience:'aicos-billstack-clients',ConnectionStrings__Redis:'redis:6379',SessionBilling__Enabled:'true',SessionBilling__MachineKey:machine,SessionBilling__AllowTestProviders:'true',SessionBilling__TestWebhookSecret:webhook,SessionBilling__DispatcherEnabled:'true',Serilog__MinimumLevel__Default:'Warning',RateLimiting__PermitLimitPerMinute:'10000',RateLimiting__AuthPermitLimitPerMinute:'100'};
   for(const [n,,,s] of services){if(n!=='gateway'){const key={identity:'Identity',menu:'Menu',table:'Table',order:'Order',kitchen:'Kitchen',payment:'Payment',reporting:'Reporting',workforce:'Workforce'}[n];env['Services__'+key+'__BaseUrl']='http://'+n+':8080';env['ReverseProxy__Clusters__'+n+'__Destinations__primary__Address']='http://'+n+':8080';}}
+  if(crudMode&&(name==='order'||name==='kitchen')){env.OrderCancellation__GuardEnabled='true';env.OrderCancellation__MachineKey=cancellationKey;}
+  if(crudMode&&name==='order'){env.Apriori__BackgroundEnabled='false';env.SessionDiscount__Enabled='true';env.SessionDiscount__GuardEnabled='true';env.OrderCancellation__Enabled='true';env.OrderCancellation__DispatcherEnabled='true';}
+  if(crudMode&&name==='kitchen'){env.BaristaWorkflow__Enabled='true';env.BaristaWorkflow__WorkerEnabled='false';}
   if(operationsMode){env.TableTransfer__Enabled='true';env.TableTransfer__MachineKey=machine;env.SplitBill__Enabled='true';}
   if(cashierMode){env.CashierShifts__RequireOpenForCash=String(requireShift);env.CashierShifts__Enabled='true';env.CashierShifts__MachineKey=machine;}
   if(name==='payment'&&process.env.AICOS_TAKEAWAY_QR_TEST==='true'){env.TakeawayQr__Enabled='true';env.TakeawayQr__AllowTestProvider='true';env.Payments__MockWebhookSecret=webhook;}
@@ -189,7 +206,7 @@ try{
  gateway=serviceIds.gateway;const inspection=JSON.parse(await docker(['inspect',gateway]))[0];const binding=inspection.NetworkSettings.Ports['8080/tcp'][0];assert.equal(binding.HostIp,'127.0.0.1');base='http://127.0.0.1:'+binding.HostPort;
  await until(async()=>{const r=await fetch(base+'/api/v1/identity/public/subscription-plans');return r.status===200;},'Gateway Identity');
  await docker(['run','--rm','--network',network,'--mount','type=bind,src='+tools+',dst=/testtools,readonly','--entrypoint','dotnet','aicos-main/identity:local','/testtools/AICOS.Billing.StackTools.dll','health']);report('Eight services live/ready/Swagger; Gateway metadata/live (ready/Swagger N/A by source)');
- const ctx={base,userPassword,webhook,sql,databases,report,until,docker,run,serviceIds,redis,temporary,root,checks,cashierMode,operationsMode,dashboardMode,requireShift,mobileRoot,precheckMode,takeawayOnly};if(baristaMode){await runBaristaFlow(ctx);await sql(databases.kitchen,await fs.readFile(path.join(root,'docs/migrations/barista-workflow/90_rollback.EMPTY_ONLY.sql'),'utf8'),{schema:'kitchen',approval:'rollback',deny:true});report('Nonempty Barista acceptance/print audit rollback refused');}else await runFlow(ctx);
+ const ctx={base,userPassword,webhook,sql,databases,report,until,docker,run,serviceIds,redis,temporary,root,checks,cashierMode,operationsMode,dashboardMode,requireShift,mobileRoot,precheckMode,takeawayOnly,crudMode};if(baristaMode){await runBaristaFlow(ctx);await sql(databases.kitchen,await fs.readFile(path.join(root,'docs/migrations/barista-workflow/90_rollback.EMPTY_ONLY.sql'),'utf8'),{schema:'kitchen',approval:'rollback',deny:true});report('Nonempty Barista acceptance/print audit rollback refused');}else await runFlow(ctx);
  if(operationsMode){for(const schema of ['ordering','kitchen','payment'])await sql(databases[schema],await fs.readFile(path.join(baselines,schema+'.operations.down.sql'),'utf8'),{deny:true});report('Nonempty transfer/split audit and used routing rollback refused');}
  if(cashierMode){await sql(databases.payment,await fs.readFile(path.join(baselines,'payment.cashier.down.sql'),'utf8'),{deny:true});await sql(databases.reporting,await fs.readFile(path.join(baselines,'reporting.cashier.down.sql'),'utf8'),{deny:true});report('Nonempty cashier ledger and Reporting inbox rollback refused');}
  if(!takeawayOnly){await sql(databases.payment,await script('90_payments_rollback.sql'),{schema:'payment',approval:'rollback',deny:true});report('Nonempty financial rollback rejected; received money/audit retained');}
@@ -204,9 +221,9 @@ try{
  console.log('RESULT '+checks.filter(x=>x.status==='PASS').length+' PASS; '+checks.filter(x=>x.status==='BLOCKED').length+' BLOCKED');
 }catch(error){console.log('FAIL '+error.message);checks.push({name:error.message,status:'FAIL'});process.exitCode=1;
  // Container logs stay in ephemeral containers. Do not dump secrets or authorization bodies.
- if(error.detail){let diagnostic=error.detail;for(const value of [adminPassword,userPassword,jwt,machine,admission,webhook,printerKey,...Object.values(passwords)])diagnostic=diagnostic.replaceAll(value,'[redacted]');console.log('Diagnostic: '+diagnostic.replace(/eyJ[A-Za-z0-9_.-]{40,}/g,'[redacted token]').slice(-2500));}
+ if(error.detail){let diagnostic=error.detail;for(const value of [adminPassword,userPassword,cancellationKey,printerKey,jwt,machine,admission,webhook,printerKey,...Object.values(passwords)])diagnostic=diagnostic.replaceAll(value,'[redacted]');console.log('Diagnostic: '+diagnostic.replace(/eyJ[A-Za-z0-9_.-]{40,}/g,'[redacted token]').slice(-2500));}
 }finally{
- await fs.writeFile(path.join(root,'docs',process.env.AICOS_TAKEAWAY_QR_TEST==='true'?'TAKEAWAY_QR_E2E_EVIDENCE.json':precheckMode?(requireShift?'CASH_PRECHECK_E2E_EVIDENCE.json':'CASH_PRECHECK_OFF_EVIDENCE.json'):dashboardMode?(requireShift?'CASHIER_DASHBOARD_ENFORCED_EVIDENCE.json':'CASHIER_DASHBOARD_E2E_EVIDENCE.json'):baristaMode?'BARISTA_STACK_TEST_EVIDENCE.json':operationsMode?'TABLE_TRANSFER_SPLIT_E2E_EVIDENCE.json':cashierMode?'CASHIER_SHIFT_STACK_TEST_EVIDENCE.json':'SESSION_BILL_STACK_TEST_EVIDENCE.json'),JSON.stringify({cluster,checks,operatingContainersUnchanged:await snapshot(existing)===before,qr:'Mock only; not bank verification'},null,2)+'\n');
+ await fs.writeFile(path.join(root,'docs',crudMode?'TABLE_CRUD_E2E_EVIDENCE.json':process.env.AICOS_TAKEAWAY_QR_TEST==='true'?'TAKEAWAY_QR_E2E_EVIDENCE.json':precheckMode?(requireShift?'CASH_PRECHECK_E2E_EVIDENCE.json':'CASH_PRECHECK_OFF_EVIDENCE.json'):dashboardMode?(requireShift?'CASHIER_DASHBOARD_ENFORCED_EVIDENCE.json':'CASHIER_DASHBOARD_E2E_EVIDENCE.json'):baristaMode?'BARISTA_STACK_TEST_EVIDENCE.json':operationsMode?'TABLE_TRANSFER_SPLIT_E2E_EVIDENCE.json':cashierMode?'CASHIER_SHIFT_STACK_TEST_EVIDENCE.json':'SESSION_BILL_STACK_TEST_EVIDENCE.json'),JSON.stringify({cluster,checks,operatingContainersUnchanged:await snapshot(existing)===before,qr:'Mock only; not bank verification'},null,2)+'\n');
  if(process.exitCode && dashboardMode && process.argv.includes('--keep-failed-test')){console.log('Retained only this labelled disposable test stack for diagnosis: '+network);}
  else {
  for(const id of containers.reverse()){const x=JSON.parse(await docker(['inspect',id]))[0];assert.equal(x.Config.Labels['aicos.purpose'],purpose);assert.deepEqual(Object.keys(x.NetworkSettings.Networks),[network]);await docker(['rm','-f',id]);}

@@ -1,5 +1,16 @@
 # Safe order cancellation — proposal, NOT deployed
 
+## Local SQL gate checkpoint - 23 November 2026
+
+The user separately approved the eight-file local SQL gate. **8/8 stages PASS**, with fresh protected backup, isolated restore drill, checksum and preflight checks before execution. Only Docker cluster **7703616372368646182**, databases **aicos_ordering / aicos_kitchen**, was changed. Six empty tables / 79 columns were added; all **23 original business tables / 208 rows** and raw metadata of all 25 original tables are unchanged. Four EF history markers were added. Effective ACL, PK/FK/CHECK/index verification PASS.
+
+**Runtime remains OFF.** Only the existing PostgreSQL started; 14 other existing containers remain stopped with unchanged identity/image/start time. No API activation, real cancellation/discount/payment, credentials change, automatic rollback, Windows PostgreSQL change, commit/push or PR merge. SQL approval does not include the separate image/machine-key/feature/runtime gate. Before a later approved startup, set Apriori__BackgroundEnabled=false and retain MigrateOnStartup=false.
+
+Latest isolated CRUD Gateway E2E: **26 PASS groups / 1 policy BLOCKED**, including one real-HTTP Flutter test; focused Backend regression **51 PASS / 0 SKIP** and exact cancellation SQL PostgreSQL **1 PASS**. Flutter full **752 PASS / 10 SKIP**, analyzer 0 issues. No physical-phone or actual Web FE proof.
+
+See docs/TABLE_CRUD_LOCAL_GATE_RESULT_20261123.md, docs/TABLE_CRUD_E2E_EVIDENCE.json and docs/TABLE_CRUD_REMAINING_CONTRACTS_FOR_APPROVAL.md. Older deployment/schema observations below describe the pre-gate state.
+
+
 User approved automatic whole-order cancellation only before Bar acceptance/preparation and without claimed cups. This implementation restricts the first rollout further to **unpaid Staff Dine-in / WholeOrder**, no voucher/promotion and no checkout fence. CupV1, per-item cancellation, after-preparation overrides and refunds remain blocked.
 
 Two additive EF migrations, one table per owning service, no cross-service FK:
