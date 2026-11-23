@@ -111,6 +111,13 @@ r=$(call POST /api/v1/identity/users "$BRAND" "{\"fullName\":\"Thu Ngan\",\"emai
 check "cashier account created" 201 "$(status_of "$r")"
 r=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"cashier-$STAMP@example.com\",\"password\":\"$BRAND_PASSWORD\"}")
 CASHIER=$(body_of "$r" | json_field accessToken)
+# Cash collection re-reads the account (cashier precheck) and refuses a cashier who still has to change the
+# first password (403 cashier.actor_changed, before the amount is validated). A real cashier does this once at first sign-in.
+CASHIER_PASSWORD="${BRAND_PASSWORD}-Changed1!"
+r=$(call POST /api/v1/identity/auth/change-password "$CASHIER" "{\"currentPassword\":\"$BRAND_PASSWORD\",\"newPassword\":\"$CASHIER_PASSWORD\",\"confirmNewPassword\":\"$CASHIER_PASSWORD\"}")
+check "the cashier changes the first password" 204 "$(status_of "$r")"
+r=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"cashier-$STAMP@example.com\",\"password\":\"$CASHIER_PASSWORD\"}")
+CASHIER=$(body_of "$r" | json_field accessToken)
 
 r=$(call GET /api/v1/payments/providers/enabled "$CASHIER")
 check "the Mock payment provider is enabled" 200 "$(status_of "$r")"
