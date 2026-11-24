@@ -41,6 +41,8 @@ public sealed class SessionBillHarness : IDisposable
     public bool EnableSplitBill, EnableTableTransfer;
     public bool EnableSessionDiscount;
     public bool EnableSafeCancellation;
+    public bool EnableNoChargeClose;
+    public bool EnableSeatingLink;
     public AICOS.Ordering.Api.Features.OrderCancellation.IKitchenCancellationClient? CancellationClient;
     public IDiscountActorVerifier? DiscountActor;
     public string AddTransferTarget(string code) => _tables.Add(Tenant,Branch,code);
@@ -67,6 +69,8 @@ public sealed class SessionBillHarness : IDisposable
         ["OrderCancellation:GuardEnabled"] = EnableSafeCancellation.ToString(),
         ["OrderCancellation:DispatcherEnabled"] = "false",
         ["OrderCancellation:MachineKey"] = CancellationKey,
+        ["SessionNoChargeClose:Enabled"] = EnableNoChargeClose.ToString(),
+        ["TableSeatingLink:Enabled"] = EnableSeatingLink.ToString(),
         ["BaristaWorkflow:Enabled"] = EnableSafeCancellation.ToString(),
         ["BaristaWorkflow:WorkerEnabled"] = "false",
         ["SessionBilling:MachineKey"] = MachineKey,
@@ -265,7 +269,14 @@ public sealed class SessionBillHarness : IDisposable
             if (!response.IsSuccessStatusCode) throw new ConflictException("Test settlement refused.", "billing.not_settled");
             return (await response.Content.ReadFromJsonAsync<BillCloseProof>(cancellationToken: ct))!;
         }
+        public async Task<NoMoneyCheckResult?> NoMoneyAsync(Guid sessionId, NoMoneyCheckRequest request, CancellationToken ct)
+        {
+            if (h.PaymentsUnreachable) return null;
+            using var client = h.Machine(h.Payments); var response = await client.PostAsJsonAsync($"/internal/session-billing/sessions/{sessionId}/no-money", request, ct);
+            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<NoMoneyCheckResult>(cancellationToken: ct) : null;
+        }
     }
+    public bool PaymentsUnreachable;
     public void Dispose() { Cashier?.Dispose(); OrderCashier?.Dispose(); Payments?.Dispose(); Kitchen?.Dispose(); Ordering?.Dispose(); }
 
     private sealed class TransferBridge(SessionBillHarness h):HttpMessageHandler

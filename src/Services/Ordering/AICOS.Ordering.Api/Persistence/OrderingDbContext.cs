@@ -209,6 +209,7 @@ internal sealed class TableSessionConfiguration : IEntityTypeConfiguration<Table
         builder.HasIndex(s => new { s.TenantId, s.TableId }).IsUnique().HasFilter("status = 'Open'");   // one open session per table
         builder.HasIndex(s => new { s.TenantId, s.BranchId, s.Status });
         builder.HasIndex(s => s.LastActivityAtUtc).HasFilter("status = 'Open'");
+        builder.HasIndex(s => new { s.TenantId, s.SeatingGroupId }).HasFilter("seating_group_id IS NOT NULL");
     }
 }
 

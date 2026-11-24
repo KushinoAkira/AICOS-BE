@@ -7,6 +7,8 @@ public interface IBillSettlementClient
 {
     Task<BillCloseProof?> ProofAsync(Guid billId, CancellationToken ct);
     Task<BillCloseProof> SealAsync(BillCloseProof proof, CancellationToken ct);
+    /// <summary>Null means Payments could not be reached or refused: callers must fail closed.</summary>
+    Task<NoMoneyCheckResult?> NoMoneyAsync(Guid sessionId, NoMoneyCheckRequest request, CancellationToken ct);
 }
 internal sealed class HttpBillSettlementClient(HttpClient http, IConfiguration config) : IBillSettlementClient
 {
@@ -26,6 +28,21 @@ internal sealed class HttpBillSettlementClient(HttpClient http, IConfiguration c
         var ack = await response.Content.ReadFromJsonAsync<BillCloseProof>(cancellationToken: ct);
         if (ack != proof) throw new ConflictException("Close acknowledgement differs.", "billing.stale");
         return ack;
+    }
+    public async Task<NoMoneyCheckResult?> NoMoneyAsync(Guid sessionId, NoMoneyCheckRequest body, CancellationToken ct)
+    {
+        try
+        {
+            using var request = Request(HttpMethod.Post, $"/internal/session-billing/sessions/{sessionId}/no-money");
+            request.Content = JsonContent.Create(body);
+            using var response = await http.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode) return null;
+            return await response.Content.ReadFromJsonAsync<NoMoneyCheckResult>(cancellationToken: ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
     }
     private HttpRequestMessage Request(HttpMethod method, string path)
     {

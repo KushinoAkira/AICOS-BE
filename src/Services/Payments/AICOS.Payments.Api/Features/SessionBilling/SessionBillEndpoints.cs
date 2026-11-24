@@ -34,6 +34,20 @@ public static class SessionBillEndpoints
             BillingMachineAuth.Valid(context.HttpContext, context.HttpContext.RequestServices.GetRequiredService<IConfiguration>()) ? await next(context) : Results.Unauthorized());
         machine.MapGet("/bills/{id:guid}/proof", ProofAsync);
         machine.MapPost("/bills/{id:guid}/seal", SealAsync);
+        machine.MapPost("/sessions/{sessionId:guid}/no-money", NoMoneyAsync);
+    }
+    // Read-only. A session may be closed without charge only when Payments has never recorded money activity for it.
+    private static async Task<NoMoneyCheckResult> NoMoneyAsync(Guid sessionId, NoMoneyCheckRequest request, PaymentsDbContext db, CancellationToken ct)
+    {
+        var reasons = new List<string>();
+        var bills = await db.SessionBills.AsNoTracking().Where(b => b.SessionId == sessionId && b.TenantId == request.TenantId)
+            .Select(b => b.Id).ToListAsync(ct);
+        if (bills.Count > 0) reasons.Add("billing.bill_exists");
+        if (bills.Count > 0 && await db.BillAttempts.AsNoTracking().AnyAsync(a => bills.Contains(a.BillId), ct)) reasons.Add("billing.attempt_exists");
+        var orderIds = request.OrderIds ?? [];
+        if (orderIds.Length > 0 && await db.Payments.AsNoTracking().AnyAsync(p => p.TenantId == request.TenantId && orderIds.Contains(p.OrderId), ct))
+            reasons.Add("payment.exists");
+        return new(sessionId, reasons.Count == 0, [.. reasons]);
     }
     private static async Task<BillCloseProof> ProofAsync(Guid id, PaymentsDbContext db, CancellationToken ct)
     {
