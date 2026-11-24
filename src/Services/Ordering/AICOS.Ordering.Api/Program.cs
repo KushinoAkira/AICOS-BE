@@ -90,6 +90,7 @@ api.MapAprioriEndpoints();
 app.MapSessionBilling(api);
 api.MapSessionDiscounts();
 api.MapOrderCancellations();
+api.MapLineCancellations();
 api.MapSessionNoCharge();
 api.MapSeatingLink();
 

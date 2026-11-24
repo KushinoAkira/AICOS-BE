@@ -47,6 +47,8 @@ public sealed class OrderCancellationDispatcher(OrderingDbContext db, IKitchenCa
                         var session = await db.TableSessions.AsNoTracking().SingleAsync(x => x.Id == current.SessionId && x.TenantId == current.TenantId, ct);
                         if (!session.IsOpen || session.TableId != current.TableId || session.BranchId != current.BranchId || OrderCancellationRules.Blocked(order) != null
                             || order.TableSessionId != current.SessionId || OrderCancellationRules.Fingerprint(order) != current.Fingerprint
+                            || current.IsLines && (OrderCancellationRules.LinesBlocked(order, [.. current.Lines().Select(l => (l.ItemId, l.CancelQuantity))]) != null
+                                || current.Lines().Any(l => order.Items.FirstOrDefault(i => i.Id == l.ItemId)?.Quantity != l.BeforeQuantity))
                             || await db.SessionCheckouts.AnyAsync(x => x.SessionId == current.SessionId, ct))
                         { current.State = "ABORTING"; current.ReasonCode = "order.cancel_stale"; current.Version++; }
                         else
@@ -54,7 +56,10 @@ public sealed class OrderCancellationDispatcher(OrderingDbContext db, IKitchenCa
                             db.ApplyingCancellation = id;
                             try
                             {
-                                order.CancelOrder(current.Reason, now);
+                                if (current.IsLines)
+                                    order.CancelLines([.. current.Lines().Select(l => (l.ItemId, l.CancelQuantity))]);
+                                else
+                                    order.CancelOrder(current.Reason, now);
                                 current.AfterJson = OrderCancellationRules.Snapshot(order); current.State = "APPLIED"; current.Version++;
                                 await db.SaveChangesAsync(ct);
                             }
@@ -89,7 +94,10 @@ public sealed class OrderCancellationDispatcher(OrderingDbContext db, IKitchenCa
     private async Task PublishLegacy(OrderCancellationOperation op, CancellationToken ct)
     {
         var order = await db.Orders.Include(x => x.Items).ThenInclude(x => x.Options).SingleAsync(x => x.Id == op.OrderId && x.TenantId == op.TenantId, ct);
-        await events.CancelledAsync(order, false, ct); // Compatibility hint only; ticket cancellation uses the durable HTTP protocol.
+        // Compatibility hint only; ticket cancellation uses the durable HTTP protocol. A line reduction keeps the order alive,
+        // so it must not announce a cancelled order: it only tells watchers that the order changed.
+        if (op.IsLines) await events.ChangedAsync(order, "LinesCancelled", ct);
+        else await events.CancelledAsync(order, false, ct);
         await OrderCancellationRules.Locked(db, op.TenantId, op.OrderId, op.TableId, async () =>
         {
             var current = await db.Cancellations.SingleAsync(x => x.Id == op.Id, ct);

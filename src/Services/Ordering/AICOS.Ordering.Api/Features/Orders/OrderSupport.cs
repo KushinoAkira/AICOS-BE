@@ -94,7 +94,7 @@ public sealed class OrderEventPublisher(IEventBus bus, IOrderNotifier notifier, 
         o.Items.Select(i => new OrderItemDto(i.ProductId, i.ProductName, i.UnitPrice, i.Quantity, BarNote(i))).ToList();
 
     /// <summary>The bar and the cup stickers read the note: the chosen options first, then the customer note.</summary>
-    private static string? BarNote(OrderItem i)
+    internal static string? BarNote(OrderItem i)
     {
         var text = string.Join(" | ", new[] { i.OptionsText, i.Note }.Where(s => !string.IsNullOrWhiteSpace(s)));
         return text.Length == 0 ? null : text.Length <= 300 ? text : text[..300];
