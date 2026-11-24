@@ -732,6 +732,10 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("opened_at_utc");
 
+                    b.Property<Guid?>("SeatingGroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("seating_group_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -766,6 +770,10 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                     b.HasIndex("LastActivityAtUtc")
                         .HasDatabaseName("ix_table_sessions_last_activity_at_utc")
                         .HasFilter("status = 'Open'");
+
+                    b.HasIndex("TenantId", "SeatingGroupId")
+                        .HasDatabaseName("ix_table_sessions_tenant_id_seating_group_id")
+                        .HasFilter("seating_group_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "TableId")
                         .IsUnique()
@@ -1062,14 +1070,135 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("AICOS.Ordering.Api.Domain.Entities.OrderBasketItem", b =>
+            modelBuilder.Entity("AICOS.Ordering.Api.Features.OrderCancellation.OrderCancellationOperation", b =>
                 {
-                    b.HasOne("AICOS.Ordering.Api.Domain.Entities.OrderBasket", null)
-                        .WithMany("Items")
-                        .HasForeignKey("BasketId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("AfterJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("after_json");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("BeforeJson")
                         .IsRequired()
-                        .HasConstraintName("fk_order_basket_items_order_baskets_basket_id");
+                        .HasColumnType("jsonb")
+                        .HasColumnName("before_json");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at_utc");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<DateTime?>("LegacyPublishedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("legacy_published_at_utc");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at_utc");
+
+                    b.Property<string>("OrderCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("order_code");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<string>("TableCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("table_code");
+
+                    b.Property<Guid>("TableId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("table_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_order_cancellation_operations");
+
+                    b.HasIndex("NextAttemptAtUtc")
+                        .HasDatabaseName("ix_order_cancellation_operations_next_attempt_at_utc")
+                        .HasFilter("completed_at_utc IS NULL");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_order_cancellation_operations_order_id");
+
+                    b.HasIndex("SessionId")
+                        .HasDatabaseName("ix_order_cancellation_operations_session_id");
+
+                    b.HasIndex("TenantId", "OrderId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_order_cancellation_operations_tenant_id_order_id")
+                        .HasFilter("completed_at_utc IS NULL");
+
+                    b.HasIndex("TenantId", "SessionId")
+                        .HasDatabaseName("ix_order_cancellation_operations_tenant_id_session_id");
+
+                    b.ToTable("order_cancellation_operations", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_order_cancellation_state", "state IN ('QUEUED','RESERVED','APPLIED','ABORTING','COMPLETED','REJECTED','ABORTED') AND attempts >= 0 AND version >= 0 AND ((state IN ('COMPLETED','REJECTED','ABORTED')) = (completed_at_utc IS NOT NULL))");
+                        });
                 });
 
             modelBuilder.Entity("AICOS.Ordering.Api.Features.Qr.TableTransferOperation", b =>
@@ -1204,6 +1333,95 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AICOS.Ordering.Api.Features.SessionBilling.SessionDiscountEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("AllocationsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("allocations_json");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("result_json");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id")
+                        .HasName("pk_session_discount_events");
+
+                    b.HasIndex("SessionId")
+                        .HasDatabaseName("ix_session_discount_events_session_id");
+
+                    b.HasIndex("TenantId", "SessionId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("ix_session_discount_events_tenant_id_session_id_revision");
+
+                    b.ToTable("session_discount_events", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_session_discount_input", "mode IN ('AMOUNT','PERCENT') AND value >= 0 AND revision > 0");
+                        });
+                });
+
+            modelBuilder.Entity("AICOS.Ordering.Api.Domain.Entities.OrderBasketItem", b =>
+                {
+                    b.HasOne("AICOS.Ordering.Api.Domain.Entities.OrderBasket", null)
+                        .WithMany("Items")
+                        .HasForeignKey("BasketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_basket_items_order_baskets_basket_id");
+                });
+
             modelBuilder.Entity("AICOS.Ordering.Api.Domain.Entities.OrderItem", b =>
                 {
                     b.HasOne("AICOS.Ordering.Api.Domain.Entities.Order", null)
@@ -1244,6 +1462,23 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasConstraintName("fk_order_fulfillment_projection_orders_order_id");
                 });
 
+            modelBuilder.Entity("AICOS.Ordering.Api.Features.OrderCancellation.OrderCancellationOperation", b =>
+                {
+                    b.HasOne("AICOS.Ordering.Api.Domain.Entities.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_cancellation_operations_orders_order_id");
+
+                    b.HasOne("AICOS.Ordering.Api.Domain.TableSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_cancellation_operations_table_sessions_session_id");
+                });
+
             modelBuilder.Entity("AICOS.Ordering.Api.Features.Qr.TableTransferOperation", b =>
                 {
                     b.HasOne("AICOS.Ordering.Api.Domain.TableSession", null)
@@ -1252,6 +1487,16 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_table_transfer_operations_table_sessions_session_id");
+                });
+
+            modelBuilder.Entity("AICOS.Ordering.Api.Features.SessionBilling.SessionDiscountEvent", b =>
+                {
+                    b.HasOne("AICOS.Ordering.Api.Domain.TableSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_session_discount_events_table_sessions_session_id");
                 });
 
             modelBuilder.Entity("AICOS.Ordering.Api.Domain.Entities.Order", b =>

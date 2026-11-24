@@ -11,6 +11,9 @@ public sealed class AprioriOptions
     /// <summary>Base URL of ai-models, e.g. http://localhost:8090 (no trailing slash).</summary>
     public string AiModelsUrl { get; set; } = "http://localhost:8090";
 
+    // Preserve main defaults; deployment can pause mining/backfill independently of CRUD.
+    public bool BackgroundEnabled { get; set; } = true;
+
     public double MinSupport { get; set; } = 0.05;
 
     public double MinConfidence { get; set; } = 0.4;

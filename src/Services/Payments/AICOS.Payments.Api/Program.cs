@@ -26,7 +26,9 @@ builder.AddAicosEventBus();
 builder.Services.Configure<PaymentOptions>(builder.Configuration.GetSection(PaymentOptions.SectionName));
 builder.Services.AddSingleton<SecretProtector>();
 builder.Services.Configure<PayOsOptions>(builder.Configuration.GetSection(PayOsOptions.SectionName));
-builder.Services.AddHttpClient(PayOsGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient(PayOsGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
+    .RedactLoggedHeaders(_ => true)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<PayOsGateway>();
 builder.Services.Configure<MomoOptions>(builder.Configuration.GetSection(MomoOptions.SectionName));
 builder.Services.PostConfigure<MomoOptions>(o => o.Live = o.Live || !string.IsNullOrWhiteSpace(o.PartnerCode));
@@ -43,6 +45,7 @@ builder.Services.AddSingleton(sp => new GatewayRegistry(
         .Append(sp.GetRequiredService<MomoGateway>())
         .Append(sp.GetRequiredService<ZaloPayGateway>())));
 builder.Services.AddScoped<PaymentProcessor>();
+builder.Services.AddHostedService<TakeawayQrRecoveryWorker>();
 builder.Services.AddScoped<RefundProcessor>();
 builder.Services.AddHostedService<PaymentExpiryJob>();
 builder.Services.AddAicosBranchDirectory(builder.Configuration);   // asks Identity whether a branch belongs to the brand
@@ -52,6 +55,7 @@ builder.Services.AddIntegrationEventHandler<OrderCancelledIntegrationEvent, Paym
 // builder.Services.AddIntegrationEventHandler<SomeEvent, SomeEventHandler>();   // consume events from other services
 // builder.Services.AddAicosServiceClient<IOtherClient, OtherClient>(builder.Configuration, "Other");   // sync REST call to another service
 
+builder.Services.AddAicosServiceClient<ICashActorVerifier, HttpCashActorVerifier>(builder.Configuration, "Identity");
 builder.AddSessionBilling();
 builder.Services.AddHttpClient("collections");
 builder.Services.AddScoped<CollectionDispatcher>();
@@ -68,6 +72,9 @@ api.MapProviderEndpoints();
 api.MapCancellationPolicyEndpoints();
 api.MapMerchantSettingEndpoints();
 api.MapPaymentEndpoints();
+api.MapTakeawayQr();
+api.MapTakeawaySandbox();
+api.MapTakeawayPayOs();
 api.MapOrderSettlementEndpoints();
 app.MapSessionBilling(api);
 api.MapCashierShifts();

@@ -1,3 +1,4 @@
+using AICOS.CustomerEngagement.Api.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -21,7 +22,85 @@ using AICOS.WorkforceScheduling.Api.Persistence;
 
 static DbContextOptions<T> Options<T>(string schema,string connection) where T:DbContext => new DbContextOptionsBuilder<T>().UseNpgsql(connection,p=>p.MigrationsHistoryTable("__ef_migrations_history",schema)).UseSnakeCaseNamingConvention().Options;
 if (await ItemTransferDesignProbe.TryRunAsync(args)) return;
+if (await AICOS.Billing.StackTools.ApprovedCollectionRecovery.TryRunAsync(args)) return;
+if (await AICOS.Billing.StackTools.CollectionRecoveryProbe.TryRunAsync(args)) return;
 const string offline="Host=127.0.0.1;Port=1;Database=offline;Username=offline;Timeout=1";
+static object[] MigrationColumns(DbContext db,string id)
+{
+    var assembly=db.GetService<IMigrationsAssembly>();
+    var migration=assembly.CreateMigration(assembly.Migrations[id],db.Database.ProviderName!);
+    var model=db.GetService<IModelRuntimeInitializer>().Initialize(migration.TargetModel,designTime:true);
+    return model.GetRelationalModel().Tables.SelectMany(t=>t.Columns.Select(c=>(object)new{table=t.Name,name=c.Name,type=c.StoreType,nullable=c.IsNullable})).ToArray();
+}
+if(args is ["runtime-compatibility-scripts",var compatibilityPath])
+{
+    Directory.CreateDirectory(compatibilityPath);
+    using var menu=new MenuCatalogDbContext(Options<MenuCatalogDbContext>("menu",offline));
+    using var customer=new CustomerEngagementDbContext(Options<CustomerEngagementDbContext>("customer",offline));
+    var targets=new List<object>();
+    foreach(var (schema,db,from,to) in new (string,DbContext,string,string)[]{("menu",menu,"20261021102711_ConstraintsAndIndexes","20261113170918_ProductPictureUpload"),("customer",customer,"20261101183341_StaffNotifications","20261113175515_HuntVouchers")})
+    {
+        var migrator=db.GetService<IMigrator>();
+        File.WriteAllText(Path.Combine(compatibilityPath,schema+".baseline.sql"),migrator.GenerateScript("0",from));
+        File.WriteAllText(Path.Combine(compatibilityPath,schema+".up.sql"),migrator.GenerateScript(from,to,MigrationsSqlGenerationOptions.NoTransactions));
+        File.WriteAllText(Path.Combine(compatibilityPath,schema+".down.sql"),migrator.GenerateScript(to,from,MigrationsSqlGenerationOptions.NoTransactions));
+        targets.Add(new{schema,from,to,baseline=db.Database.GetMigrations().Where(x=>string.CompareOrdinal(x,from)<=0).ToArray(),pending=db.Database.GetMigrations().Where(x=>string.CompareOrdinal(x,from)>0&&string.CompareOrdinal(x,to)<=0).ToArray(),columns=MigrationColumns(db,to)});
+    }
+    File.WriteAllText(Path.Combine(compatibilityPath,"targets.json"),JsonSerializer.Serialize(targets));
+    Console.WriteLine("Menu/Customer compatibility deltas exported offline; existing migrations unchanged.");return;
+}
+if(args is ["dashboard-permissions-scripts",var permissionsPath])
+{
+    Directory.CreateDirectory(permissionsPath);
+    using var order=new OrderingDbContext(Options<OrderingDbContext>("ordering",offline));
+    using var kitchen=new KitchenOperationsDbContext(Options<KitchenOperationsDbContext>("kitchen",offline));
+    using var payment=new PaymentsDbContext(Options<PaymentsDbContext>("payment",offline));
+    using var reporting=new ReportingAnalyticsDbContext(Options<ReportingAnalyticsDbContext>("reporting",offline));
+    foreach(var (schema,db,to) in new (string,DbContext,string)[]{("ordering",order,"20261114164841_DurableTableTransfer"),("kitchen",kitchen,"20261114164849_TableTransferRoutingVersion"),("payment",payment,"20261115093913_RefundToBankAccount"),("reporting",reporting,"20261114125038_ConfirmedCollectionInbox")})
+        File.WriteAllText(Path.Combine(permissionsPath,schema+".sql"),db.GetService<IMigrator>().GenerateScript("0",to));
+    Console.WriteLine("Four reviewed ACL test baselines exported offline; no database connection.");return;
+}
+if(args is ["dashboard-upstream-scripts",var auditPath,var upstreamPath])
+{
+    Directory.CreateDirectory(upstreamPath);
+    var audit=JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(auditPath));
+    var result=new List<object>();
+    using var identity=new IdentityOrganizationDbContext(Options<IdentityOrganizationDbContext>("identity",offline));
+    using var payment=new PaymentsDbContext(Options<PaymentsDbContext>("payment",offline));
+    using var workforce=new WorkforceSchedulingDbContext(Options<WorkforceSchedulingDbContext>("workforce",offline));
+    foreach(var (schema,db,to) in new (string,DbContext,string)[]{("identity",identity,"20261115110405_TenantPaymentAndSoftDelete"),("payment",payment,"20261115093913_RefundToBankAccount"),("workforce",workforce,"20261115162626_CashHandoverAtShiftStart")})
+    {
+        var target=audit.GetProperty("Targets").EnumerateArray().Single(x=>x.GetProperty("schema").GetString()==schema);
+        var from=schema=="payment"?"20261114164856_BillSplitPlans":target.GetProperty("history").EnumerateArray().Last().GetString()!;
+        File.WriteAllText(Path.Combine(upstreamPath,schema+".baseline.sql"),db.GetService<IMigrator>().GenerateScript("0",from));
+        File.WriteAllText(Path.Combine(upstreamPath,schema+".up.sql"),db.GetService<IMigrator>().GenerateScript(from,to,MigrationsSqlGenerationOptions.NoTransactions));
+        // Upstream refund snapshot predates local Dashboard tables; retain both model column sets.
+        result.Add(new{schema,from,to,baseline=db.Database.GetMigrations().Where(x=>string.CompareOrdinal(x,from)<=0).ToArray(),pending=db.Database.GetMigrations().Where(x=>string.CompareOrdinal(x,from)>0&&string.CompareOrdinal(x,to)<=0).ToArray(),columns=MigrationColumns(db,from).Concat(MigrationColumns(db,to)).GroupBy(c=>{var json=JsonSerializer.SerializeToElement(c);return (json.GetProperty("table").GetString(),json.GetProperty("name").GetString());}).Select(g=>g.Last()).ToArray()});
+    }
+    File.WriteAllText(Path.Combine(upstreamPath,"targets.json"),JsonSerializer.Serialize(result));Console.WriteLine("Upstream deltas exported offline; no database connection.");return;
+}
+if(args is ["local-dashboard-scripts",var dashboardPath])
+{
+    Directory.CreateDirectory(dashboardPath);
+    var targets = new (string Schema, DbContext Db, string From, string To)[]
+    {
+        ("ordering",new OrderingDbContext(Options<OrderingDbContext>("ordering",offline)),"20261101173630_TableBillRequest","20261114164841_DurableTableTransfer"),
+        ("kitchen",new KitchenOperationsDbContext(Options<KitchenOperationsDbContext>("kitchen",offline)),"20261114041318_KitchenBaristaWorkflow","20261114164849_TableTransferRoutingVersion"),
+        ("payment",new PaymentsDbContext(Options<PaymentsDbContext>("payment",offline)),"20261021102642_ConstraintsAndIndexes","20261114164856_BillSplitPlans"),
+        ("reporting",new ReportingAnalyticsDbContext(Options<ReportingAnalyticsDbContext>("reporting",offline)),"20261021151155_OrderFacts","20261114125038_ConfirmedCollectionInbox")
+    };
+    var description = new List<object>();
+    foreach(var (schema,db,from,to) in targets)
+    using(db)
+    {
+        var migrator=db.GetService<IMigrator>();
+        File.WriteAllText(Path.Combine(dashboardPath,schema+".up.sql"),migrator.GenerateScript(from,to,MigrationsSqlGenerationOptions.NoTransactions));
+        File.WriteAllText(Path.Combine(dashboardPath,schema+".down.sql"),migrator.GenerateScript(to,from,MigrationsSqlGenerationOptions.NoTransactions));
+        description.Add(new{schema,from,to,baseline=db.Database.GetMigrations().Where(x=>string.CompareOrdinal(x,from)<=0).ToArray(),pending=db.Database.GetMigrations().Where(x=>string.CompareOrdinal(x,from)>0&&string.CompareOrdinal(x,to)<=0).ToArray(),columns=MigrationColumns(db,to)});
+    }
+    File.WriteAllText(Path.Combine(dashboardPath,"targets.json"),JsonSerializer.Serialize(description));
+    Console.WriteLine("Four offline Dashboard deltas exported; no DB connection or V2 migration.");return;
+}
 if(args is ["scripts",var path])
 {
     Directory.CreateDirectory(path);
@@ -33,8 +112,12 @@ if(args is ["scripts",var path])
     using var payment=new PaymentsDbContext(Options<PaymentsDbContext>("payment",offline));
     using var reporting=new ReportingAnalyticsDbContext(Options<ReportingAnalyticsDbContext>("reporting",offline));
     using var workforce=new WorkforceSchedulingDbContext(Options<WorkforceSchedulingDbContext>("workforce",offline));
+    using var customer=new CustomerEngagementDbContext(Options<CustomerEngagementDbContext>("customer",offline));
+    // Apriori precedes SessionCheckout; post.sql cannot add it when starting after checkout.
+    File.WriteAllText(Path.Combine(path,"ordering.apriori.baseline.sql"),order.GetService<IMigrator>().GenerateScript("0","20261106183340_OrderingCupFulfillmentFoundation"));
+    File.WriteAllText(Path.Combine(path,"ordering.apriori.sql"),order.GetService<IMigrator>().GenerateScript("20261106183340_OrderingCupFulfillmentFoundation","20261113093202_OrderBasketsAssociationRules",MigrationsSqlGenerationOptions.Idempotent | MigrationsSqlGenerationOptions.NoTransactions));
     var models=new Dictionary<string,object>();
-    foreach(var (name,db,to) in new (string,DbContext,string?)[]{("reporting",reporting,null),("workforce",workforce,null),("identity",identity,null),("menu",menu,null),("table_reservation",table,null),("ordering",order,"20261106183340_OrderingCupFulfillmentFoundation"),("kitchen",kitchen,null),("payment",payment,"20261021102642_ConstraintsAndIndexes")})
+    foreach(var (name,db,to) in new (string,DbContext,string?)[]{("reporting",reporting,null),("workforce",workforce,null),("identity",identity,null),("customer",customer,null),("menu",menu,null),("table_reservation",table,null),("ordering",order,"20261113093202_OrderBasketsAssociationRules"),("kitchen",kitchen,null),("payment",payment,"20261021102642_ConstraintsAndIndexes")})
     {
         File.WriteAllText(Path.Combine(path,name+".sql"),db.GetService<IMigrator>().GenerateScript("0",to));
         if (name is "ordering" or "payment")

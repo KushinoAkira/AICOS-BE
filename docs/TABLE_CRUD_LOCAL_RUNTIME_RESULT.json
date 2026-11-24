@@ -1,0 +1,586 @@
+{
+  "date": "2026-11-23",
+  "scope": "Approved local CRUD runtime; GET-only smoke; no migrations/real mutations",
+  "checks": [
+    {
+      "name": "Exact cluster/eight SQL hashes/roles/JWT/credentials/pause flags and empty CRUD / no pending financial outbox preflight verified",
+      "status": "PASS"
+    },
+    {
+      "name": "identity existing container started, health ready",
+      "status": "PASS"
+    },
+    {
+      "name": "menu existing container started, health ready",
+      "status": "PASS"
+    },
+    {
+      "name": "table existing container started, health ready",
+      "status": "PASS"
+    },
+    {
+      "name": "kitchen guard image/health/config verified; old container retained stopped",
+      "status": "PASS"
+    },
+    {
+      "name": "order guard image/health/config verified; old container retained stopped",
+      "status": "PASS"
+    },
+    {
+      "name": "payment compatibility image/health/config verified; old container retained stopped",
+      "status": "PASS"
+    },
+    {
+      "name": "order enabled image/health/config verified; old container retained stopped",
+      "status": "PASS"
+    },
+    {
+      "name": "Runtime flags and separate DPAPI key verified; DB credentials/JWT/all other settings preserved",
+      "status": "PASS"
+    },
+    {
+      "name": "Gateway root/live 200; all six service live/ready and Gateway metadata routes 200",
+      "status": "PASS"
+    },
+    {
+      "name": "Real OpenAPI CRUD routes present; missing/invalid JWT returns 401 through Gateway",
+      "status": "PASS"
+    },
+    {
+      "name": "Existing Billing machine GET auth PASS; no payment or cancellation POST",
+      "status": "PASS"
+    },
+    {
+      "name": "Six database fingerprints unchanged during corrected GET smoke; 18 delivered events preserved; unrelated containers unchanged",
+      "status": "PASS"
+    }
+  ],
+  "preflightNotes": [
+    "First attempt stopped before service startup: runner omitted docker exec -i so psql stdin was not delivered; transport fixed, cluster checks retained.",
+    "Second preflight stopped on Gateway Redis comparison; source confirms Gateway has no Redis dependency, so Redis equality is required only for the database services. JWT checks remain required for Gateway.",
+    "Third preflight found 18 existing Bill events; read-only review proved all delivered, no lease/pending. Guard now requires zero undelivered, preserves all history and checks its fingerprint."
+  ],
+  "started": [
+    "redis",
+    "identity",
+    "menu",
+    "table",
+    "gateway"
+  ],
+  "replacements": [
+    {
+      "service": "kitchen",
+      "oldId": "f32972bec6d444f1dce13952f19856225eca2c2c7c8f8b48471aa6efd86b94ce",
+      "newId": "f38de76558112ec08e8df4ef56e64cb25a122427673d0f289148ae95dfc22f82",
+      "image": "sha256:b2fd87759f0c398f9d4d3615247ddd25f4ba8f6b4259564b8b73fbc1c1defbfa",
+      "oldStoppedName": "aicos-main-kitchen-before-crud-guard-f32972be"
+    },
+    {
+      "service": "order",
+      "oldId": "df05d9c1e342fade36e4bebe4b94cfe6407f698204ddc32b8c8ed8da7d7a1653",
+      "newId": "b6e42602ecba5bcf3be8016da0520b503cff517f0e3e92b3ed5b1bb961140b54",
+      "image": "sha256:73273c24e600fc2707aa11b117eaa3ccd246366c5351d84d96661057a6f594a1",
+      "oldStoppedName": "aicos-main-order-before-crud-guard-df05d9c1"
+    },
+    {
+      "service": "payment",
+      "oldId": "f84c1a138acd27ef2de7ad8d5ab30dbd2c0440670dc7ddcf834e8fb4af30af3e",
+      "newId": "f63b686483ff7cf7f39bfcb0f745c418faec9ec1f91d1bb3d7f425ae59858f90",
+      "image": "sha256:40a6e7affcbfbda5fbfbeca31bb53b5a3622941d60604790be7ef2df2baa6cce",
+      "oldStoppedName": "aicos-main-payment-before-crud-compatibility-f84c1a13"
+    },
+    {
+      "service": "order",
+      "oldId": "b6e42602ecba5bcf3be8016da0520b503cff517f0e3e92b3ed5b1bb961140b54",
+      "newId": "787b2b3bef0d199d3a8c28c44519c5cc6cb87c7b84fef17d26e9161c8ec079a8",
+      "image": "sha256:73273c24e600fc2707aa11b117eaa3ccd246366c5351d84d96661057a6f594a1",
+      "oldStoppedName": "aicos-main-order-before-crud-enabled-b6e42602"
+    }
+  ],
+  "initialContainers": [
+    {
+      "id": "f84c1a138acd27ef2de7ad8d5ab30dbd2c0440670dc7ddcf834e8fb4af30af3e",
+      "image": "sha256:e5b000fe72658203a23a92e380591f43d721acb0e8803ec2b784952df19b8fee",
+      "started": "2026-11-22T18:26:05.288349485Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "df05d9c1e342fade36e4bebe4b94cfe6407f698204ddc32b8c8ed8da7d7a1653",
+      "image": "sha256:4938a60a4ee23039f9a7ef901a1f3d0065d831eeb8053d440192c4ba65a38922",
+      "started": "2026-11-22T18:26:05.229793702Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "b48d6cec0579fe48e2fd413f3e83cf26a4cd756c409546727450aa97559eaf21",
+      "image": "sha256:97a20b743bc2c4ffccef8ece325d3a877cffff6daefb2ff1e84ac84462b0d5b0",
+      "started": "2026-11-20T10:28:56.269287628Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "1204d1268cbed568087ccc9038ae18c25200f7f8d2254a82e6bf23f5c336c848",
+      "image": "sha256:bd55e3f904134e05ae2c8cdd061855c5e8bccb38d4c020ee742d1c39202959dd",
+      "started": "2026-11-22T18:26:05.240413509Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "f32972bec6d444f1dce13952f19856225eca2c2c7c8f8b48471aa6efd86b94ce",
+      "image": "sha256:65a2fed2f0a501899734415359cd48158e238f9b434af76449eea996b3930970",
+      "started": "2026-11-22T18:26:05.220355481Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "818fff49a5f7356ad9623aebd6743efeb953a959406bd4b6656fc04d54e7bab3",
+      "image": "sha256:1eb134f5d0c1f9fb49088cf51c6dd9dddb1f3bf06b4905d16662c3a88d60d503",
+      "started": "2026-11-19T10:20:06.539690575Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "21c83457571a707f9f879ebacc9e8c120d480509aec29645ed06671a7c9ce7c1",
+      "image": "sha256:bfe46dc9e00d2ac200f8eded9ee29019c7c12bf51f29d06281c213d323768c7b",
+      "started": "2026-11-22T18:26:05.234406307Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "9807f41f5281495ff867f2c53cd356ff1f1dd3f879d1d43e960376b3c2cc14c8",
+      "image": "sha256:751b6fef27dbb3515dc11589dccf3293ffa848a48e352e4ca01d16428962c4c3",
+      "started": "2026-11-22T18:26:05.296135205Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "6c16e82399924bb97d16202358f48d4b5d69e535c7cc49688073310362d9c2eb",
+      "image": "sha256:890bc08a9ac921ea0d7a5c6ed5112d802bacb011b4ca03938489d484ba93d65b",
+      "started": "2026-11-22T18:26:05.298269774Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "1ed4c975cb0d3e50817255d6b88269e540dc05f1606f58a39861fe20089e51d5",
+      "image": "sha256:aefac0e57e47a0b99a768d91c6e5bc4b21d405d134fcb27fc00648c8cb60bf5d",
+      "started": "2026-11-22T18:26:05.270576219Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "47ab842584c1236746b34b58d26770f6922261206d71e448c0b227cfb7e96fc5",
+      "image": "sha256:0c9a6605afc15e36dc8380883de6da0e99e041af2e217408b72e7535ca995eac",
+      "started": "2026-11-22T18:26:05.307778081Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "110757c180b2dc836ed9c338421a0ce297b326e8961a7a4095f8a552ee7cb389",
+      "image": "sha256:3db673d47a920d3718cce34feeb90d49786418471d69d528c019076bfe60e164",
+      "started": "2026-11-22T18:26:05.256214537Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "fb4f176c1700978bf0ab3c5f741d448ba5c8a090450e37921e6c8277e0638d25",
+      "image": "sha256:ce1044c56e5a70aae1e1e5bf26702693104d8ea0659b1dee47b39167fa75aa45",
+      "started": "2026-11-22T18:26:05.296135607Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "8044508b8e2a82601016ddf1a8ddf719ca210bc6d34531c0c23f6d5d2f35bfdd",
+      "image": "sha256:d9436322172a5b482c187bf1f363d3c4fea086fcca6b9c8a94de8f0f39ed3193",
+      "started": "2026-11-22T18:26:05.223845283Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "c014190eed2dd5a00374c4a7e45678a7ca6bb7c897dea75c0c952d82eb3043d1",
+      "image": "sha256:00ba258a66dac104fd5171074a0084462a64a1369d8513f3d0a634e2f24d15bc",
+      "started": "2026-11-23T10:27:05.966530991Z",
+      "state": "running",
+      "restarts": 0
+    },
+    {
+      "id": "6219c61c40c586676402a3163780b98dd57e9bdcdac9650a0a9f39241093d43b",
+      "image": "sha256:a1d02e4bd40c94d3bf2bdd3678c137388e76d9efcd23c285e9429d336a834b44",
+      "started": "2026-10-29T14:06:41.206208327Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "7c15a4a6ccdd747ccb8821edbfee24f3ea550f5685f210dace2198c2f71bffba",
+      "image": "sha256:d9436322172a5b482c187bf1f363d3c4fea086fcca6b9c8a94de8f0f39ed3193",
+      "started": "2026-10-29T14:06:41.728730521Z",
+      "state": "exited",
+      "restarts": 0
+    },
+    {
+      "id": "0024a15c6191977f1ba1fa7951d07f5fcabf2475b0f77e826e9a3cc92afc108a",
+      "image": "sha256:d9436322172a5b482c187bf1f363d3c4fea086fcca6b9c8a94de8f0f39ed3193",
+      "started": "2026-10-29T13:51:50.621060004Z",
+      "state": "exited",
+      "restarts": 0
+    }
+  ],
+  "machineKey": "Separate CurrentUser DPAPI; private ACL; no plaintext file/log",
+  "status": "PASS",
+  "verificationWindowBefore": {
+    "identity": [
+      {
+        "table": "__ef_migrations_history",
+        "value": "12|72b104bb14f8757852e5eeb9cb45f656"
+      },
+      {
+        "table": "audit_logs",
+        "value": "27|3629187392402bc563138cea36cfaa26"
+      },
+      {
+        "table": "branches",
+        "value": "3|b18b5d21342804259d4e5c12546f6ca9"
+      },
+      {
+        "table": "contact_messages",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "otp_codes",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "subscription_payments",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "subscription_plans",
+        "value": "1|bb9f592a118b3eaabbbacd7e987bda1d"
+      },
+      {
+        "table": "tenant_subscriptions",
+        "value": "1|4891acda4e7758a0d1c74f1ffc7cdd49"
+      },
+      {
+        "table": "tenants",
+        "value": "1|c107de244ae2674186f88ec99a282f53"
+      },
+      {
+        "table": "user_sessions",
+        "value": "116|6de37bc7512c13ad36bfdd5353a2428f"
+      },
+      {
+        "table": "users",
+        "value": "9|d1608e2c8e19b0670234af6459b06c82"
+      }
+    ],
+    "menu": [
+      {
+        "table": "__ef_migrations_history",
+        "value": "4|721857cc377804ebcb8cb232ed2dc6b6"
+      },
+      {
+        "table": "branch_products",
+        "value": "150|c16a24512c76bf36ebfe8bbd330faad3"
+      },
+      {
+        "table": "categories",
+        "value": "6|a04f1c1454957caba04bcbb1ed52b158"
+      },
+      {
+        "table": "option_groups",
+        "value": "132|685572778f1bdb4570a4883479d8e316"
+      },
+      {
+        "table": "product_options",
+        "value": "546|18806222a0bea4790178af581e029c59"
+      },
+      {
+        "table": "products",
+        "value": "50|b468db269327eeef901c1d89fca5c14a"
+      }
+    ],
+    "table_reservation": [
+      {
+        "table": "__ef_migrations_history",
+        "value": "3|f0c08284f55e08e9188acf2616b2f989"
+      },
+      {
+        "table": "dining_tables",
+        "value": "120|504539467b66a838e1ddeae2ce8752c0"
+      },
+      {
+        "table": "table_areas",
+        "value": "9|db300c1bd5a7be5a47382815b00b7a6b"
+      }
+    ],
+    "ordering": [
+      {
+        "table": "__ef_migrations_history",
+        "value": "16|9d5f32bdcc20317aed78b98ca7ab4edd"
+      },
+      {
+        "table": "association_rules",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "fulfillment_receipts",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "kitchen_admission_outbox",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "kitchen_admission_reconcile_state",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "order_basket_items",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "order_baskets",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "order_cancellation_operations",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "order_feedbacks",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "order_fulfillment_projection",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "order_item_options",
+        "value": "65|9732b7775ae36707e00e4a55c108d19a"
+      },
+      {
+        "table": "order_items",
+        "value": "18|53845de7606876ea12e394b8bb6fc303"
+      },
+      {
+        "table": "orders",
+        "value": "17|8b2367f86eddccb9ec23781c56c9988d"
+      },
+      {
+        "table": "pickup_slot_settings",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "session_checkouts",
+        "value": "6|7989da5f2c7ed54b172ee973f24b6b71"
+      },
+      {
+        "table": "session_discount_events",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "table_sessions",
+        "value": "9|adb9ab5851e04850dd127a8889ea004b"
+      },
+      {
+        "table": "table_transfer_operations",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      }
+    ],
+    "kitchen": [
+      {
+        "table": "__ef_migrations_history",
+        "value": "9|4eba4da745fd6f8edc1249bb0abb51c4"
+      },
+      {
+        "table": "barista_acceptances",
+        "value": "14|1577c6a34a1722137a22cb23c379a05e"
+      },
+      {
+        "table": "cup_claims",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "cup_operations",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "cup_stickers",
+        "value": "19|edffae183da72b6795d1ab62a2db0bd3"
+      },
+      {
+        "table": "cup_tasks",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "early_payments",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "fulfillment_outbox",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "kitchen_print_jobs",
+        "value": "25|bd1136800700f0463f34862a24a71713"
+      },
+      {
+        "table": "kitchen_ticket_items",
+        "value": "18|4c22cf738ec4e30931552051943ed9dc"
+      },
+      {
+        "table": "kitchen_tickets",
+        "value": "17|86a3b45b75a894a93a9a1e2732d0c203"
+      },
+      {
+        "table": "order_admission_receipts",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "order_cancellation_receipts",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      }
+    ],
+    "payment": [
+      {
+        "table": "__ef_migrations_history",
+        "value": "8|aeae6c8b00bc93e2f80f4890d85f4f39"
+      },
+      {
+        "table": "bill_split_operations",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "bill_split_plans",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "cancellation_policies",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "cashier_shifts",
+        "value": "2|eb1d028a8a60d507823557f871c45d6e"
+      },
+      {
+        "table": "collection_outbox",
+        "value": "10|982219a87aeb83b877874b752891d872"
+      },
+      {
+        "table": "merchant_settings",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "payment_providers",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "payment_refunds",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "payment_webhook_events",
+        "value": "0|d41d8cd98f00b204e9800998ecf8427e"
+      },
+      {
+        "table": "payments",
+        "value": "4|2b007d929f140cfec945f500aaabbc9a"
+      },
+      {
+        "table": "session_bill_attempts",
+        "value": "6|ef375bd213d494987533f35c67af3f6d"
+      },
+      {
+        "table": "session_bill_events",
+        "value": "18|97a6d121faec123c497a5a44aa7f5ee9"
+      },
+      {
+        "table": "session_bill_orders",
+        "value": "8|df6241f4359efca3a462d2c5c786ccdf"
+      },
+      {
+        "table": "session_bills",
+        "value": "6|61a268a334e7d6f8bb8b22c3ee70f560"
+      }
+    ]
+  },
+  "correctedGatewayHealth": {
+    "unavailableEndpoint": "/health/ready (404, not mapped by source)",
+    "verifiedEndpoint": "/health/live (200)",
+    "gatewayRecreated": false
+  },
+  "failedPhaseInitial": "Gateway startup",
+  "completedAtUtc": "2026-11-23T10:38:50.716Z",
+  "finalContainers": [
+    {
+      "service": "identity",
+      "id": "fb4f176c1700978bf0ab3c5f741d448ba5c8a090450e37921e6c8277e0638d25",
+      "image": "sha256:ce1044c56e5a70aae1e1e5bf26702693104d8ea0659b1dee47b39167fa75aa45",
+      "started": "2026-11-23T10:35:23.704898602Z",
+      "state": "running",
+      "restarts": 0
+    },
+    {
+      "service": "menu",
+      "id": "110757c180b2dc836ed9c338421a0ce297b326e8961a7a4095f8a552ee7cb389",
+      "image": "sha256:3db673d47a920d3718cce34feeb90d49786418471d69d528c019076bfe60e164",
+      "started": "2026-11-23T10:35:25.571579526Z",
+      "state": "running",
+      "restarts": 0
+    },
+    {
+      "service": "table",
+      "id": "1204d1268cbed568087ccc9038ae18c25200f7f8d2254a82e6bf23f5c336c848",
+      "image": "sha256:bd55e3f904134e05ae2c8cdd061855c5e8bccb38d4c020ee742d1c39202959dd",
+      "started": "2026-11-23T10:35:26.69385344Z",
+      "state": "running",
+      "restarts": 0
+    },
+    {
+      "service": "order",
+      "id": "787b2b3bef0d199d3a8c28c44519c5cc6cb87c7b84fef17d26e9161c8ec079a8",
+      "image": "sha256:73273c24e600fc2707aa11b117eaa3ccd246366c5351d84d96661057a6f594a1",
+      "started": "2026-11-23T10:35:39.306220779Z",
+      "state": "running",
+      "restarts": 0
+    },
+    {
+      "service": "kitchen",
+      "id": "f38de76558112ec08e8df4ef56e64cb25a122427673d0f289148ae95dfc22f82",
+      "image": "sha256:b2fd87759f0c398f9d4d3615247ddd25f4ba8f6b4259564b8b73fbc1c1defbfa",
+      "started": "2026-11-23T10:35:28.870988786Z",
+      "state": "running",
+      "restarts": 0
+    },
+    {
+      "service": "payment",
+      "id": "f63b686483ff7cf7f39bfcb0f745c418faec9ec1f91d1bb3d7f425ae59858f90",
+      "image": "sha256:40a6e7affcbfbda5fbfbeca31bb53b5a3622941d60604790be7ef2df2baa6cce",
+      "started": "2026-11-23T10:35:35.344730469Z",
+      "state": "running",
+      "restarts": 0
+    },
+    {
+      "service": "gateway",
+      "id": "9807f41f5281495ff867f2c53cd356ff1f1dd3f879d1d43e960376b3c2cc14c8",
+      "image": "sha256:751b6fef27dbb3515dc11589dccf3293ffa848a48e352e4ca01d16428962c4c3",
+      "started": "2026-11-23T10:35:42.805684022Z",
+      "state": "running",
+      "restarts": 0
+    },
+    {
+      "service": "redis",
+      "id": "8044508b8e2a82601016ddf1a8ddf719ca210bc6d34531c0c23f6d5d2f35bfdd",
+      "image": "sha256:d9436322172a5b482c187bf1f363d3c4fea086fcca6b9c8a94de8f0f39ed3193",
+      "started": "2026-11-23T10:35:17.903154462Z",
+      "state": "running",
+      "restarts": 0
+    }
+  ],
+  "unrelatedContainersUnchanged": true,
+  "credentialsPreserved": true,
+  "mutationsCalled": 0,
+  "fingerprintLimits": "Six databases compared over corrected GET smoke window. Separate saved SQL-gate fingerprints verify Ordering/Kitchen across startup. Four other pre-start fingerprints were not persisted by the initial runner before its health-probe failure; do not claim those four were compared across startup.",
+  "validationLimit": "No authenticated business GET, login/JWT generation, phone, real bank or printer test. Mutation E2E evidence remains the prior isolated run."
+}

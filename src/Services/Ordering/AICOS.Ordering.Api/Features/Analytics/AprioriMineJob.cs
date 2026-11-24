@@ -10,6 +10,12 @@ public sealed class AprioriMineJob(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!options.Value.BackgroundEnabled)
+        {
+            logger.LogInformation("Apriori background mining is disabled.");
+            return;
+        }
+
         var hours = Math.Clamp(options.Value.MineIntervalHours, 1, 168);
         using var timer = new PeriodicTimer(TimeSpan.FromHours(hours));
         // First run after a short delay so Postgres migrations finish.

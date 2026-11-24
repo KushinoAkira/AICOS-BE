@@ -38,7 +38,7 @@ public static class PaymentEndpoints
         var group = api.MapGroup("/transactions").WithTags("Payments");
 
         group.MapPost("/", CreateAsync).RequireAuthorization();
-        group.MapPost("/cash", RecordCashAsync).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles));
+        group.MapPost("/cash", RecordCashAsync).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
         group.MapGet("/", ListAsync).RequireAuthorization();
         group.MapGet("/{id:guid}", GetAsync).RequireAuthorization();
         group.MapPost("/{id:guid}/cancel", CancelAsync).RequireAuthorization();
@@ -61,6 +61,8 @@ public static class PaymentEndpoints
         CommonRules.RequiredId(errors, "OrderId", r.OrderId, "Order");
         ValidateAmount(errors, r.Amount);
         CommonRules.MaxLength(errors, "Description", r.Description, "Description", 200);
+        if (r.Description?.TrimStart().StartsWith(TakeawayQrEndpoints.Prefix, StringComparison.Ordinal) == true)
+            errors.Add("Description", "Reserved payment intent metadata.");
         var code = PaymentProvider.SupportedCodes.FirstOrDefault(c => string.Equals(c, r.ProviderCode?.Trim(), StringComparison.OrdinalIgnoreCase));
         if (code is null)
         {
@@ -151,7 +153,7 @@ public static class PaymentEndpoints
     /// Transaction status query (SCRUM-87): asks the provider what happened, for a payment whose webhook never came. It also rescues money
     /// that arrived after the payment expired or was cancelled.
     /// </summary>
-    private static async Task<PaymentResponse> QueryAsync(
+    internal static async Task<PaymentResponse> QueryAsync(
         Guid id, PaymentsDbContext db, PaymentProcessor processor, GatewayRegistry gateways, ICurrentUser user, CancellationToken ct)
     {
         var payment = await PaymentAccess.LoadAsync(db, user, id, ct);

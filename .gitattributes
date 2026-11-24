@@ -6,3 +6,30 @@ Dockerfile* text eol=lf
 # Keep reviewed Barista SQL checksums identical on Windows and Linux.
 docs/migrations/barista-workflow/*.sql text eol=lf
 docs/migrations/barista-workflow/SHA256SUMS.txt text eol=lf
+
+# Reviewed billing SQL uses canonical LF bytes for checksum portability.
+docs/migrations/session-billing/*.sql text eol=lf
+docs/migrations/session-billing/SHA256SUMS.txt text eol=lf
+docs/proposals/session-billing/*.sql text eol=lf
+docs/proposals/session-billing/SHA256SUMS.txt text eol=lf
+docs/migrations/cashier-shifts/*.sql text eol=lf
+docs/migrations/cashier-shifts/SHA256SUMS.txt text eol=lf
+
+# Keep reviewed manual-discount SQL and EF checksum bytes portable.
+docs/proposals/session-discount/*.sql text eol=lf
+docs/proposals/session-discount/*SHA256SUMS.txt text eol=lf
+src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/*OrderingSessionManualDiscount*.cs text eol=lf
+src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/OrderingDbContextModelSnapshot.cs text eol=lf
+docs/proposals/order-cancellation/*.sql text eol=lf
+docs/proposals/order-cancellation/*SHA256SUMS.txt text eol=lf
+src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/*OrderingSafeOrderCancellation*.cs text eol=lf
+src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/*KitchenSafeOrderCancellation*.cs text eol=lf
+src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/KitchenOperationsDbContextModelSnapshot.cs text eol=lf
+
+# Canonical LF for reviewed table transfer/split SQL and portable checksums.
+docs/migrations/table-transfer-split/*.sql text eol=lf
+docs/migrations/table-transfer-split/SHA256SUMS.txt text eol=lf
+
+# Guarded CRUD prerequisite proposal and reviewed hashes.
+docs/proposals/crud-prerequisites/*.sql text eol=lf
+docs/proposals/crud-prerequisites/*SHA256SUMS.txt text eol=lf

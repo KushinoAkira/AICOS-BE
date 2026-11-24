@@ -10,7 +10,7 @@ public static class SessionBillEndpoints
 {
     public static void AddSessionBilling(this WebApplicationBuilder builder)
     {
-        builder.Services.AddScoped<BillLedgerService>(); builder.Services.AddScoped<BillWebhookReceiver>();
+        builder.Services.AddScoped<BillLedgerService>(); builder.Services.AddScoped<BillWebhookReceiver>(); builder.Services.AddScoped<BillPayOsService>();
         builder.Services.AddScoped<BillOutboxDispatcher>(); builder.Services.AddHostedService<BillOutboxWorker>();
         AICOS.BuildingBlocks.Http.ServiceClientExtensions.AddAicosServiceClient<IBillOrderingClient, HttpBillOrderingClient>(builder.Services, builder.Configuration, "Order");
         AICOS.BuildingBlocks.Http.ServiceClientExtensions.AddAicosServiceClient<IBillKitchenClient, HttpBillKitchenClient>(builder.Services, builder.Configuration, "Kitchen");
@@ -24,14 +24,30 @@ public static class SessionBillEndpoints
         bills.MapGet("/{id:guid}/history", BillHistoryEndpoint.GetAsync).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles));
         bills.MapGet("/{id:guid}/invoice", (Guid id, ICurrentUser user, BillLedgerService ledger, CancellationToken ct) => ledger.GetByIdAsync(id, user, true, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles));
         bills.MapPost("/{id:guid}/payments/cash", (Guid id, CollectBillRequest request, HttpContext http, ICurrentUser user, BillLedgerService ledger, CancellationToken ct) =>
-            ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "Cash", user, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles));
+            ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "Cash", user, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
         bills.MapPost("/{id:guid}/payments/qr", (Guid id, CollectBillRequest request, HttpContext http, ICurrentUser user, BillLedgerService ledger, CancellationToken ct) =>
-            ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "QR", user, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles));
+            ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "QR", user, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
+        bills.MapPost("/{id:guid}/payments/{paymentId:guid}/query", (Guid id, Guid paymentId, ICurrentUser user, BillPayOsService payos, CancellationToken ct) =>
+            payos.QueryAsync(id, paymentId, user, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
         bills.MapPost("/webhooks/{provider}", (string provider, WebhookRequest request, BillWebhookReceiver receiver, CancellationToken ct) => receiver.ReceiveAsync(provider, request, ct)).AllowAnonymous();
         var machine = app.MapGroup("/internal/session-billing").AllowAnonymous().AddEndpointFilter(async (context, next) =>
             BillingMachineAuth.Valid(context.HttpContext, context.HttpContext.RequestServices.GetRequiredService<IConfiguration>()) ? await next(context) : Results.Unauthorized());
         machine.MapGet("/bills/{id:guid}/proof", ProofAsync);
         machine.MapPost("/bills/{id:guid}/seal", SealAsync);
+        machine.MapPost("/sessions/{sessionId:guid}/no-money", NoMoneyAsync);
+    }
+    // Read-only. A session may be closed without charge only when Payments has never recorded money activity for it.
+    private static async Task<NoMoneyCheckResult> NoMoneyAsync(Guid sessionId, NoMoneyCheckRequest request, PaymentsDbContext db, CancellationToken ct)
+    {
+        var reasons = new List<string>();
+        var bills = await db.SessionBills.AsNoTracking().Where(b => b.SessionId == sessionId && b.TenantId == request.TenantId)
+            .Select(b => b.Id).ToListAsync(ct);
+        if (bills.Count > 0) reasons.Add("billing.bill_exists");
+        if (bills.Count > 0 && await db.BillAttempts.AsNoTracking().AnyAsync(a => bills.Contains(a.BillId), ct)) reasons.Add("billing.attempt_exists");
+        var orderIds = request.OrderIds ?? [];
+        if (orderIds.Length > 0 && await db.Payments.AsNoTracking().AnyAsync(p => p.TenantId == request.TenantId && orderIds.Contains(p.OrderId), ct))
+            reasons.Add("payment.exists");
+        return new(sessionId, reasons.Count == 0, [.. reasons]);
     }
     private static async Task<BillCloseProof> ProofAsync(Guid id, PaymentsDbContext db, CancellationToken ct)
     {

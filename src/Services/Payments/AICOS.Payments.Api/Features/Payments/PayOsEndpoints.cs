@@ -6,6 +6,7 @@ using AICOS.Payments.Api.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using AICOS.Payments.Api.Features.SessionBilling;
 
 namespace AICOS.Payments.Api.Features.Payments;
 
@@ -17,8 +18,7 @@ public sealed record PayOsWebhookResponse(string Outcome, bool Duplicate);
 /// <item>POST /payos/webhook: payOS reports a received transfer. The HMAC-SHA256 signature with the checksum key is the authentication.
 /// Idempotent, and always 200 once the signature is right (also for the test call payOS makes when the webhook URL is saved).</item>
 /// <item>GET /payos/return: the customer's browser coming back after paying or cancelling. Its query is not signed, so it is only a hint:
-/// the status is read from payOS itself, applied, and the browser is redirected to the result page of the web app. On a local machine,
-/// where payOS cannot reach the webhook, this is what records the payment.</item>
+/// Staff intents and the restricted public proxy read stored state only. Legacy browser clients retain their provider-query behavior.</item>
 /// </list>
 /// </summary>
 public static class PayOsEndpoints
@@ -30,8 +30,8 @@ public static class PayOsEndpoints
         group.MapGet("/return", ReturnAsync);
     }
 
-    private static async Task<PayOsWebhookResponse> WebhookAsync(
-        JsonElement body, PaymentsDbContext db, PaymentProcessor processor, SecretProtector protector, CancellationToken ct)
+    private static async Task<object> WebhookAsync(
+        JsonElement body, PaymentsDbContext db, PaymentProcessor processor, SecretProtector protector, BillPayOsService bills, IOptions<PayOsOptions> options, CancellationToken ct)
     {
         var credentials = await PayOsCredentials.LoadAsync(db, protector, ct) ?? throw new NotFoundException("Payment provider", PaymentProvider.PayOsCode);
         if (!PayOsSignature.VerifyWebhook(credentials.ChecksumKey, body))
@@ -42,6 +42,8 @@ public static class PayOsEndpoints
         // VerifyWebhook checked that these fields exist with these types.
         var data = body.GetProperty("data");
         var orderCode = data.GetProperty("orderCode").GetInt64();
+        if (PayOs.BillReferencePrefixOf(orderCode) is not null)
+            return await bills.ReceiveVerifiedAsync(body, ct);
         var amount = data.GetProperty("amount").GetInt64();
         var reference = data.GetProperty("reference").GetString()!;
         var paid = data.GetProperty("code").GetString() == "00"
@@ -62,7 +64,9 @@ public static class PayOsEndpoints
         }
 
         // Never mark a payment paid for a different amount (payOS lets a customer transfer less): reconciliation shows the difference.
-        var outcome = !paid ? "ignored_not_paid"
+        var wrongReceiver = (options.Value.StaffPaymentsEnabled || payment.Description.StartsWith("takeaway-payos:v1:", StringComparison.Ordinal))
+            && (data.GetProperty("currency").GetString() != "VND" || data.GetProperty("accountNumber").GetString() != options.Value.ReceivingAccountNumber);
+        var outcome = wrongReceiver ? "receiver_mismatch" : !paid ? "ignored_not_paid"
             : amount != payment.Amount ? "amount_mismatch"
             : await processor.ApplySuccessAsync(payment, reference, ct);
 
@@ -83,8 +87,18 @@ public static class PayOsEndpoints
     }
 
     private static async Task<IResult> ReturnAsync(
-        long? orderCode, PaymentsDbContext db, PaymentProcessor processor, GatewayRegistry gateways, IOptions<PayOsOptions> options, CancellationToken ct)
+        long? orderCode, HttpContext http, PaymentsDbContext db, PaymentProcessor processor, GatewayRegistry gateways, IOptions<PayOsOptions> options, BillPayOsService bills, CancellationToken ct)
     {
+        var readOnly = http.Request.Headers["X-Aicos-Return-Read-Only"] == "1";
+        http.Response.Headers.CacheControl = "no-store";
+        if (readOnly) http.Response.Headers["X-Aicos-Return-Mode"] = "read-only";
+        if (orderCode is {} billCode && PayOs.BillReferencePrefixOf(billCode) is not null)
+        {
+            // Browser parameters never confirm bank money; the authenticated Mobile query/webhook owns that transition.
+            var bill = await bills.ReturnAsync(billCode, ct);
+            return Results.Redirect(QueryHelpers.AddQueryString(options.Value.ResultPageUrl, new Dictionary<string, string?>
+            { ["billId"] = bill?.BillId.ToString(), ["status"] = bill?.Status switch { "PAID" or "CLOSED" => "paid", "REVIEW" => "review", _ => "pending" } }));
+        }
         var payment = orderCode is { } code ? await FindAsync(db, code, ct) : null;
         var query = new Dictionary<string, string?>();
         if (payment is null)
@@ -93,7 +107,10 @@ public static class PayOsEndpoints
             return Results.Redirect(QueryHelpers.AddQueryString(options.Value.ResultPageUrl, query));
         }
 
-        if (!payment.IsPaid)
+        // The proxy pins this header; a browser may opt into reads but cannot make staff returns mutate money.
+        readOnly |= payment.Description.StartsWith("takeaway-payos:v1:", StringComparison.Ordinal);
+        if (readOnly) http.Response.Headers["X-Aicos-Return-Mode"] = "read-only";
+        if (!payment.IsPaid && !readOnly)
         {
             var status = await gateways.For(PaymentProvider.PayOsCode).QueryAsync(payment, ct);
             if (status.State == ProviderState.Succeeded)
@@ -106,7 +123,10 @@ public static class PayOsEndpoints
             }
         }
 
-        query["status"] = payment.IsPaid ? "paid" : payment.Status == PaymentStatus.Pending ? "pending" : "failed";
+        query["status"] = readOnly
+            ? payment.RefundedAmount > 0 ? "review" : payment.IsPaid && payment.PaidAtUtc is not null ? "paid"
+                : payment.ProviderState == ProviderState.Failed ? "review" : "pending"
+            : payment.IsPaid ? "paid" : payment.Status == PaymentStatus.Pending ? "pending" : "failed";
         query["paymentId"] = payment.Id.ToString();
         query["orderId"] = payment.OrderId.ToString();
         if (query["status"] == "failed")

@@ -10,7 +10,7 @@ public sealed record GatewayPaymentRequest(
 
 public sealed record GatewayCheckout(string CheckoutUrl);
 
-public sealed record GatewayStatus(ProviderState State, string? ProviderReference, string? FailureReason);
+public sealed record GatewayStatus(ProviderState State, string? ProviderReference, string? FailureReason, decimal? ReceivedAmount = null);
 
 /// <summary><c>RequiresManualTransfer</c>: the provider cannot refund by API, so the refund waits for staff to transfer the money by hand.</summary>
 public sealed record GatewayRefundResult(bool Success, string? ProviderReference, string? FailureReason, bool RequiresManualTransfer = false);

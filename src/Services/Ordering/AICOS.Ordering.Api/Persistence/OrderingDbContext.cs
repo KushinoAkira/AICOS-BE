@@ -14,7 +14,12 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
 {
     public DbSet<AICOS.Ordering.Api.Features.Qr.TableTransferOperation> TableTransfers => Set<AICOS.Ordering.Api.Features.Qr.TableTransferOperation>();
     internal bool BillEnabled => configuration?.GetValue<bool>("SessionBilling:Enabled") == true;
+    internal bool DiscountGuardEnabled => configuration?.GetValue<bool>("SessionDiscount:GuardEnabled") == true;
+    internal bool CancellationGuardEnabled => configuration?.GetValue<bool>("OrderCancellation:GuardEnabled") == true;
+    internal Guid? ApplyingCancellation { get; set; }
+    public DbSet<AICOS.Ordering.Api.Features.OrderCancellation.OrderCancellationOperation> Cancellations => Set<AICOS.Ordering.Api.Features.OrderCancellation.OrderCancellationOperation>();
     public DbSet<SessionCheckout> SessionCheckouts => Set<SessionCheckout>();
+    public DbSet<SessionDiscountEvent> SessionDiscountEvents => Set<SessionDiscountEvent>();
     public DbSet<AdmissionOutbox> AdmissionOutbox => Set<AdmissionOutbox>();
     public DbSet<AdmissionReconcileState> AdmissionReconcile => Set<AdmissionReconcileState>();
     public DbSet<OrderFulfillmentProjection> FulfillmentProjection => Set<OrderFulfillmentProjection>();
@@ -36,11 +41,11 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     {
         async Task<int> Save()
         {
-            if (configuration is not null && BillingMachineAuth.Enabled(configuration)) await SessionBillingWriteGuard.CheckAsync(this, ct);
+            if (BillEnabled || CancellationGuardEnabled) await SessionBillingWriteGuard.CheckAsync(this, ct);
             CaptureAdmissions();
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, ct);
         }
-        if (configuration is null || !BillingMachineAuth.Enabled(configuration) || !Database.IsRelational() || Database.CurrentTransaction is not null)
+        if (!(BillEnabled || CancellationGuardEnabled) || !Database.IsRelational() || Database.CurrentTransaction is not null)
             return await Save();
         return await Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -204,6 +209,7 @@ internal sealed class TableSessionConfiguration : IEntityTypeConfiguration<Table
         builder.HasIndex(s => new { s.TenantId, s.TableId }).IsUnique().HasFilter("status = 'Open'");   // one open session per table
         builder.HasIndex(s => new { s.TenantId, s.BranchId, s.Status });
         builder.HasIndex(s => s.LastActivityAtUtc).HasFilter("status = 'Open'");
+        builder.HasIndex(s => new { s.TenantId, s.SeatingGroupId }).HasFilter("seating_group_id IS NOT NULL");
     }
 }
 

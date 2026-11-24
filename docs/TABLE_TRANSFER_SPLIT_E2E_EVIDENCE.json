@@ -1,5 +1,5 @@
 {
-  "cluster": "7708082595661221929",
+  "cluster": "7711069510606344233",
   "checks": [
     {
       "name": "SQL SHA256 matches reviewed manifests",
@@ -59,6 +59,10 @@
     },
     {
       "name": "Eight services live/ready/Swagger; Gateway metadata/live (ready/Swagger N/A by source)",
+      "status": "PASS"
+    },
+    {
+      "name": "Synthetic tenant stays closed until plan payment is recorded through real Identity API",
       "status": "PASS"
     },
     {

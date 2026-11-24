@@ -236,6 +236,38 @@ public sealed class PayOsTests : PaymentTestBase
         QueryHelpers.ParseQuery(new Uri(unknown.Headers.Location!.ToString()).Query)["status"].ToString().Should().Be("invalid");
     }
 
+    [Theory]
+    [InlineData("PAID")]
+    [InlineData("CANCELLED")]
+    public async Task Restricted_proxy_return_never_queries_provider_or_changes_legacy_payment(string providerStatus)
+    {
+        var payment = await StartAsync(amount: 74_000);
+        var calls = Api.Calls.Count;
+        Api.Answer = _ => new { code = "00", data = new { status = providerStatus, amount = 74_000, amountPaid = 74_000, id = "synthetic-proof" } };
+        using var browser = F.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        browser.DefaultRequestHeaders.Add("X-Aicos-Return-Read-Only", "1");
+        var response = await browser.GetAsync($"{Return}?orderCode={OrderCodeOf(payment)}&status=PAID&returnUrl=https://invalid.example");
+        response.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        response.Headers.GetValues("X-Aicos-Return-Mode").Single().Should().Be("read-only");
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        response.Headers.Location!.Host.Should().Be("localhost");
+        QueryHelpers.ParseQuery(response.Headers.Location.Query)["status"].ToString().Should().Be("pending");
+        Api.Calls.Count.Should().Be(calls);
+        (await ReadAsync(payment)).GetProperty("status").GetString().Should().Be("Pending");
+        F.Events.Published.OfType<PaymentSucceededEvent>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Readonly_capability_probe_without_order_code_is_safe_and_does_not_query_provider()
+    {
+        using var browser = F.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        browser.DefaultRequestHeaders.Add("X-Aicos-Return-Read-Only", "1");
+        var response = await browser.GetAsync(Return);
+        response.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        response.Headers.GetValues("X-Aicos-Return-Mode").Single().Should().Be("read-only");
+        Api.Calls.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_payOS_refund_waits_for_a_manual_transfer_and_completes_when_staff_record_it()
     {

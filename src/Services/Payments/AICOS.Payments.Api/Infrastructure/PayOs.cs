@@ -32,6 +32,9 @@ public sealed class PayOsOptions
     public string? ApiKey { get; set; }
 
     public string? ChecksumKey { get; set; }
+    public bool StaffPaymentsEnabled { get; set; }
+    public Guid? MerchantTenantId { get; set; }
+    public string? ReceivingAccountNumber { get; set; }
 }
 
 /// <summary>The keys of the platform's payOS payment channel.</summary>
@@ -61,7 +64,18 @@ public static class PayOs
     private const long MaxOrderCode = (1L << (Digits * 4)) - 1;
 
     public static long OrderCodeOf(string transactionRef) =>
-        long.Parse(transactionRef.AsSpan(Prefix.Length, Digits), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+        transactionRef.StartsWith("BILL", StringComparison.Ordinal)
+            ? BillCodeBase + long.Parse(transactionRef.AsSpan(4, Digits), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture)
+            : long.Parse(transactionRef.AsSpan(Prefix.Length, Digits), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+
+    // The upper half of payOS's safe integer range belongs only to aggregate Bills.
+    public const long BillCodeBase = 1L << 52;
+    public static string? BillReferencePrefixOf(long code) => code >= BillCodeBase && code < (1L << 53)
+        ? "BILL" + (code - BillCodeBase).ToString("x13", CultureInfo.InvariantCulture) : null;
+
+    public static bool IsCheckoutUrl(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && uri.Scheme == "https" && uri.Host == "pay.payos.vn" && uri.Port == 443 && uri.UserInfo == ""
+        && uri.AbsolutePath.StartsWith("/web/", StringComparison.Ordinal) && uri.AbsolutePath.Length > 5 && uri.Fragment == "";
 
     /// <summary>The start of the transaction reference an orderCode came from; null for a number we never handed out.</summary>
     public static string? TransactionRefPrefixOf(long orderCode) =>
@@ -92,7 +106,8 @@ public static class PayOsSignature
         Hmac(checksumKey, string.Create(CultureInfo.InvariantCulture, $"amount={amount}&cancelUrl={cancelUrl}&description={description}&orderCode={orderCode}&returnUrl={returnUrl}"));
 
     /// <summary>The string a webhook's data is signed over, or null when the data has a shape payOS never sends.</summary>
-    public static string? CanonicalWebhookData(JsonElement data)
+    public static string? CanonicalWebhookData(JsonElement data) => CanonicalData(data, true);
+    private static string? CanonicalData(JsonElement data, bool webhook)
     {
         if (data.ValueKind != JsonValueKind.Object)
         {
@@ -131,9 +146,9 @@ public static class PayOsSignature
             fields[field.Name] = text;
         }
 
-        if (CoreIntegers.Any(k => !data.TryGetProperty(k, out var v) || v.ValueKind != JsonValueKind.Number)
+        if (webhook && (CoreIntegers.Any(k => !data.TryGetProperty(k, out var v) || v.ValueKind != JsonValueKind.Number)
             || CoreStrings.Any(k => !data.TryGetProperty(k, out var v) || v.ValueKind != JsonValueKind.String)
-            || OptionalStrings.Any(k => data.TryGetProperty(k, out var v) && v.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)))
+            || OptionalStrings.Any(k => data.TryGetProperty(k, out var v) && v.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))))
         {
             return null;
         }
@@ -155,6 +170,12 @@ public static class PayOsSignature
 
         return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Hmac(checksumKey, canonical)), Encoding.UTF8.GetBytes(signature.GetString() ?? string.Empty));
     }
+
+    public static bool VerifyCreateResponse(string checksumKey, JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object && body.TryGetProperty("data", out var data)
+        && body.TryGetProperty("signature", out var signature) && signature.ValueKind == JsonValueKind.String
+        && CanonicalData(data, false) is { } canonical
+        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Hmac(checksumKey, canonical)), Encoding.UTF8.GetBytes(signature.GetString() ?? ""));
 
     private static bool IsValidKey(string key) =>
         key.Length > 0 && key != "__proto__" && key.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_');
@@ -197,17 +218,28 @@ public sealed class PayOsGateway(
         };
 
         var answer = await SendAsync(credentials, HttpMethod.Post, "/v2/payment-requests", body, ct);
+        if (answer is null && options.Value.StaffPaymentsEnabled) throw new DependencyUnavailableException("payos-checkout");
         if (answer is not { } json || Text(json, "code") != "00" || !json.TryGetProperty("data", out var data) || Text(data, "checkoutUrl") is not { Length: > 0 } checkoutUrl)
         {
+            if (options.Value.StaffPaymentsEnabled) throw new DependencyUnavailableException("payos-checkout");
             var reason = answer is { } failed ? $"{Text(failed, "code")} {Text(failed, "desc")}".Trim() : "no answer";
             throw new BusinessRuleException("payment.payos_failed", $"payOS did not create the payment link ({reason}).");
         }
+
+        if (options.Value.StaffPaymentsEnabled && (!PayOsSignature.VerifyCreateResponse(credentials.ChecksumKey, json)
+            || !PayOs.IsCheckoutUrl(checkoutUrl) || Text(data, "currency") != "VND" || Text(data, "accountNumber") != options.Value.ReceivingAccountNumber
+            || !data.TryGetProperty("orderCode", out var code) || !code.TryGetInt64(out var actualCode) || actualCode != orderCode
+            || !data.TryGetProperty("amount", out var value) || !value.TryGetInt64(out var actualAmount) || actualAmount != amount))
+            throw new DependencyUnavailableException("verified-payos-checkout");
 
         return new GatewayCheckout(checkoutUrl);
     }
 
     /// <summary>Reads the payment link. Anything unclear (no answer, still waiting) is Pending, so it never fails a payment by mistake.</summary>
-    public async Task<GatewayStatus> QueryAsync(Payment payment, CancellationToken ct)
+    public Task<GatewayStatus> QueryAsync(Payment payment, CancellationToken ct) => QueryReferenceAsync(payment.TransactionRef, payment.Amount,
+        options.Value.StaffPaymentsEnabled || payment.Description.StartsWith("takeaway-payos:v1:", StringComparison.Ordinal), ct);
+    public Task<GatewayStatus> QueryBillAsync(string reference, decimal amount, CancellationToken ct) => QueryReferenceAsync(reference, amount, true, ct);
+    private async Task<GatewayStatus> QueryReferenceAsync(string transactionRef, decimal expectedAmount, bool strict, CancellationToken ct)
     {
         var pending = new GatewayStatus(ProviderState.Pending, null, null);
         var credentials = await CredentialsAsync(ct);
@@ -216,19 +248,25 @@ public sealed class PayOsGateway(
             return pending;
         }
 
-        var answer = await SendAsync(credentials, HttpMethod.Get, $"/v2/payment-requests/{PayOs.OrderCodeOf(payment.TransactionRef)}", null, ct);
+        var orderCode = PayOs.OrderCodeOf(transactionRef);
+        var answer = await SendAsync(credentials, HttpMethod.Get, $"/v2/payment-requests/{orderCode}", null, ct);
         if (answer is not { } json || Text(json, "code") != "00" || !json.TryGetProperty("data", out var data))
         {
             return pending;
         }
+        if (strict && (!data.TryGetProperty("orderCode", out var actualCode) || !actualCode.TryGetInt64(out var code) || code != orderCode
+            || !data.TryGetProperty("amount", out var expected) || !expected.TryGetInt64(out var requestedAmount) || requestedAmount != expectedAmount)) return pending;
+        if (strict && data.TryGetProperty("amountPaid", out var received) && received.TryGetInt64(out var receivedAmount)
+            && receivedAmount > 0 && receivedAmount != expectedAmount)
+            return new GatewayStatus(ProviderState.Pending, null, "payment.amount_mismatch", receivedAmount);
 
         switch (Text(data, "status"))
         {
-            case "PAID" when data.TryGetProperty("amountPaid", out var paid) && paid.TryGetInt64(out var amountPaid) && amountPaid >= decimal.ToInt64(payment.Amount):
+            case "PAID" when data.TryGetProperty("amountPaid", out var paid) && paid.TryGetInt64(out var amountPaid) && amountPaid >= decimal.ToInt64(expectedAmount):
                 var reference = data.TryGetProperty("transactions", out var transactions) && transactions.ValueKind == JsonValueKind.Array && transactions.GetArrayLength() > 0
                     ? Text(transactions[transactions.GetArrayLength() - 1], "reference")
                     : null;
-                return new GatewayStatus(ProviderState.Succeeded, string.IsNullOrEmpty(reference) ? Text(data, "id") : reference, null);
+                return new GatewayStatus(ProviderState.Succeeded, string.IsNullOrEmpty(reference) ? Text(data, "id") : reference, null, amountPaid);
             case "CANCELLED":
                 return new GatewayStatus(ProviderState.Failed, null, "The customer cancelled the payment on payOS.");
             case "EXPIRED":

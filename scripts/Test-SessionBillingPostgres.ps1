@@ -50,7 +50,12 @@ try {
         $filters=@(
             'FullyQualifiedName~SessionBillPostgresTests.Additive_migrations_can_rollback_empty_new_tables_without_losing_legacy_session',
             'FullyQualifiedName~SessionBillPostgresTests&FullyQualifiedName!~Additive_migrations_can_rollback_empty_new_tables_without_losing_legacy_session',
-            'FullyQualifiedName~SessionBillProjectionPostgresTests'
+            'FullyQualifiedName~SessionBillProjectionPostgresTests',
+            'FullyQualifiedName~SessionDiscountPostgresTests',
+            'FullyQualifiedName~SafeOrderCancellationPostgresTests',
+            'FullyQualifiedName~SafeCancellationMigrationPostgresTests',
+            'FullyQualifiedName~TakeawaySandboxPostgresTests',
+            'FullyQualifiedName~PayOsBillPostgresTests'
         )
         $stage=0
         foreach($filter in $filters){

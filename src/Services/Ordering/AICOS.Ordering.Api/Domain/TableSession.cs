@@ -62,7 +62,21 @@ public sealed class TableSession : AuditableEntity<Guid>
     /// <summary>How the guests said they want to pay: Cash or Transfer.</summary>
     public string? BillRequestedMethod { get; private set; }
 
+    /// <summary>
+    /// Tables seated together share one group id (seat together, still one separate bill per session). Null when the session is not linked.
+    /// A link never moves orders or money; closing a session simply drops it from the group's open members.
+    /// </summary>
+    public Guid? SeatingGroupId { get; private set; }
+
     public bool IsOpen => Status == TableSessionStatus.Open;
+
+    public void JoinSeatingGroup(Guid groupId)
+    {
+        if (!IsOpen) throw new InvalidOperationException("Cannot link a closed session.");
+        SeatingGroupId = groupId;
+    }
+
+    public void LeaveSeatingGroup() => SeatingGroupId = null;
 
     public void Touch(DateTime now)
     {

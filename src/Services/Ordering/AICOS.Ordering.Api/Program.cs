@@ -1,4 +1,5 @@
 using AICOS.Ordering.Api.Features.SessionBilling;
+using AICOS.Ordering.Api.Features.OrderCancellation;
 using AICOS.BuildingBlocks.Caching;
 using AICOS.BuildingBlocks.Hosting;
 using AICOS.BuildingBlocks.Http;
@@ -18,11 +19,16 @@ using AICOS.Ordering.Api.Features.KitchenAdmission;
 
 var builder = WebApplication.CreateBuilder(args);
 if (BillingMachineAuth.Enabled(builder.Configuration)) _ = BillingMachineAuth.Key(builder.Configuration);
+if (OrderCancellationMachineAuth.GuardEnabled(builder.Configuration)) _ = OrderCancellationMachineAuth.Key(builder.Configuration);
 
 builder.AddAicosServiceDefaults(OrderingService.Info);
 builder.AddAicosPostgres<OrderingDbContext>(OrderingService.Info);
 builder.AddAicosEventBus();
 builder.Services.AddAicosBranchDirectory(builder.Configuration);   // asks Identity whether a branch belongs to the brand
+builder.Services.AddAicosServiceClient<IDiscountActorVerifier, DiscountActorVerifier>(builder.Configuration, "Identity");
+builder.Services.AddAicosServiceClient<IKitchenCancellationClient, KitchenCancellationClient>(builder.Configuration, "Kitchen");
+builder.Services.AddScoped<OrderCancellationDispatcher>();
+builder.Services.AddHostedService<OrderCancellationWorker>();
 
 // Other services. Prices come from Menu, vouchers from Customer, refunds go to Payment; the caller's bearer token is forwarded.
 builder.Services.AddAicosServiceClient<IMenuCatalogClient, HttpMenuCatalogClient>(builder.Configuration, "Menu");
@@ -82,6 +88,10 @@ api.MapTransferHistory();
 api.MapQrOrderEndpoints();
 api.MapAprioriEndpoints();
 app.MapSessionBilling(api);
+api.MapSessionDiscounts();
+api.MapOrderCancellations();
+api.MapSessionNoCharge();
+api.MapSeatingLink();
 
 app.MapHub<OrderTrackingHub>("/hubs/orders");
 

@@ -53,6 +53,7 @@ case "$method:$path" in
       : > "$SMOKE_TEST_ROOT/super_done"
       body='{"accessToken":"UNIT_TEST_TOKEN_NOT_REAL"}'
     fi ;;
+  POST:/api/v1/identity/auth/change-password) status=204 ;;
   POST:/api/v1/identity/tenants/*/subscription/payments)
     : > "$SMOKE_TEST_ROOT/paid"; status=201; body="{\"id\":\"$id\"}" ;;
   GET:/api/v1/identity/subscription) status=200 ;;

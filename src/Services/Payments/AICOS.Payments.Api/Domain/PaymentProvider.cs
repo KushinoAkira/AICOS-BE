@@ -2,7 +2,7 @@ using AICOS.BuildingBlocks.Domain;
 
 namespace AICOS.Payments.Api.Domain;
 
-/// <summary>Mock needs no credentials. Sandbox talks to a provider's test environment. Live is out of scope for the MVP.</summary>
+/// <summary>Legacy registry labels. PayOS uses its real API even with the Sandbox label; never infer test money from Mode alone.</summary>
 public enum ProviderMode
 {
     Mock,
