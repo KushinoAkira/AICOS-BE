@@ -189,6 +189,12 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasDefaultValue("WholeOrder")
                         .HasColumnName("fulfillment_mode");
 
+                    b.Property<bool>("GuestBillLater")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("guest_bill_later");
+
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")

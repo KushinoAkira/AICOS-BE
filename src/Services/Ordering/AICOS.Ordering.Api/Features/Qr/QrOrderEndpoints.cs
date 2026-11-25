@@ -242,9 +242,11 @@ public static class QrOrderEndpoints
         CartVersion = true,
         OrderByKey = true,
         CartUpsert = true,
-        GuestBillLater = false,
+        GuestBillLater = GuestBillLaterEnabled(configuration),
     };
 
+    /// <summary>Feature switch (off by default): while off, orders from the table QR are paid before the bar makes them, exactly as before.</summary>
+    private static bool GuestBillLaterEnabled(IConfiguration configuration) => configuration.GetValue<bool>("QrOrdering:GuestBillLater");
 
     /// <summary>Sets the quantity of a choice to an absolute value, creating the line when needed. Safe to repeat after a lost answer, unlike adding.</summary>
     private static async Task<QrCartView> UpsertItemAsync(
@@ -364,6 +366,7 @@ public static class QrOrderEndpoints
             var memberId = user.IsInRole(AicosRoles.Customer) && user.TenantId == session.TenantId ? user.UserId : null;
             order = new Order(session.TenantId, session.BranchId, OrderType.DineIn, clock.UtcNow, customerId: memberId, tableId: session.TableId, tableNumber: session.TableCode, note: r.Note?.Trim());
             order.AttachToTableSession(session.Id);
+            if (GuestBillLaterEnabled(configuration)) order.MarkGuestBillLater();
             foreach (var line in lines)
             {
                 var product = sellable[line.ProductId];

@@ -91,7 +91,21 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
     public Guid? TableSessionId { get; private set; }
 
     /// <summary>A guest ordered from the table QR code without staff: the drinks are made once it is paid. An order a cashier keys in for a table is made at once (BR-43).</summary>
-    public bool PayFirst => TableSessionId is not null && CashierId is null;
+    public bool PayFirst => TableSessionId is not null && CashierId is null && !GuestBillLater;
+
+    /// <summary>
+    /// A guest ordered from the table QR code and the table pays the session bill at the counter afterwards, like any other dine-in round: the bar makes the
+    /// drinks at once. Stored, never inferred: orders placed before this existed, and every order while the feature is off, stay <see cref="PayFirst"/>.
+    /// </summary>
+    public bool GuestBillLater { get; private set; }
+
+    /// <summary>Marks a table-QR order (no cashier, in a session) as "pay the session bill later". Called once, when the order is created.</summary>
+    public void MarkGuestBillLater()
+    {
+        if (TableSessionId is null || CashierId is not null)
+            throw new ConflictException("Only a guest order placed in a table session can be paid later.", "order.not_guest_table_order");
+        GuestBillLater = true;
+    }
 
     public bool IsPrinted { get; private set; }
 
