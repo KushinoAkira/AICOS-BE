@@ -21,7 +21,11 @@ public sealed record AddQrCartItemRequest(Guid? ProductId, int? Quantity, string
 
 public sealed record SetQrCartQuantityRequest(int? Quantity);
 
-public sealed record QrCheckoutRequest(string? Note, string? PromotionCode = null);
+/// <summary><c>CartVersion</c> (optional) is the <c>version</c> of the cart the phone reviewed; when the cart changed since, nothing is ordered (409 <c>qr.cart_changed</c>).</summary>
+public sealed record QrCheckoutRequest(string? Note, string? PromotionCode = null, string? CartVersion = null);
+
+/// <summary>Sets the quantity of one choice to an absolute value (0 removes it), so a repeated request leaves the same cart.</summary>
+public sealed record UpsertQrCartItemRequest(Guid? ProductId, int? Quantity, string? Note, List<Guid>? OptionIds);
 
 /// <summary>The guests ask staff to come for the bill. <c>Method</c> is Cash or Transfer.</summary>
 public sealed record QrBillRequest(string? Method);
@@ -73,14 +77,17 @@ public static class QrOrderEndpoints
     {
         var group = api.MapGroup("/qr").WithTags("Table QR ordering");
 
+        group.MapGet("/capabilities", CapabilitiesAsync).AllowAnonymous();
         group.MapPost("/scan", ScanAsync).AllowAnonymous();
         group.MapGet("/cart", GetCartAsync).AllowAnonymous();
         group.MapPost("/cart/items", AddItemAsync).AllowAnonymous();
+        group.MapPut("/cart/items", UpsertItemAsync).AllowAnonymous();
         group.MapPut("/cart/items/{lineId:guid}", SetQuantityAsync).AllowAnonymous();
         group.MapDelete("/cart/items/{lineId:guid}", RemoveItemAsync).AllowAnonymous();
         group.MapDelete("/cart", ClearCartAsync).AllowAnonymous();
         group.MapPost("/checkout", CheckoutAsync).AllowAnonymous();
         group.MapGet("/orders", OrdersAsync).AllowAnonymous();
+        group.MapGet("/orders/by-key/{key}", OrderByKeyAsync).AllowAnonymous();
         group.MapGet("/session/bill", BillAsync).AllowAnonymous();
         group.MapPost("/session/bill-request", RequestBillAsync).AllowAnonymous();
         group.MapPost("/session/payment-access", PaymentAccessAsync).AllowAnonymous();
@@ -225,6 +232,53 @@ public static class QrOrderEndpoints
         return Results.NoContent();
     }
 
+    /// <summary>
+    /// What this server can do for a table phone, so the app turns a feature on only when it exists instead of guessing from error codes.
+    /// <c>GuestBillLater</c> is true only when the switch <c>QrOrdering:GuestBillLater</c> is on: then a table-QR order goes to the bar at once and is paid with the session bill.
+    /// </summary>
+    private static object CapabilitiesAsync(IConfiguration configuration) => new
+    {
+        IdempotentCheckout = true,
+        CartVersion = true,
+        OrderByKey = true,
+        CartUpsert = true,
+        GuestBillLater = GuestBillLaterEnabled(configuration),
+    };
+
+    /// <summary>Feature switch (off by default): while off, orders from the table QR are paid before the bar makes them, exactly as before.</summary>
+    private static bool GuestBillLaterEnabled(IConfiguration configuration) => configuration.GetValue<bool>("QrOrdering:GuestBillLater");
+
+    /// <summary>Sets the quantity of a choice to an absolute value, creating the line when needed. Safe to repeat after a lost answer, unlike adding.</summary>
+    private static async Task<QrCartView> UpsertItemAsync(
+        UpsertQrCartItemRequest r, HttpContext http, OrderingDbContext db, GuestSessionTokens tokens, ShopTime clock, QrCartStore cart, IMenuCatalogClient menu, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.RequiredId(errors, "ProductId", r.ProductId, "Product");
+        if (r.Quantity is null or < 0 or > QrCartStore.MaxQuantity)
+        {
+            errors.Add("Quantity", $"Quantity must be between 0 (remove) and {QrCartStore.MaxQuantity}.");
+        }
+
+        CommonRules.MaxLength(errors, "Note", r.Note, "Item note", 300);
+        errors.ThrowIfAny();
+
+        var session = await SessionAsync(http, db, tokens, clock, mustBeOpen: true, ct);
+        var sellable = await menu.GetSellableProductsAsync(session.BranchId, ct);
+        if (r.Quantity > 0)
+        {
+            if (!sellable.TryGetValue(r.ProductId!.Value, out var product))
+            {
+                throw new BusinessRuleException("qr.item_unavailable", "This item is not on sale at this branch right now.");
+            }
+
+            OrderOptions.Resolve(product, r.OptionIds);   // refuse a bad choice now, not at checkout
+        }
+
+        await cart.UpsertAsync(session.TenantId, session.Id, r.ProductId!.Value, r.Quantity!.Value, string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim(), r.OptionIds, ct);
+        await TouchAsync(db, session, clock, ct);
+        return QrCartPricing.Price(session.Id, await cart.GetAsync(session.TenantId, session.Id, ct), sellable);
+    }
+
     // ------------------------------------------------------------------ checkout
     /// <summary>
     /// The cart becomes an order of the session (a second and third round are further orders). The cart is taken atomically, so a double tap or two
@@ -241,21 +295,62 @@ public static class QrOrderEndpoints
         IMenuCatalogClient menu,
         IVoucherClient vouchers,
         OrderEventPublisher events,
+        IConfiguration configuration,
         CancellationToken ct)
     {
         var errors = new ValidationErrors();
         CommonRules.MaxLength(errors, "Note", r.Note, "Note", Order.NoteMaxLength);
         CommonRules.MaxLength(errors, "PromotionCode", r.PromotionCode, "Promotion code", 40);
+        CommonRules.MaxLength(errors, "CartVersion", r.CartVersion, "Cart version", 64);
         errors.ThrowIfAny();
+        var requestKey = QrCheckoutIdempotency.RequestKey(http);   // null: the phone sent no key and everything behaves as it always did
 
         var session = await SessionAsync(http, db, tokens, clock, mustBeOpen: true, ct);
-        var lines = await cart.TakeAsync(session.TenantId, session.Id, ct);
-        if (lines.Count == 0)
+        var stored = requestKey is null ? null : QrCheckoutIdempotency.StoredKey(session.Id, requestKey);
+        if (stored is not null && await QrCheckoutIdempotency.FindAsync(db, session, stored, ct) is { } done)
         {
-            throw new BusinessRuleException("qr.cart_empty", "The cart is empty, or this order was already sent.");
+            return Replay(http, done, r);   // the same request again: the same order, and the cart is left alone
+        }
+
+        // An earlier attempt with this key may have taken the cart and died before the order was saved: carry on with what it took.
+        var lines = stored is null ? null : await cart.GetPendingAsync(session.TenantId, session.Id, stored, ct);
+        if (lines is null)
+        {
+            lines = await cart.TakeAsync(session.TenantId, session.Id, ct);
+            if (lines.Count == 0)
+            {
+                // Another request with the same key may be saving the order right now.
+                for (var attempt = 0; stored is not null && attempt < 4; attempt++)
+                {
+                    await Task.Delay(250, ct);
+                    if (await QrCheckoutIdempotency.FindAsync(db, session, stored, ct) is { } late) return Replay(http, late, r);
+                }
+
+                throw new BusinessRuleException("qr.cart_empty", "The cart is empty, or this order was already sent.");
+            }
+
+            if (r.CartVersion is not null && r.CartVersion != QrCartPricing.VersionOf(lines))
+            {
+                await cart.RestoreAsync(session.TenantId, session.Id, lines, ct);
+                throw new ConflictException("The cart changed since you reviewed it. Please check it again.", "qr.cart_changed");
+            }
+
+            if (stored is not null)
+            {
+                try
+                {
+                    await cart.SavePendingAsync(session.TenantId, session.Id, stored, lines, ct);
+                }
+                catch
+                {
+                    await cart.RestoreAsync(session.TenantId, session.Id, lines, ct);
+                    throw;
+                }
+            }
         }
 
         Order? order = null;
+        Order? replayed = null;
         var redeemed = false;
         try
         {
@@ -271,6 +366,7 @@ public static class QrOrderEndpoints
             var memberId = user.IsInRole(AicosRoles.Customer) && user.TenantId == session.TenantId ? user.UserId : null;
             order = new Order(session.TenantId, session.BranchId, OrderType.DineIn, clock.UtcNow, customerId: memberId, tableId: session.TableId, tableNumber: session.TableCode, note: r.Note?.Trim());
             order.AttachToTableSession(session.Id);
+            if (GuestBillLaterEnabled(configuration)) order.MarkGuestBillLater();
             foreach (var line in lines)
             {
                 var product = sellable[line.ProductId];
@@ -291,11 +387,20 @@ public static class QrOrderEndpoints
                 redeemed = true;
             }
 
+            if (stored is not null) order.SetCounterRequestKey(stored);
+
             await TableSessionLock.RunAsync(db, session.TenantId, session.TableId, async () =>
             {
                 if (db.Database.IsRelational()) await db.Entry(session).ReloadAsync(ct);
                 if (!session.IsOpen || session.TableId != order.TableId)
                     throw new ConflictException("The table session changed or closed. Reload before ordering.", "qr.session_changed");
+                // Under the table lock a concurrent request with the same key has either finished (we return its order) or not started.
+                if (stored is not null && await QrCheckoutIdempotency.FindAsync(db, session, stored, ct) is { } already)
+                {
+                    replayed = already;
+                    return true;
+                }
+
                 await TableSessions.EnsureCanAddRoundAsync(db, session.Id, ct);
                 db.Orders.Add(order);
                 session.Touch(clock.UtcNow);
@@ -306,6 +411,7 @@ public static class QrOrderEndpoints
         catch
         {
             await cart.RestoreAsync(session.TenantId, session.Id, lines, ct);
+            if (stored is not null) await cart.ClearPendingAsync(session.TenantId, session.Id, stored, ct);
             if (redeemed)
             {
                 await events.CancelledAsync(order!.AbandonBeforeSave("The table order could not be saved.", clock.UtcNow), wasPaid: false, ct);   // gives the voucher back
@@ -314,8 +420,51 @@ public static class QrOrderEndpoints
             throw;
         }
 
+        if (replayed is not null)
+        {
+            if (redeemed)
+            {
+                await events.CancelledAsync(order!.AbandonBeforeSave("The same request was already saved.", clock.UtcNow), wasPaid: false, ct);   // gives the voucher back
+            }
+
+            return Replay(http, replayed, r);
+        }
+
+        if (stored is not null) await cart.ClearPendingAsync(session.TenantId, session.Id, stored, ct);
         await events.CreatedAsync(order, ct);
         return Results.Created($"/api/v1/orders/qr/orders", OrderResponse.From(order));
+    }
+
+    /// <summary>The order a repeated request already created: 200 with the same body, marked with <c>Idempotent-Replay</c>.</summary>
+    private static IResult Replay(HttpContext http, Order order, QrCheckoutRequest r)
+    {
+        QrCheckoutIdempotency.EnsureSame(order, r);
+        http.Response.Headers[QrCheckoutIdempotency.ReplayHeader] = "true";
+        return Results.Ok(OrderResponse.From(order));
+    }
+
+    /// <summary>
+    /// Asks what became of a checkout whose answer was lost: 200 with the order, 409 <c>qr.operation_pending</c> while it is still being saved,
+    /// 404 <c>qr.operation_not_found</c> when nothing was ordered with this key at this table.
+    /// </summary>
+    private static async Task<OrderResponse> OrderByKeyAsync(
+        string key, HttpContext http, OrderingDbContext db, GuestSessionTokens tokens, ShopTime clock, QrCartStore cart, CancellationToken ct)
+    {
+        var requestKey = key.Trim();
+        QrCheckoutIdempotency.ValidateKey(requestKey);
+        var session = await SessionAsync(http, db, tokens, clock, mustBeOpen: false, ct);
+        var stored = QrCheckoutIdempotency.StoredKey(session.Id, requestKey);
+        if (await QrCheckoutIdempotency.FindAsync(db, session, stored, ct) is { } order)
+        {
+            return OrderResponse.From(order);
+        }
+
+        if (await cart.GetPendingAsync(session.TenantId, session.Id, stored, ct) is not null)
+        {
+            throw new ConflictException("The order for this request is still being processed. Ask again in a moment.", "qr.operation_pending");
+        }
+
+        throw new QrOperationNotFoundException();
     }
 
     // ------------------------------------------------------------------ what the table sees afterwards
