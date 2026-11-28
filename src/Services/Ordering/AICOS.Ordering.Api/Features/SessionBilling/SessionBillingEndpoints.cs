@@ -2,7 +2,9 @@ using System.Text.Json;
 using AICOS.BuildingBlocks.Exceptions;
 using AICOS.BuildingBlocks.Security;
 using AICOS.Contracts.Billing;
+using AICOS.Ordering.Api.Domain.Entities;
 using AICOS.Ordering.Api.Domain.Enums;
+using AICOS.Ordering.Api.Features.Analytics;
 using AICOS.Ordering.Api.Features.Orders;
 using AICOS.Ordering.Api.Features.Qr;
 using AICOS.Ordering.Api.Persistence;
@@ -59,8 +61,11 @@ public static class SessionBillingEndpoints
             return quote;
         }, ct);
     }
-    private static async Task<IResult> PaidAsync(BillPaidNotice notice, OrderingDbContext db, CancellationToken ct)
+    private static async Task<IResult> PaidAsync(
+        BillPaidNotice notice, OrderingDbContext db, OrderEventPublisher events, ILoggerFactory loggers, CancellationToken ct)
     {
+        // The orders THIS call really paid (a replay of an already applied payment returns before it fills the list), so each order is announced once.
+        var newlyPaid = new List<(Order Order, bool WasCompleted)>();
         var session = await db.TableSessions.FirstOrDefaultAsync(s => s.Id == notice.SessionId && s.TenantId == notice.TenantId && s.BranchId == notice.BranchId, ct)
             ?? throw new NotFoundException("Session", notice.SessionId);
         await TableSessionLock.RunAsync(db, notice.TenantId, session.TableId, async () =>
@@ -79,12 +84,44 @@ public static class SessionBillingEndpoints
             var orders = await db.Orders.Include(o => o.Items).ThenInclude(i => i.Options).Where(o => ids.Contains(o.Id) && o.TableSessionId == session.Id).ToListAsync(ct);
             if (orders.Count != ids.Length || orders.Any(o => o.IsVoided || quote.Orders.Single(x => x.OrderId == o.Id).Amount != o.FinalAmount))
                 throw new ConflictException("Frozen orders differ; reconcile received funds.", "billing.reconciliation");
-            foreach (var order in orders) order.MarkAsPaid(notice.Method == "Cash" ? PaymentMethod.Cash : PaymentMethod.BankTransfer, notice.Method, notice.PaymentId, notice.PaidAtUtc);
+            foreach (var order in orders)
+            {
+                var announce = !order.IsPaid;
+                var wasCompleted = order.Status == OrderStatus.Completed;
+                order.MarkAsPaid(notice.Method == "Cash" ? PaymentMethod.Cash : PaymentMethod.BankTransfer, notice.Method, notice.PaymentId, notice.PaidAtUtc);
+                if (announce) newlyPaid.Add((order, wasCompleted));
+            }
             fence.PaymentId = notice.PaymentId; fence.State = "Paid";
             await db.SaveChangesAsync(ct);
             return true;
         }, ct);
-        // Bill payment never closes the session. Financial events use the durable Bill journal.
+        // Once the payment is committed the orders are announced the way a per-order payment announces them: the loyalty service awards points from
+        // OrderPaid (members only), the member gets the receipt of an online payment, and an order that was already served is now Completed. The
+        // events are published after the commit and never fail the acknowledgement: Payments would otherwise retry a payment that is already applied.
+        foreach (var (order, wasCompleted) in newlyPaid)
+        {
+            if (!order.IsVoided)
+            {
+                await events.PaidAsync(order, ct);
+                await events.ReceiptAsync(order, notice.Method, ct);
+            }
+
+            if (!wasCompleted && order.Status == OrderStatus.Completed)
+            {
+                await events.CompletedAsync(order, ct);
+            }
+
+            try
+            {
+                await BasketUpsert.FromOrderAsync(db, order, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                loggers.CreateLogger("SessionBilling").LogWarning(ex, "Basket analytics for order {OrderId} failed after the session bill was paid", order.Id);
+            }
+        }
+
+        // Bill payment never closes the session. The durable Bill journal keeps the financial record.
         return Results.Ok(new { notice.BillId, notice.PaymentId, Applied = true });
     }
 }
