@@ -306,6 +306,38 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
         Cancel(reason, now);
     }
 
+    /// <summary>
+    /// Reduce lines of an unpaid, unaccepted whole-order ticket. Each entry cancels part of one line, or the whole line
+    /// (the line is then removed; the operation's before/after snapshots keep the history). At least one unit must remain on
+    /// the order, otherwise the caller must use <see cref="CancelOrder"/>.
+    /// </summary>
+    public void CancelLines(IReadOnlyCollection<(Guid ItemId, int Quantity)> lines)
+    {
+        RequireWholeOrderOperation();
+        if (IsVoided) throw new ConflictException("This order is already cancelled.", "order.already_cancelled");
+        if (IsPaid) throw new BusinessRuleException("order.paid", "A paid order cannot be reduced this way.");
+        if (Status is not (OrderStatus.Pending or OrderStatus.Confirmed))
+            throw new BusinessRuleException("order.not_editable", "Items can only be reduced while the order is pending or confirmed.");
+        if (lines.Count == 0 || lines.Select(l => l.ItemId).Distinct().Count() != lines.Count)
+            throw new ConflictException("Choose each line once.", "order.cancel_lines_invalid");
+        foreach (var (itemId, quantity) in lines)
+        {
+            var item = _items.FirstOrDefault(i => i.Id == itemId)
+                ?? throw new ConflictException("The order has no such line.", "order.cancel_lines_invalid");
+            if (quantity <= 0 || quantity > item.Quantity)
+                throw new ConflictException("Cancel between one unit and the whole line.", "order.cancel_lines_invalid");
+        }
+
+        if (_items.Sum(i => i.Quantity) - lines.Sum(l => l.Quantity) <= 0)
+            throw new ConflictException("Nothing would remain; cancel the whole order instead.", "order.cancel_all_lines_use_order_cancel");
+        foreach (var (itemId, quantity) in lines)
+        {
+            var item = _items.First(i => i.Id == itemId);
+            if (quantity == item.Quantity) _items.Remove(item);
+            else item.CancelQuantity(quantity);
+        }
+    }
+
     /// <summary>A manager cancels a paid order. The money goes back through a refund request that is tracked as <see cref="RefundStatus"/>.</summary>
     public void CancelPaidOrderAsException(string reason, Guid? by, DateTime now)
     {

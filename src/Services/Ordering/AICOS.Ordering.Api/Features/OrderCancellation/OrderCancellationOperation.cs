@@ -31,8 +31,15 @@ public sealed class OrderCancellationOperation
     public DateTime? LegacyPublishedAtUtc { get; set; }
     public int Attempts { get; set; }
     public long Version { get; set; }
+    /// <summary>ORDER cancels the whole order; LINES reduces the lines in <see cref="LinesJson"/> and keeps the order.</summary>
+    public string Scope { get; set; } = "ORDER";
+    public string? LinesJson { get; set; }
 
-    public CancellationReservation Reservation() => new(Id, TenantId, BranchId, OrderId, ActorId, OrderCode, TableCode, Fingerprint);
+    public bool IsLines => Scope == "LINES";
+    public CancelLine[] Lines() => LinesJson is null ? [] : JsonSerializer.Deserialize<CancelLine[]>(LinesJson) ?? [];
+
+    public CancellationReservation Reservation() => new(Id, TenantId, BranchId, OrderId, ActorId, OrderCode, TableCode, Fingerprint)
+    { Lines = IsLines ? Lines() : null };
     public void Finish(string state, string? code, DateTime now)
     { State = state; ReasonCode = code; CompletedAtUtc = now; Version++; }
 }
@@ -48,6 +55,7 @@ internal sealed class OrderCancellationMapping : IEntityTypeConfiguration<OrderC
         b.Property(x => x.OrderCode).HasMaxLength(40); b.Property(x => x.TableCode).HasMaxLength(20);
         b.Property(x => x.Reason).HasMaxLength(250); b.Property(x => x.State).HasMaxLength(16); b.Property(x => x.ReasonCode).HasMaxLength(100);
         b.Property(x => x.BeforeJson).HasColumnType("jsonb"); b.Property(x => x.AfterJson).HasColumnType("jsonb");
+        b.Property(x => x.Scope).HasMaxLength(8).HasDefaultValue("ORDER"); b.Property(x => x.LinesJson).HasColumnType("jsonb");
         b.HasOne<Order>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<TableSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.TenantId, x.OrderId }).IsUnique().HasFilter("completed_at_utc IS NULL");

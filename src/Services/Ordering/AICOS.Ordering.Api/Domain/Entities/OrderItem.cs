@@ -65,4 +65,22 @@ public class OrderItem : Entity<Guid>
 
         Quantity = newQuantity;
     }
+
+    /// <summary>
+    /// The quantity the line had before staff first reduced it (null while untouched). Set once, so the line keeps showing
+    /// "cancelled 1 of 3" while <see cref="Quantity"/> stays the effective quantity that every bill and receipt reads.
+    /// </summary>
+    public int? OriginalQuantity { get; private set; }
+
+    /// <summary>Cancel part of the line. At least one unit must remain; cancelling everything is a whole-order cancellation.</summary>
+    public void CancelQuantity(int cancel)
+    {
+        if (cancel <= 0 || cancel >= Quantity)
+        {
+            throw new ArgumentOutOfRangeException(nameof(cancel), "Cancel between one unit and all but one unit of the line.");
+        }
+
+        OriginalQuantity ??= Quantity;
+        Quantity -= cancel;
+    }
 }

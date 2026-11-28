@@ -26,6 +26,12 @@ public static class KitchenCancellationEndpoints
             || string.IsNullOrWhiteSpace(r.OrderCode) || r.OrderCode.Length > 40 || string.IsNullOrWhiteSpace(r.TableCode) || r.TableCode.Length > 20
             || r.SourceFingerprint is not { Length: 64 } || r.SourceFingerprint.Any(x => !Uri.IsHexDigit(x)))
             throw new ValidationFailedException("reservation", "Valid cancellation scope and snapshot required.");
+        if (r.Lines is { } lines && (lines.Length is 0 or > 50 || lines.Select(l => l.ItemId).Distinct().Count() != lines.Length
+            || lines.Any(l => l.ItemId == Guid.Empty || l.ProductId == Guid.Empty || l.BeforeQuantity <= 0
+                || l.CancelQuantity <= 0 || l.CancelQuantity > l.BeforeQuantity || l.Note?.Length > 300)))
+            throw new ValidationFailedException("reservation", "Valid line cancellation required.");
+        var scope = r.Lines is null ? "ORDER" : "LINES";
+        var linesJson = r.Lines is null ? null : System.Text.Json.JsonSerializer.Serialize(r.Lines);
         return KitchenTicketWrites.RunAsync(db, r.TenantId, r.OrderId, async () =>
         {
             var hash = CancellationProtocol.Hash(r); var now = clock.GetUtcNow().UtcDateTime;
@@ -35,7 +41,8 @@ public static class KitchenCancellationEndpoints
             if (receipt is not null && receipt.State != "HELD") return receipt.Ack();
             if (action == "abort")
             {
-                receipt ??= new() { Id = r.OperationId, TenantId = r.TenantId, BranchId = r.BranchId, OrderId = r.OrderId, RequestHash = hash, CreatedAtUtc = now };
+                receipt ??= new() { Id = r.OperationId, TenantId = r.TenantId, BranchId = r.BranchId, OrderId = r.OrderId, RequestHash = hash, CreatedAtUtc = now,
+                    Scope = scope, LinesJson = linesJson };
                 if (db.Entry(receipt).State == EntityState.Detached) db.CancellationReceipts.Add(receipt);
                 receipt.State = "ABORTED"; receipt.CompletedAtUtc = now;
                 await db.SaveChangesAsync(ct); return receipt.Ack();
@@ -54,14 +61,17 @@ public static class KitchenCancellationEndpoints
             {
                 if (action != "reserve") throw new ConflictException("Reserve before committing cancellation.", "order.cancel_not_reserved");
                 receipt = new() { Id = r.OperationId, TenantId = r.TenantId, BranchId = r.BranchId, OrderId = r.OrderId,
-                    TicketId = ticket.Id, RequestHash = hash, CreatedAtUtc = now };
+                    TicketId = ticket.Id, RequestHash = hash, CreatedAtUtc = now, Scope = scope, LinesJson = linesJson };
                 db.CancellationReceipts.Add(receipt);
-                if (invalid || await db.CancellationReceipts.AnyAsync(x => x.TenantId == r.TenantId && x.OrderId == r.OrderId && x.State == "HELD", ct))
-                { receipt.State = "REJECTED"; receipt.ReasonCode = "order.cancel_bar_review_required"; receipt.CompletedAtUtc = now; }
+                // The ticket must hold exactly the lines Ordering believes it has; otherwise the request is refused, not guessed.
+                var linesMismatch = r.Lines is not null && r.Lines.Any(l => !ticket.LineMatches(l));
+                if (invalid || linesMismatch || await db.CancellationReceipts.AnyAsync(x => x.TenantId == r.TenantId && x.OrderId == r.OrderId && x.State == "HELD", ct))
+                { receipt.State = "REJECTED"; receipt.ReasonCode = linesMismatch && !invalid ? "order.cancel_lines_stale" : "order.cancel_bar_review_required"; receipt.CompletedAtUtc = now; }
                 await db.SaveChangesAsync(ct); return receipt.Ack();
             }
             if (invalid || receipt.TicketId != ticket.Id) throw new ConflictException("Reserved ticket requires reconciliation.", "order.cancel_reconciliation");
-            ticket.Cancel(now); receipt.State = "CANCELLED"; receipt.CompletedAtUtc = now;
+            if (r.Lines is null) ticket.Cancel(now); else ticket.ReduceLines(r.Lines);
+            receipt.State = "CANCELLED"; receipt.CompletedAtUtc = now;
             await db.SaveChangesAsync(ct); return receipt.Ack();
         }, ct, cancellationProtocol: true);
     }

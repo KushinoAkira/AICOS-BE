@@ -470,6 +470,10 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
 
+                    b.Property<int?>("OriginalQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("original_quantity");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
@@ -1115,6 +1119,10 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("legacy_published_at_utc");
 
+                    b.Property<string>("LinesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("lines_json");
+
                     b.Property<DateTime>("NextAttemptAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_attempt_at_utc");
@@ -1145,6 +1153,14 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("request_hash");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("ORDER")
+                        .HasColumnName("scope");
 
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uuid")

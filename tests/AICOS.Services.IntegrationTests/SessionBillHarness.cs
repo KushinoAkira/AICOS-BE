@@ -42,6 +42,7 @@ public sealed class SessionBillHarness : IDisposable
     public bool EnableSessionDiscount;
     public bool EnableSafeCancellation;
     public bool EnableNoChargeClose;
+    public bool EnableLineCancellation;
     public bool EnableSeatingLink;
     public AICOS.Ordering.Api.Features.OrderCancellation.IKitchenCancellationClient? CancellationClient;
     public IDiscountActorVerifier? DiscountActor;
@@ -70,6 +71,7 @@ public sealed class SessionBillHarness : IDisposable
         ["OrderCancellation:DispatcherEnabled"] = "false",
         ["OrderCancellation:MachineKey"] = CancellationKey,
         ["SessionNoChargeClose:Enabled"] = EnableNoChargeClose.ToString(),
+        ["OrderLineCancellation:Enabled"] = EnableLineCancellation.ToString(),
         ["TableSeatingLink:Enabled"] = EnableSeatingLink.ToString(),
         ["BaristaWorkflow:Enabled"] = EnableSafeCancellation.ToString(),
         ["BaristaWorkflow:WorkerEnabled"] = "false",
@@ -170,6 +172,26 @@ public sealed class SessionBillHarness : IDisposable
     public async Task<Guid> RoundAsync()
     {
         var response = await AddRoundAsync(Guid.NewGuid().ToString("N"));
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await Kitchen.HandleAsync(Ordering.Events.Published.OfType<OrderCreatedIntegrationEvent>().Last(e => e.OrderId == id));
+        return id;
+    }
+    /// <summary>Another menu product, for orders with several lines.</summary>
+    public Guid AddProduct(string name, decimal price) => _menu.Add(Branch, name, price);
+    /// <summary>One POS round with the given lines; Kitchen receives its order-created event like in <see cref="RoundAsync"/>.</summary>
+    public async Task<Guid> RoundAsync(params (Guid ProductId, int Quantity)[] lines)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/orders")
+        {
+            Content = JsonContent.Create(new
+            {
+                type = "DineIn", branchId = Branch, tableId = Table, tableNumber = "A01", tableQrToken = Qr, expectedSessionId = Session,
+                items = lines.Select(l => new { productId = l.ProductId, quantity = l.Quantity }).ToArray()
+            })
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        var response = await OrderCashier.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await Kitchen.HandleAsync(Ordering.Events.Published.OfType<OrderCreatedIntegrationEvent>().Last(e => e.OrderId == id));
