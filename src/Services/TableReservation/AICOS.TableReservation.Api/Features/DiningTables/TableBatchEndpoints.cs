@@ -185,6 +185,7 @@ public static class TableBatchEndpoints
         await BranchScope.EnsureUsableAsync(directory, source, requireActive: false, ct);
         var sourceAreas = await db.TableAreas.AsNoTracking().Where(a => a.TenantId == tenantId && a.BranchId == source).ToListAsync(ct);
         var sourceTables = await db.DiningTables.AsNoTracking().Where(t => t.TenantId == tenantId && t.BranchId == source).ToListAsync(ct);
+        var sourceFacilities = await db.TableFacilities.AsNoTracking().Where(f => f.TenantId == tenantId && f.BranchId == source).ToListAsync(ct);
         if (sourceTables.Count == 0)
         {
             throw new BusinessRuleException("floor_plan.source_empty", "The source branch has no tables to copy.");
@@ -193,6 +194,7 @@ public static class TableBatchEndpoints
         var now = clock.GetUtcNow().UtcDateTime;
         var done = new List<ClonedBranch>();
         var tables = new List<DiningTable>();
+        var facilities = new List<TableFacility>();
         foreach (var target in targets)
         {
             await BranchScope.EnsureUsableAsync(directory, target, requireActive: true, ct);
@@ -220,11 +222,13 @@ public static class TableBatchEndpoints
             }
 
             tables.AddRange(sourceTables.Select(t => new DiningTable(tenantId, target, areaIds[t.AreaId], t.TableCode, t.Capacity, t.PositionX, t.PositionY, now)));
+            facilities.AddRange(sourceFacilities.Select(f => new TableFacility(tenantId, target, areaIds[f.AreaId], f.Kind, f.PositionX, f.PositionY, f.Width, f.Height, f.Note)));
             done.Add(new ClonedBranch(target, sourceTables.Count, created));
         }
 
         await db.SaveChangesAsync(ct);   // the areas first: a table refers to its area
         db.DiningTables.AddRange(tables);
+        db.TableFacilities.AddRange(facilities);
         await db.SaveChangesAsync(ct);
         return Results.Ok(new FloorPlanCloneResponse(done));
     }

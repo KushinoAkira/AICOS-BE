@@ -32,6 +32,17 @@ public sealed record FloorPlanArea(Guid Id, string Name, int SortOrder, List<Din
 /// <summary>The floor plan of a branch: its areas, each with the tables drawn in it (UC-25).</summary>
 public sealed record FloorPlanResponse(Guid BranchId, List<FloorPlanArea> Areas);
 
+/// <summary>One table as a guest sees it on the map: its code, seats and place. Never the QR token or the live status of the table.</summary>
+public sealed record PublicFloorPlanTable(string TableCode, int Capacity, int? PositionX, int? PositionY);
+
+/// <summary>A place that is not a table (toilet, bar, cashier, stairs, entrance, or a zone), on the same grid as the tables: its first cell and how many columns and rows it covers.</summary>
+public sealed record PublicFloorPlanFacility(string Type, int PositionX, int PositionY, int Width, int Height, string? Note);
+
+public sealed record PublicFloorPlanArea(Guid Id, string Name, int SortOrder, List<PublicFloorPlanTable> Tables, List<PublicFloorPlanFacility> Facilities);
+
+/// <summary>The floor plan of a branch for guests who have not logged in (the map in the guest app).</summary>
+public sealed record PublicFloorPlanResponse(Guid BranchId, List<PublicFloorPlanArea> Areas);
+
 /// <summary>What the QR ordering page learns from a scanned code: which brand, branch and table it is, and whether ordering is open.</summary>
 public sealed record QrLookupResponse(Guid TenantId, Guid BranchId, Guid TableId, string TableCode, string AreaName, bool CanOrder);
 
@@ -57,6 +68,7 @@ public static class DiningTableEndpoints
 
         api.MapGet("/floor-plan", FloorPlanAsync).WithTags("Dining tables").RequireAuthorization(AicosPolicies.Staff);
         api.MapGet("/public/qr/{token}", LookupQrAsync).WithTags("Public").AllowAnonymous();
+        api.MapGet("/public/branches/{branchId:guid}/floor-plan", PublicFloorPlanAsync).WithTags("Public").AllowAnonymous();
     }
 
     private static async Task<List<DiningTableResponse>> ListAsync(
@@ -191,6 +203,29 @@ public static class DiningTableEndpoints
     }
 
     /// <summary>Public: resolves the token in a scanned QR code to the brand, branch and table for QR ordering (UC-49).</summary>
+    /// <summary>
+    /// The map of a branch for guests: areas and the places of their tables. It carries no QR token (a token opens a table), no table status
+    /// (who sits where is the shop's business) and no id of a table. A branch with no area is a 404, as an unknown branch is.
+    /// </summary>
+    private static async Task<PublicFloorPlanResponse> PublicFloorPlanAsync(Guid branchId, TableReservationDbContext db, HttpContext http, CancellationToken ct)
+    {
+        var areas = await db.TableAreas.AsNoTracking().Where(a => a.BranchId == branchId).OrderBy(a => a.SortOrder).ThenBy(a => a.Name).ToListAsync(ct);
+        if (areas.Count == 0)
+        {
+            throw new NotFoundException("Floor plan", branchId);
+        }
+
+        var tables = await db.DiningTables.AsNoTracking().Where(t => t.BranchId == branchId).OrderBy(t => t.TableCode).ToListAsync(ct);
+        var facilities = await db.TableFacilities.AsNoTracking().Where(f => f.BranchId == branchId).OrderBy(f => f.Kind).ThenBy(f => f.PositionY).ThenBy(f => f.PositionX).ToListAsync(ct);
+        http.Response.Headers.CacheControl = "public, max-age=60";
+        return new PublicFloorPlanResponse(
+            branchId,
+            areas.Select(a => new PublicFloorPlanArea(
+                a.Id, a.Name, a.SortOrder,
+                tables.Where(t => t.AreaId == a.Id).Select(t => new PublicFloorPlanTable(t.TableCode, t.Capacity, t.PositionX, t.PositionY)).ToList(),
+                facilities.Where(f => f.AreaId == a.Id).Select(f => new PublicFloorPlanFacility(f.Kind.ToString(), f.PositionX, f.PositionY, f.Width, f.Height, f.Note)).ToList())).ToList());
+    }
+
     private static async Task<QrLookupResponse> LookupQrAsync(string token, TableReservationDbContext db, CancellationToken ct)
     {
         var normalized = token.Trim().ToLowerInvariant();

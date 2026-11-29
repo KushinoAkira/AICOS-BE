@@ -6,6 +6,7 @@ using AICOS.BuildingBlocks.Security;
 using AICOS.TableReservation.Api;
 using AICOS.TableReservation.Api.Features.Areas;
 using AICOS.TableReservation.Api.Features.DiningTables;
+using AICOS.TableReservation.Api.Features.Facilities;
 using AICOS.TableReservation.Api.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -27,6 +28,7 @@ app.UseAicosServiceDefaults();
 var api = app.MapAicosApiGroup();
 api.MapAreaEndpoints();
 api.MapDiningTableEndpoints();
+api.MapFacilityEndpoints();
 api.MapTableBatchEndpoints();
 
 await app.RunAsync();

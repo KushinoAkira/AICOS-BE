@@ -318,6 +318,11 @@ Số operation chỉ là số cặp method/path đăng ký, không phải số t
 | POST (có thể ghi) | `/api/v1/tables/floor-plan/clone` | Policy: AdminOnly | body: FloorPlanCloneRequest | 200: không khai báo schema | [CloneAsync](../src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs#L45) |
 | PUT (có thể ghi) | `/api/v1/tables/floor-plan/layout` | Policy: Management | body: TableLayoutRequest | 200: TableLayoutResponse | [SaveLayoutAsync](../src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs#L44) |
 | GET | `/api/v1/tables/public/qr/{token}` | Anonymous | path: token* string | 200: QrLookupResponse | [LookupQrAsync](../src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs#L59) |
+| GET | `/api/v1/tables/public/branches/{branchId}/floor-plan` | Anonymous | path: branchId* string (uuid) | 200: PublicFloorPlanResponse (khu, bàn có vị trí, tiện ích; không có QrToken/trạng thái/id bàn; 404 nếu chi nhánh chưa có khu) | [PublicFloorPlanAsync](../src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs) |
+| GET | `/api/v1/tables/facilities` | Policy: Staff | query: branchId, areaId string (uuid) | 200: FacilityResponse[] | [ListAsync](../src/Services/TableReservation/AICOS.TableReservation.Api/Features/Facilities/FacilityEndpoints.cs) |
+| POST (có thể ghi) | `/api/v1/tables/facilities` | Policy: Management | body: FacilityRequest (Type: Wc, Bar, Cashier, Stairs, Entrance, AirConditioned, Outdoor, Balcony; ô lưới như bàn) | 201: FacilityResponse | [CreateAsync](../src/Services/TableReservation/AICOS.TableReservation.Api/Features/Facilities/FacilityEndpoints.cs) |
+| PUT (có thể ghi) | `/api/v1/tables/facilities/{id}` | Policy: Management | path: id* string (uuid); body: FacilityRequest | 200: FacilityResponse | [UpdateAsync](../src/Services/TableReservation/AICOS.TableReservation.Api/Features/Facilities/FacilityEndpoints.cs) |
+| DELETE (có thể ghi) | `/api/v1/tables/facilities/{id}` | Policy: Management | path: id* string (uuid) | 204 | [DeleteAsync](../src/Services/TableReservation/AICOS.TableReservation.Api/Features/Facilities/FacilityEndpoints.cs) |
 
 ## workforce
 

@@ -167,6 +167,87 @@ namespace AICOS.TableReservation.Api.Persistence.Migrations
                     b.ToTable("table_areas", "table_reservation");
                 });
 
+            modelBuilder.Entity("AICOS.TableReservation.Api.Domain.TableFacility", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("integer")
+                        .HasColumnName("height");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("note");
+
+                    b.Property<int>("PositionX")
+                        .HasColumnType("integer")
+                        .HasColumnName("position_x");
+
+                    b.Property<int>("PositionY")
+                        .HasColumnType("integer")
+                        .HasColumnName("position_y");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("integer")
+                        .HasColumnName("width");
+
+                    b.HasKey("Id")
+                        .HasName("pk_table_facilities");
+
+                    b.HasIndex("AreaId")
+                        .HasDatabaseName("ix_table_facilities_area_id");
+
+                    b.HasIndex("BranchId")
+                        .HasDatabaseName("ix_table_facilities_branch_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_table_facilities_tenant_id");
+
+                    b.ToTable("table_facilities", "table_reservation", t =>
+                        {
+                            t.HasCheckConstraint("ck_table_facilities_position_not_negative", "position_x >= 0 AND position_y >= 0");
+
+                            t.HasCheckConstraint("ck_table_facilities_size_positive", "width > 0 AND height > 0");
+                        });
+                });
+
             modelBuilder.Entity("AICOS.TableReservation.Api.Domain.DiningTable", b =>
                 {
                     b.HasOne("AICOS.TableReservation.Api.Domain.TableArea", null)
@@ -175,6 +256,16 @@ namespace AICOS.TableReservation.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_dining_tables_table_areas_area_id");
+                });
+
+            modelBuilder.Entity("AICOS.TableReservation.Api.Domain.TableFacility", b =>
+                {
+                    b.HasOne("AICOS.TableReservation.Api.Domain.TableArea", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_table_facilities_table_areas_area_id");
                 });
 #pragma warning restore 612, 618
         }
