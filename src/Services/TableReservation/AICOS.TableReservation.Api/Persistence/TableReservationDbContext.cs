@@ -12,6 +12,29 @@ public sealed class TableReservationDbContext(DbContextOptions<TableReservationD
     public DbSet<TableArea> TableAreas => Set<TableArea>();
 
     public DbSet<DiningTable> DiningTables => Set<DiningTable>();
+
+    public DbSet<TableFacility> TableFacilities => Set<TableFacility>();
+}
+
+internal sealed class TableFacilityConfiguration : IEntityTypeConfiguration<TableFacility>
+{
+    public void Configure(EntityTypeBuilder<TableFacility> builder)
+    {
+        builder.ToTable("table_facilities", t =>
+        {
+            t.HasCheckConstraint("ck_table_facilities_size_positive", "width > 0 AND height > 0");
+            t.HasCheckConstraint("ck_table_facilities_position_not_negative", "position_x >= 0 AND position_y >= 0");
+        });
+        builder.HasKey(f => f.Id);
+        builder.Property(f => f.Id).ValueGeneratedNever();
+        builder.Property(f => f.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(f => f.Note).HasMaxLength(TableFacility.NoteMaxLength);
+
+        builder.HasOne<TableArea>().WithMany().HasForeignKey(f => f.AreaId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasIndex(f => f.TenantId);
+        builder.HasIndex(f => f.AreaId);
+        builder.HasIndex(f => f.BranchId);
+    }
 }
 
 internal sealed class TableAreaConfiguration : IEntityTypeConfiguration<TableArea>

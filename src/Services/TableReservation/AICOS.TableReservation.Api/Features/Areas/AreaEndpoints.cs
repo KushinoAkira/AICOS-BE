@@ -93,6 +93,8 @@ public static class AreaEndpoints
             throw new ConflictException("The area still has tables. Move or delete them first.", "area.has_tables");
         }
 
+        // The places of the map (toilets, bar...) go with the area.
+        db.TableFacilities.RemoveRange(await db.TableFacilities.Where(f => f.AreaId == id).ToListAsync(ct));
         db.TableAreas.Remove(area);
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
