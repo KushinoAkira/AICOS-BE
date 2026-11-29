@@ -96,7 +96,8 @@ public static class SessionBillingEndpoints
             return true;
         }, ct);
         // Once the payment is committed the orders are announced the way a per-order payment announces them: the loyalty service awards points from
-        // OrderPaid (members only), the member gets the receipt of an online payment, and an order that was already served is now Completed. The
+        // OrderPaid (members only), the member gets the receipt of an online payment, Reporting books the money from PaymentSucceeded (revenue and
+        // payment method), and an order that was already served is now Completed. The
         // events are published after the commit and never fail the acknowledgement: Payments would otherwise retry a payment that is already applied.
         foreach (var (order, wasCompleted) in newlyPaid)
         {
@@ -104,6 +105,7 @@ public static class SessionBillingEndpoints
             {
                 await events.PaidAsync(order, ct);
                 await events.ReceiptAsync(order, notice.Method, ct);
+                await events.PaymentSucceededAsync(order, notice.Method, notice.PaymentId, notice.PaidAtUtc, ct);   // revenue and method in Reporting
             }
 
             if (!wasCompleted && order.Status == OrderStatus.Completed)
