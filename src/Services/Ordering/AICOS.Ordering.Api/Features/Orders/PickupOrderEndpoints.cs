@@ -181,8 +181,9 @@ public static class PickupOrderEndpoints
             await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
             if (tx is not null)
             {
-                var key = (long)HashCode.Combine(order.BranchId, order.PickupSlotStartUtc);
-                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0})", [key], ct);
+                // The same name on every Ordering instance (HashCode.Combine is randomised per process and let two instances overbook a slot).
+                var lockName = PickupSlotLock.Name(order.TenantId, order.BranchId, order.PickupSlotStartUtc!.Value);
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockName}, 0))", ct);
             }
 
             await EnsureRoomAsync(db, order.TenantId, order.BranchId, order.PickupSlotStartUtc!.Value, capacity, ct);
