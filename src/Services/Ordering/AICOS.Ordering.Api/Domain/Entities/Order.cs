@@ -87,6 +87,12 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
     /// <summary>Lets the app retry "place order" after a lost response without creating a second order. Unique per customer.</summary>
     public string? IdempotencyKey { get; private set; }
 
+    /// <summary>
+    /// SHA-256 of what the customer asked for in a pickup order, set with <see cref="IdempotencyKey"/>. The same key with another fingerprint is refused.
+    /// Null for orders placed before the fingerprint existed and for every other kind of order.
+    /// </summary>
+    public string? IdempotencyFingerprint { get; private set; }
+
     /// <summary>The QR table session this order was placed in (several rounds share one bill). Null for counter and pickup orders.</summary>
     public Guid? TableSessionId { get; private set; }
 
@@ -172,7 +178,7 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
     }
 
     /// <summary>A customer's takeaway order for a pickup slot. It must be paid before <paramref name="paymentDueAtUtc"/> or it is released.</summary>
-    public void SchedulePickup(DateTime slotStartUtc, DateTime paymentDueAtUtc, string? idempotencyKey)
+    public void SchedulePickup(DateTime slotStartUtc, DateTime paymentDueAtUtc, string? idempotencyKey, string? requestFingerprint = null)
     {
         if (Type != OrderType.Takeaway)
         {
@@ -182,6 +188,7 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
         PickupSlotStartUtc = slotStartUtc;
         PaymentDueAtUtc = paymentDueAtUtc;
         IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+        IdempotencyFingerprint = IdempotencyKey is null ? null : requestFingerprint;
     }
 
     public void AttachToTableSession(Guid tableSessionId) => TableSessionId = tableSessionId;

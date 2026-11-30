@@ -24,6 +24,36 @@ public sealed class PaymentOrderTests : PaymentTestBase
     }
 
     [Fact]
+    public async Task A_code_for_a_pickup_order_never_outlives_the_hold_and_none_is_made_after_it()
+    {
+        var order = Guid.NewGuid();
+        var due = F.Clock.Now.UtcDateTime.AddMinutes(4);
+        Orders.Set(order, B1, 50_000, paymentDueAtUtc: due);
+
+        var created = await Customer.Post(Tx, new { orderId = order, branchId = B1, amount = 50_000, providerCode = "Mock" });
+        created.StatusCode.Should().Be(System.Net.HttpStatusCode.Created);
+
+        (await created.Body()).GetProperty("expiresAtUtc").GetDateTime().Should().Be(due);
+
+        var late = Guid.NewGuid();
+        Orders.Set(late, B1, 50_000, paymentDueAtUtc: F.Clock.Now.UtcDateTime.AddSeconds(-1));
+        await Customer.Post(Tx, new { orderId = late, branchId = B1, amount = 50_000, providerCode = "Mock" }).ShouldBe(422, "payment.order_hold_expired");
+        (await Cashier1.GetFromJsonAsync<JsonElement>($"{Tx}?orderId={late}")).GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_order_without_a_hold_keeps_the_brand_timeout()
+    {
+        var order = Guid.NewGuid();
+        Orders.Set(order, B1, 50_000);
+
+        var created = await Customer.Post(Tx, new { orderId = order, branchId = B1, amount = 50_000, providerCode = "Mock" });
+        created.StatusCode.Should().Be(System.Net.HttpStatusCode.Created);
+
+        (await created.Body()).GetProperty("expiresAtUtc").GetDateTime().Should().BeAfter(F.Clock.Now.UtcDateTime.AddMinutes(10));
+    }
+
+    [Fact]
     public async Task Cash_history_exposes_the_actual_cashier_and_payment_times()
     {
         var order = Guid.NewGuid();

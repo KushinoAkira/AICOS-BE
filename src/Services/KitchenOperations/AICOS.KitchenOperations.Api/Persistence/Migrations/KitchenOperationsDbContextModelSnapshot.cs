@@ -173,6 +173,10 @@ namespace AICOS.KitchenOperations.Api.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("recovery_hold_reason");
 
+                    b.Property<DateTime?>("ReleaseAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("release_at_utc");
+
                     b.Property<int>("RemakeCount")
                         .HasColumnType("integer")
                         .HasColumnName("remake_count");
@@ -218,6 +222,10 @@ namespace AICOS.KitchenOperations.Api.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_kitchen_tickets");
+
+                    b.HasIndex("ReleaseAtUtc")
+                        .HasDatabaseName("ix_kitchen_tickets_release_at_utc")
+                        .HasFilter("release_at_utc IS NOT NULL");
 
                     b.HasIndex("TenantId", "OrderId")
                         .IsUnique()

@@ -56,6 +56,7 @@ internal sealed class KitchenTicketConfiguration : IEntityTypeConfiguration<Kitc
         builder.Property(t => t.RecoveryHoldReason).HasMaxLength(200);
         builder.Property(t => t.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Ignore(t => t.IsPriority);
+        builder.HasIndex(t => t.ReleaseAtUtc).HasFilter("release_at_utc IS NOT NULL");
         builder.Ignore(t => t.TotalCups);
         builder.Ignore(t => t.IsEligibleForBar);
 

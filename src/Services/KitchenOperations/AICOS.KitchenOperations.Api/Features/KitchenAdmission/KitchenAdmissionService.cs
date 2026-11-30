@@ -55,6 +55,7 @@ public sealed class KitchenAdmissionService(KitchenOperationsDbContext db, IKitc
                     throw new ConflictException("Ticket does not match the immutable order.", "admission.conflict");
             }
             if (durable) ApplySource(ticket, request.Source, created, now);
+            if (created) ticket.HoldUntil(ReleaseTime(request.Source, configuration, now));
             // The payment may have overtaken the order: it was kept and is applied now, under the same per-order lock.
             if (created && !ticket.IsPaid)
             {
@@ -65,7 +66,7 @@ public sealed class KitchenAdmissionService(KitchenOperationsDbContext db, IKitc
                     db.EarlyPayments.Remove(early);
                 }
             }
-            var notify = created && ticket.RecoveryHoldReason is null && ticket.IsEligibleForBar
+            var notify = created && ticket.RecoveryHoldReason is null && ticket.IsEligibleForBar && !ticket.IsHeld(now)
                 && ticket.Status is not (KitchenTicketStatus.Completed or KitchenTicketStatus.Cancelled);
             if (notify) ticket.TryGenerateCupStickers(now, out _);
             if (receiptEnabled)
@@ -107,6 +108,22 @@ public sealed class KitchenAdmissionService(KitchenOperationsDbContext db, IKitc
         return new AdmissionAck(request.EventId, AdmissionProtocol.Consumer, request.TenantId, request.BranchId,
             request.OrderId, outcome.Ticket.Id, outcome.Created ? "Created" : "AlreadyPresent",
             outcome.Ticket.RecoveryHoldReason is null ? "Applied" : "NeedsReview");
+    }
+
+    /// <summary>
+    /// A takeaway order for a pickup slot is held off the bar until the slot minus <c>Kitchen:PickupLeadMinutes</c> (default 10; 0 turns the hold off).
+    /// No slot, a dine-in order, or a release time already past means no hold.
+    /// </summary>
+    internal static DateTime? ReleaseTime(AdmissionFacts source, IConfiguration configuration, DateTime now)
+    {
+        var lead = configuration.GetValue("Kitchen:PickupLeadMinutes", 10);
+        if (lead <= 0 || source.PickupSlotStartUtc is not { } slot || source.OrderType != "Takeaway")
+        {
+            return null;
+        }
+
+        var release = slot.AddMinutes(-lead);
+        return release > now ? release : null;
     }
 
     private static void ApplySource(KitchenTicket ticket, AdmissionFacts facts, bool created, DateTime now)

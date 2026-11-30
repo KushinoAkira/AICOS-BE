@@ -46,12 +46,14 @@ public static class KitchenEndpoints
 
     /// <summary>Priority tickets (scheduled pickup) first by pickup time, then everything else first-in first-out.</summary>
     private static async Task<List<KitchenTicketDto>> QueueAsync(
-        KitchenOperationsDbContext db, ICurrentUser user, IBranchDirectory directory, Guid? branchId, CancellationToken ct)
+        KitchenOperationsDbContext db, ICurrentUser user, IBranchDirectory directory, TimeProvider clock, Guid? branchId, CancellationToken ct)
     {
         var tenantId = TenantScope.Require(user);
         var branch = await BranchScope.ResolveAsync(user, directory, branchId, requireActive: false, ct);
+        var now = clock.GetUtcNow().UtcDateTime;
         var active = await db.Tickets.AsNoTracking().Include(t => t.Items).Include(t => t.Stickers).AsSplitQuery()
             .Where(t => t.TenantId == tenantId && t.BranchId == branch
+                && (t.ReleaseAtUtc == null || t.ReleaseAtUtc <= now || t.Status != KitchenTicketStatus.Pending)
                 && t.Status != KitchenTicketStatus.Completed && t.Status != KitchenTicketStatus.Cancelled
                 && t.RecoveryHoldReason == null && t.FulfillmentMode == AICOS.Contracts.Serving.FulfillmentModes.WholeOrder
                 && (t.IsPaid || (t.OrderType == "DineIn" && !t.PayFirst)))
@@ -69,10 +71,12 @@ public static class KitchenEndpoints
         const int maxBatchSize = 4;
         var tenantId = TenantScope.Require(user);
         var branch = await BranchScope.ResolveAsync(user, directory, branchId, requireActive: false, ct);
-        var threshold = clock.GetUtcNow().UtcDateTime - TimeSpan.FromMinutes(5);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var threshold = now - TimeSpan.FromMinutes(5);
 
         var tickets = await db.Tickets.AsNoTracking().Include(t => t.Items).AsSplitQuery()
             .Where(t => t.TenantId == tenantId && t.BranchId == branch
+                && (t.ReleaseAtUtc == null || t.ReleaseAtUtc <= now || t.Status != KitchenTicketStatus.Pending)
                 && (t.Status == KitchenTicketStatus.Pending || t.Status == KitchenTicketStatus.Brewing)
                 && t.RecoveryHoldReason == null && t.FulfillmentMode == AICOS.Contracts.Serving.FulfillmentModes.WholeOrder
                 && (t.IsPaid || (t.OrderType == "DineIn" && !t.PayFirst)) && t.CreatedAtUtc >= threshold)

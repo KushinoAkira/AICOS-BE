@@ -86,6 +86,17 @@ public class KitchenTicket : AuditableEntity<Guid>, IBranchScoped
 
     public DateTime? ScheduledPickupTimeUtc { get; private set; }
 
+    /// <summary>
+    /// A pickup order paid well before it is wanted is kept off the bar until this moment (pickup time minus the lead time), so the drink is not made hours early.
+    /// Null: no hold. The hold only matters while the ticket is still pending; once the bar has started it, nothing is held back.
+    /// </summary>
+    public DateTime? ReleaseAtUtc { get; private set; }
+
+    public void HoldUntil(DateTime? releaseAtUtc) => ReleaseAtUtc = releaseAtUtc;
+
+    /// <summary>True while the ticket waits for its release time and the bar must neither see it nor print its stickers.</summary>
+    public bool IsHeld(DateTime now) => ReleaseAtUtc.HasValue && now < ReleaseAtUtc.Value && Status == KitchenTicketStatus.Pending;
+
     public bool IsPriority => ScheduledPickupTimeUtc.HasValue;
 
     public DateTime? BrewingStartedAtUtc { get; private set; }
@@ -301,7 +312,7 @@ public class KitchenTicket : AuditableEntity<Guid>, IBranchScoped
     {
         RequireWholeOrderOperation();
         RequireRecoveryClear();
-        if (!IsEligibleForBar)
+        if (!IsEligibleForBar || IsHeld(now))
         {
             stickers = [];
             return false;
