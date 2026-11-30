@@ -17,9 +17,9 @@ internal static class TicketLookup
     /// <summary>Shows a ticket to the bar: the new ticket and, once eligible, its cup stickers.</summary>
     public static async Task AnnounceAsync(KitchenTicket ticket, IKitchenNotifier notifier, TimeProvider clock, KitchenOperationsDbContext db, ILogger logger, CancellationToken ct)
     {
-        if (!ticket.IsEligibleForBar || ticket.RecoveryHoldReason is not null)
+        if (!ticket.IsEligibleForBar || ticket.RecoveryHoldReason is not null || ticket.IsHeld(clock.GetUtcNow().UtcDateTime))
         {
-            return;
+            return;   // a pickup order paid long before it is wanted waits for its release time (PickupReleaseWorker shows it then)
         }
 
         var generated = ticket.TryGenerateCupStickers(clock.GetUtcNow().UtcDateTime, out var stickers);

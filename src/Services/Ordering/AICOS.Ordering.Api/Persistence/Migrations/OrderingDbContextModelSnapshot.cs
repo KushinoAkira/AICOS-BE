@@ -195,6 +195,11 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("guest_bill_later");
 
+                    b.Property<string>("IdempotencyFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("idempotency_fingerprint");
+
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")

@@ -45,6 +45,7 @@ builder.Services.AddIntegrationEventHandler<OrderCompletedIntegrationEvent, Kitc
 builder.Services.AddIntegrationEventHandler<OrderDeliveredIntegrationEvent, KitchenOrderDeliveredHandler>();
 
 builder.AddBaristaWorkflow();
+builder.Services.AddHostedService<AICOS.KitchenOperations.Api.Features.PickupRelease.PickupReleaseWorker>();
 var app = builder.Build();
 
 await app.MigrateDatabaseAsync<KitchenOperationsDbContext>();
