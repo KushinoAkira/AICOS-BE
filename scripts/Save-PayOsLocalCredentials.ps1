@@ -21,18 +21,27 @@ if (Test-Path -LiteralPath $secretPath) { throw 'Protected payOS credentials alr
 $null = New-Item -ItemType Directory -Path $secretDirectory -Force
 $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $permissions = New-Object Security.AccessControl.DirectorySecurity
-$permissions.SetOwner($owner)
 $permissions.SetAccessRuleProtection($true, $false)
 foreach ($sid in @($owner, (New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'))) {
     $permissions.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
 }
-Set-Acl -LiteralPath $secretDirectory -AclObject $permissions
+# DirectoryInfo.SetAccessControl writes only the DACL. Set-Acl also writes the audit (SACL) section, which needs SeSecurityPrivilege
+# and fails for a normal, non-elevated user ("The process does not possess the 'SeSecurityPrivilege' privilege").
+(New-Object IO.DirectoryInfo $secretDirectory).SetAccessControl($permissions)
+$applied = @((Get-Acl -LiteralPath $secretDirectory).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value })
+if ($applied.Count -ne 2 -or $applied -notcontains $owner.Value -or $applied -notcontains 'S-1-5-18') { throw 'Directory protection was not applied as expected; nothing saved.' }
 
 $protected = [ordered]@{ Format = 'AICOS-payOS-DPAPI-v1' }
-foreach ($name in @('ClientId', 'ApiKey', 'ChecksumKey')) {
+foreach ($name in @('ClientId', 'ApiKey', 'ChecksumKey', 'ReceivingAccountNumber')) {
     $secret = Read-Host ("payOS " + $name + ' (nhap an, khong phai mat khau DB)') -AsSecureString
     try {
         if ($secret.Length -eq 0) { throw 'A required payOS value was empty; nothing saved.' }
+        if ($name -eq 'ReceivingAccountNumber') {
+            $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+            try {
+                if ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) -notmatch '^[0-9]{1,40}$') { throw 'Receiving account must contain 1-40 digits; nothing saved.' }
+            } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+        }
         $protected[$name] = ConvertFrom-SecureString $secret
     } finally { $secret.Dispose() }
 }

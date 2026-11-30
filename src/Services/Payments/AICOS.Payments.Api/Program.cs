@@ -75,6 +75,7 @@ api.MapPaymentEndpoints();
 api.MapTakeawayQr();
 api.MapTakeawaySandbox();
 api.MapTakeawayPayOs();
+api.MapTransferQr();
 api.MapOrderSettlementEndpoints();
 app.MapSessionBilling(api);
 api.MapCashierShifts();

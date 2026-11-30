@@ -65,7 +65,7 @@ public static class PayOsEndpoints
 
         // Never mark a payment paid for a different amount (payOS lets a customer transfer less): reconciliation shows the difference.
         var wrongReceiver = (options.Value.StaffPaymentsEnabled || payment.Description.StartsWith("takeaway-payos:v1:", StringComparison.Ordinal))
-            && (data.GetProperty("currency").GetString() != "VND" || data.GetProperty("accountNumber").GetString() != options.Value.ReceivingAccountNumber);
+            && (data.GetProperty("currency").GetString() != "VND" || !PayOs.IsChannelAccount(data.GetProperty("accountNumber").GetString(), options.Value.ReceivingAccountNumber));
         var outcome = wrongReceiver ? "receiver_mismatch" : !paid ? "ignored_not_paid"
             : amount != payment.Amount ? "amount_mismatch"
             : await processor.ApplySuccessAsync(payment, reference, ct);

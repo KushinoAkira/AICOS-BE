@@ -19,7 +19,21 @@ public sealed class PayOsBillFixture : IDisposable
     public const string Account = "0123456789", Key = "isolated-payos-checksum-not-a-real-key";
     public readonly SessionBillHarness H = new() { EnableCashierShifts = true, RequireCashierShift = true };
     public readonly FakePayOsApi Api = new();
-    public bool LoseCreateAck, BadCreateSignature;
+    public const string Bin = "970415";
+    public bool LoseCreateAck, BadCreateSignature, CancelAccepted = true, CancelTakesEffect = true;
+    /// <summary>The account payOS reports in the create response: the channel account, or a per-link virtual account.</summary>
+    public string CreateAccount = Account;
+    /// <summary>When set, the signed create response carries a payOS-style <c>qrCode</c> built from the request's description and amount.</summary>
+    public Func<string, long, string>? BankQr;
+    /// <summary>A structurally valid dynamic VietQR (EMVCo/NAPAS) with a correct CRC.</summary>
+    public static string BuildQr(string description, long amount, string account = Account, string bin = Bin, string guid = "A000000727", string service = "QRIBFTTA")
+    {
+        static string F(string tag, string value) => tag + value.Length.ToString("00") + value;
+        var bank = F("00", bin) + F("01", account);
+        var body = F("00", "01") + F("01", "12") + F("38", F("00", guid) + F("01", bank) + F("02", service)) + F("53", "704")
+            + F("54", amount.ToString()) + F("58", "VN") + F("62", F("08", description)) + "6304";
+        return body + PayOsBankQr.Crc(body);
+    }
     public string QueryState = "PENDING";
     public long? ReceivedAmount;
     public PayOsOptions Options => H.Payments.Services.GetRequiredService<IOptions<PayOsOptions>>().Value;
@@ -29,18 +43,26 @@ public sealed class PayOsBillFixture : IDisposable
         H.ConfigurePayments = services =>
         {
             services.Configure<PayOsOptions>(o => { o.StaffPaymentsEnabled = true; o.MerchantTenantId = H.Tenant;
-                o.ReceivingAccountNumber = Account; o.ReturnUrl = "https://aicos.example.test/api/v1/payments/payos/return";
+                o.ReceivingAccountNumber = Account; o.ReceivingBankBin = Bin; o.ReturnUrl = "https://aicos.example.test/api/v1/payments/payos/return";
                 o.ResultPageUrl = "https://aicos.example.test/payment-result"; });
             services.AddHttpClient(PayOsGateway.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Api);
         };
         Api.Answer = call =>
         {
+            if (call.Method == HttpMethod.Post && call.Path.EndsWith("/cancel"))
+            {
+                if (CancelAccepted && CancelTakesEffect) QueryState = "CANCELLED";
+                return new { code = CancelAccepted ? "00" : "99", desc = "x", data = new { status = QueryState } };
+            }
             if (call.Method == HttpMethod.Post)
             {
                 if (LoseCreateAck) throw new HttpRequestException("Controlled lost ACK after provider intent creation");
                 var code = call.Body!.Value.GetProperty("orderCode").GetInt64();
-                return Signed(new { orderCode = code, amount = call.Body.Value.GetProperty("amount").GetInt64(), currency = "VND",
-                    accountNumber = Account, checkoutUrl = "https://pay.payos.vn/web/link" + code, status = "PENDING", paymentLinkId = "link" + code }, BadCreateSignature);
+                var amount = call.Body.Value.GetProperty("amount").GetInt64();
+                var data = new Dictionary<string, object> { ["orderCode"] = code, ["amount"] = amount, ["currency"] = "VND", ["accountNumber"] = CreateAccount,
+                    ["checkoutUrl"] = "https://pay.payos.vn/web/link" + code, ["status"] = "PENDING", ["paymentLinkId"] = "link" + code };
+                if (BankQr is { } mode) { data["bin"] = Bin; data["qrCode"] = mode(call.Body.Value.GetProperty("description").GetString()!, amount); }
+                return Signed(data, BadCreateSignature);
             }
             return new { code = "00", data = new { orderCode = long.Parse(call.Path.Split('/').Last()), amount = 100000,
                 amountPaid = ReceivedAmount ?? (QueryState == "PAID" ? 100000 : 0), status = QueryState, id = "link-query-proof" } };

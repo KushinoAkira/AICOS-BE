@@ -91,7 +91,7 @@ internal static class OnlinePaymentCreation
         {
             if (db.Database.IsRelational()) await db.Entry(outcome.Payment).ReloadAsync(ct);
             // A webhook may have committed while checkout was in flight. Never reset its state.
-            outcome.Payment.SetCheckout(checkout.CheckoutUrl, outcome.Payment.ExpiresAtUtc);
+            outcome.Payment.SetCheckout(checkout.CheckoutUrl, outcome.Payment.ExpiresAtUtc, checkout.BankQrPayload);
             await db.SaveChangesAsync(ct);
             return true;
         }, ct);
