@@ -38,8 +38,19 @@ Ngày: 2026-11-30. Nhánh: `feature/pickup-idempotency-kitchen-gate-20261130`, x
 | `KitchenTests` (+3 mới: giữ rồi hiện đúng một lần, đơn sắp tới giờ và đơn chưa trả, trả sau giờ release) và Barista/CupServing/Admission | PASS |
 | `PaymentOrderTests` (+2 mới: mã không sống lâu hơn hạn giữ chỗ và không tạo mã sau hạn; đơn không có hạn giữ nguyên) và toàn bộ Payment | PASS (171) |
 | Toàn bộ `AICOS.Services.IntegrationTests` | 842 PASS / 69 SKIP / 0 FAIL |
-| Hai instance tranh một slot, khóa advisory thật, hai request cùng khóa tranh nhau, migration và worker trên PostgreSQL thật | NOT RUN (test dùng InMemory; cần môi trường cô lập) |
+| PostgreSQL 16 thật (container tạm, RAM, cổng loopback ngẫu nhiên, `scripts/Test-PickupPostgres.ps1 -Run`): chuỗi migration Ordering và Kitchen áp được, cột/chỉ mục mới đúng; 20 khách tranh 1 chỗ của một slot → đúng 1 đơn; sức chứa 3 với 12 khách → đúng 3 đơn; 16 yêu cầu song song cùng khóa → 1 đơn; cùng khóa khác nội dung tranh nhau → 1 đơn và các yêu cầu khác nội dung bị 409 (`PickupPostgresTests`, 6 test) | PASS (một host Ordering; container đã xóa, không dùng `aicos-main`) |
+| Nhiều tiến trình Ordering cùng lúc (nhiều host) trên PostgreSQL | NOT RUN (chỉ chứng minh phía cơ sở dữ liệu: khóa advisory theo tên cố định + unique index) |
+| `PickupReleaseWorker` chạy trên PostgreSQL thật | NOT RUN (chỉ test trên InMemory; migration đã kiểm) |
 | Webhook trùng/muộn với nhà cung cấp thật, bếp offline/recovery thật | NOT RUN |
+
+## 5b. Chạy lại phần PostgreSQL
+
+```powershell
+.scriptsTest-PickupPostgres.ps1        # chỉ in kế hoạch
+.scriptsTest-PickupPostgres.ps1 -Run   # tạo container tạm, chạy PickupPostgresTests, rồi xóa container và mạng
+```
+
+Cần Docker đang chạy. Dùng khóa bảo vệ như `Test-CashCollectionPostgres.ps1`: chỉ database `aicos_cashflow_test` trên 127.0.0.1, cổng khác 5432/5433, kiểm cụm trước khi chạy; mật khẩu sinh ngẫu nhiên mỗi lần và không in ra.
 
 ## 6. Bàn giao cho Codex
 
