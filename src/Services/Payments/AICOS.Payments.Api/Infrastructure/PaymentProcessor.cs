@@ -81,8 +81,8 @@ public sealed class PaymentProcessor(PaymentsDbContext db, IEventBus bus, TimePr
         foreach (var payment in due) if (await ExpireIfDueAsync(payment, ct)) expired++;
         return expired;
     }
-    public Task PublishSucceededAsync(Payment p, CancellationToken ct) =>
-        bus.PublishAsync(new PaymentSucceededEvent(p.TenantId, p.BranchId, p.Id, p.OrderId, p.Amount, p.Method, p.PaidAtUtc ?? UtcNow), ct);
+    public Task PublishSucceededAsync(Payment p, CancellationToken ct, string? eventMethod = null) =>
+        bus.PublishAsync(new PaymentSucceededEvent(p.TenantId, p.BranchId, p.Id, p.OrderId, p.Amount, eventMethod ?? p.Method, p.PaidAtUtc ?? UtcNow), ct);
 
     public Task PublishFailedAsync(Payment p, string reason, CancellationToken ct, bool timedOut = false) =>
         bus.PublishAsync(new PaymentFailedEvent(p.TenantId, p.BranchId, p.Id, p.OrderId, p.Method, reason, timedOut), ct);

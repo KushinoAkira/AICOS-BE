@@ -38,6 +38,7 @@ public static class PaymentEndpoints
         var group = api.MapGroup("/transactions").WithTags("Payments");
 
         group.MapPost("/", CreateAsync).RequireAuthorization();
+        group.MapPost("/transfer", RecordTransferAsync).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
         group.MapPost("/cash", RecordCashAsync).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
         group.MapGet("/", ListAsync).RequireAuthorization();
         group.MapGet("/{id:guid}", GetAsync).RequireAuthorization();
@@ -72,6 +73,25 @@ public static class PaymentEndpoints
         errors.ThrowIfAny();
 
         return await OnlinePaymentCreation.CreateAsync(r, code!, db, processor, gateways, protector, user, directory, orders, ct);
+    }
+
+    /// <summary>POST /transactions/transfer: the cashier checked the bank app and confirms a transfer for an order; only where the fixed transfer QR exists.</summary>
+    private static async Task<IResult> RecordTransferAsync(
+        CashPaymentRequest r, HttpContext http, PaymentsDbContext db, PaymentProcessor processor, IEventBus bus, ICurrentUser user, IBranchDirectory directory,
+        IOrderDirectory orders, ILoggerFactory loggers, SecretProtector protector, Microsoft.Extensions.Options.IOptions<PayOsOptions> options, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.RequiredId(errors, "OrderId", r.OrderId, "Order");
+        ValidateAmount(errors, r.Amount);
+        if (r.AmountTendered is not { } received || received <= 0 || received > MaxAmount || received != decimal.Truncate(received))
+            errors.Add("AmountTendered", "The amount received must be whole VND within the supported amount range.");
+        else if (r.Amount is not null && received < r.Amount)
+            errors.Add("AmountTendered", "The money received is less than the amount due.");
+        errors.ThrowIfAny();
+        var branch = await BranchScope.ResolveAsync(user, directory, r.BranchId, requireActive: true, ct);
+        if (!await PayOsStaffPolicy.AvailableAsync(db, protector, options.Value, TenantScope.Require(user), branch, ct))
+            throw new DependencyUnavailableException("verified-transfer-channel");
+        return await CashCollection.RecordAsync(r, http, db, processor, bus, user, directory, orders, loggers, ct, Payment.TransferMethod);
     }
 
     private static async Task<IResult> RecordCashAsync(

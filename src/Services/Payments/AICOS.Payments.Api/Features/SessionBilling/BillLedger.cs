@@ -41,10 +41,15 @@ public sealed class BillAttempt
     public string TransactionRef { get; set; } = "";
     public string? ProviderReference { get; set; }
     public string? CheckoutUrl { get; set; }
+    /// <summary>The provider's verified bank (VietQR) payload for this attempt; separate from <see cref="CheckoutUrl"/>, null when none was verified.</summary>
+    public string? BankQrPayload { get; set; }
     public decimal Amount { get; set; }
     public decimal? Tendered { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? PaidAtUtc { get; set; }
+    public const string ReleasedMarker = "released:payos-cancel";
+    /// <summary>A payOS link staff cancelled after payOS itself confirmed it held no money; it no longer blocks another collection.</summary>
+    public bool IsReleased => Status == "FAILED" && Provider == "PayOS" && ProviderReference == ReleasedMarker;
 }
 /// <summary>Append-only financial journal; PAID events double as durable retryable synchronization outbox.</summary>
 public sealed class BillJournal
@@ -86,9 +91,9 @@ internal sealed class BillAttemptMapping : IEntityTypeConfiguration<BillAttempt>
         b.HasKey(x => x.Id); b.Property(x => x.Id).ValueGeneratedNever(); b.Property(x => x.Amount).HasPrecision(18,0); b.Property(x => x.Tendered).HasPrecision(18,0);
         b.Property(x => x.KeyHash).HasMaxLength(64); b.Property(x => x.RequestHash).HasMaxLength(64);
         b.Property(x => x.TransactionRef).HasMaxLength(64); b.Property(x => x.Status).HasMaxLength(16); b.Property(x => x.Method).HasMaxLength(16);
-        b.Property(x => x.Provider).HasMaxLength(32); b.Property(x => x.ProviderReference).HasMaxLength(128);
+        b.Property(x => x.Provider).HasMaxLength(32); b.Property(x => x.ProviderReference).HasMaxLength(128); b.Property(x => x.BankQrPayload).HasMaxLength(512);
         b.HasIndex(x => new { x.TenantId, x.KeyHash }).IsUnique(); b.HasIndex(x => x.TransactionRef).IsUnique();
-        b.HasIndex(x => x.BillId).IsUnique().HasFilter("status = 'PENDING'").HasDatabaseName("uq_bill_pending_attempt");
+        b.Ignore(x => x.IsReleased); b.HasIndex(x => x.BillId).IsUnique().HasFilter("status = 'PENDING'").HasDatabaseName("uq_bill_pending_attempt");
         b.HasOne<SessionBill>().WithMany().HasForeignKey(x => x.BillId).OnDelete(DeleteBehavior.Restrict);
     }
 }

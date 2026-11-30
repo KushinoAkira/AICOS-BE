@@ -176,6 +176,11 @@ namespace AICOS.Payments.Api.Persistence.Migrations
                         .HasColumnType("numeric(18,0)")
                         .HasColumnName("amount");
 
+                    b.Property<string>("BankQrPayload")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("bank_qr_payload");
+
                     b.Property<Guid>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
@@ -708,6 +713,11 @@ namespace AICOS.Payments.Api.Persistence.Migrations
                         .HasPrecision(18)
                         .HasColumnType("numeric(18,0)")
                         .HasColumnName("amount");
+
+                    b.Property<string>("BankQrPayload")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("bank_qr_payload");
 
                     b.Property<Guid>("BillId")
                         .HasColumnType("uuid")

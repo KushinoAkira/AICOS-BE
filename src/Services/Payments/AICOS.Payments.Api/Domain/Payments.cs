@@ -55,6 +55,7 @@ public enum ProviderState
 public sealed class Payment : AuditableEntity<Guid>
 {
     public const string CashMethod = "Cash";
+    public const string TransferMethod = "Transfer";
 
     private Payment()
     {
@@ -96,6 +97,12 @@ public sealed class Payment : AuditableEntity<Guid>
     /// <summary>What the customer needs to pay: a QR image / payment link. Null for cash.</summary>
     public string? CheckoutUrl { get; private set; }
 
+    /// <summary>
+    /// The provider's verified bank (VietQR) payload that a banking app scans, stored with this attempt so a restart or a lost
+    /// response returns the same QR. Separate from <see cref="CheckoutUrl"/>; null when the provider gave none or it failed verification.
+    /// </summary>
+    public string? BankQrPayload { get; private set; }
+
     public ProviderState ProviderState { get; private set; }
 
     public DateTime? ExpiresAtUtc { get; private set; }
@@ -114,8 +121,13 @@ public sealed class Payment : AuditableEntity<Guid>
 
     public bool IsCash => Method == CashMethod;
 
-    /// <summary>A local expiry/cancel is not evidence that the provider cannot receive money.</summary>
-    public bool RequiresReconciliation => !IsCash && !IsPaid && (ProviderState != ProviderState.Failed
+    public const string ProviderReleasedReason = "payOS link cancelled by staff and verified unpaid.";
+
+    /// <summary>The provider link was cancelled on staff request and payOS itself confirmed it holds no money, so cash may be taken instead.</summary>
+    public bool IsReleased => Status == PaymentStatus.Cancelled && ProviderState == ProviderState.Failed && FailureReason == ProviderReleasedReason;
+
+    /// <summary>A local expiry/cancel is not evidence that the provider cannot receive money; only a provider-verified release is.</summary>
+    public bool RequiresReconciliation => !IsCash && !IsPaid && !IsReleased && (ProviderState != ProviderState.Failed
         || Description.StartsWith("takeaway-qr:v1:", StringComparison.Ordinal)
         || Description.StartsWith("takeaway-payos:v1:", StringComparison.Ordinal));
 
@@ -123,10 +135,11 @@ public sealed class Payment : AuditableEntity<Guid>
 
     public bool IsPaid => Status is PaymentStatus.Succeeded or PaymentStatus.PartiallyRefunded or PaymentStatus.Refunded;
 
-    public void SetCheckout(string? checkoutUrl, DateTime? expiresAtUtc)
+    public void SetCheckout(string? checkoutUrl, DateTime? expiresAtUtc, string? bankQrPayload = null)
     {
         CheckoutUrl = checkoutUrl;
         ExpiresAtUtc = expiresAtUtc;
+        BankQrPayload = bankQrPayload;
     }
 
     public void SetProviderState(ProviderState state) => ProviderState = state;
@@ -145,6 +158,16 @@ public sealed class Payment : AuditableEntity<Guid>
         ProviderReference = providerReference ?? ProviderReference;
         PaidAtUtc = now;
         FailureReason = null;
+    }
+
+    /// <summary>Call only after payOS confirmed the link is cancelled with nothing paid. Drops the QR so it cannot be shown or scanned again.</summary>
+    public void ReleaseAfterVerifiedProviderCancel()
+    {
+        Status = PaymentStatus.Cancelled;
+        ProviderState = ProviderState.Failed;
+        FailureReason = ProviderReleasedReason;
+        CheckoutUrl = null;
+        BankQrPayload = null;
     }
 
     public void MarkFailed(string reason)

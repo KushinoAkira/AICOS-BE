@@ -55,8 +55,10 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(p => p.TransactionRef).HasMaxLength(30).IsRequired();
         builder.Property(p => p.ProviderReference).HasMaxLength(100);
         builder.Property(p => p.CheckoutUrl).HasMaxLength(1000);
+        builder.Property(p => p.BankQrPayload).HasMaxLength(512);
         builder.Property(p => p.FailureReason).HasMaxLength(300);
         builder.Ignore(p => p.IsCash);
+        builder.Ignore(p => p.IsReleased);
         builder.Ignore(p => p.IsFinal);
         builder.Ignore(p => p.RequiresReconciliation);
         builder.Ignore(p => p.IsPaid);

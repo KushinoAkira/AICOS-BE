@@ -19,8 +19,10 @@ internal static class CashCollection
 {
     public static async Task<IResult> RecordAsync(CashPaymentRequest request, HttpContext http, PaymentsDbContext db,
         PaymentProcessor processor, IEventBus bus, ICurrentUser user, IBranchDirectory directory,
-        IOrderDirectory orders, ILoggerFactory loggers, CancellationToken ct)
+        IOrderDirectory orders, ILoggerFactory loggers, CancellationToken ct, string method = Payment.CashMethod)
     {
+        // "Transfer": the cashier saw the money in the bank app and confirms it. Same rules as cash, but no cash drawer and no drawer event.
+        var isCash = method == Payment.CashMethod;
         var tenant = TenantScope.Require(user);
         var branch = await BranchScope.ResolveAsync(user, directory, request.BranchId, requireActive: true, ct);
         var cashier = user.UserId ?? throw new UnauthorizedException("Not signed in.");
@@ -28,9 +30,9 @@ internal static class CashCollection
         var errors = new ValidationErrors();
         CommonRules.MaxLength(errors, "Idempotency-Key", key, "Request key", 80);
         errors.ThrowIfAny();
-        var prefix = string.IsNullOrEmpty(key) ? null : "cash:v1:" + Convert.ToHexString(
+        var prefix = string.IsNullOrEmpty(key) ? null : (isCash ? "cash:v1:" : "transfer:v1:") + Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes($"{tenant}:{cashier}:{key}"))) + ":";
-        var description = prefix is null ? "Cash at counter" : prefix +
+        var description = prefix is null ? (isCash ? "Cash at counter" : "Bank transfer confirmed at counter") : prefix +
             (request.AmountTendered?.ToString("0", CultureInfo.InvariantCulture) ?? "exact");
         Payment? prepared = null;
         var outcome = await PaymentOrderLock.RunAsync(db, tenant, request.OrderId!.Value, async () =>
@@ -40,7 +42,7 @@ internal static class CashCollection
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({prefix}, 0))", ct);
             // Scope by cashier/key before the order check so a lost-response replay still works after Order becomes Paid.
             var replay = prefix is null ? null : await db.Payments.FirstOrDefaultAsync(p => p.TenantId == tenant
-                && p.CashierUserId == cashier && p.Method == Payment.CashMethod && p.Description.StartsWith(prefix), ct);
+                && p.CashierUserId == cashier && p.Method == method && p.Description.StartsWith(prefix), ct);
             replay ??= prepared is null ? null : await db.Payments.FirstOrDefaultAsync(p => p.Id == prepared.Id, ct);
             if (replay is not null)
             {
@@ -58,10 +60,10 @@ internal static class CashCollection
             // A transfer could already be on its way: never silently replace a pending online attempt with cash.
             if (existing.Any(p => p.RequiresReconciliation))
                 throw new ConflictException("Resolve the pending online payment before taking cash.", "payment.online_pending");
-            prepared ??= new Payment(tenant, branch, request.OrderId.Value, request.Amount.Value, Payment.CashMethod, description);
+            prepared ??= new Payment(tenant, branch, request.OrderId.Value, request.Amount.Value, method, description);
             prepared.RecordCash(cashier, processor.UtcNow);
             db.Payments.Add(prepared);
-            await CashierLedger.CaptureAsync(db,new(prepared.Id,tenant,branch,null,prepared.OrderId,cashier,null,"Cash",prepared.Amount,prepared.PaidAtUtc!.Value,prepared.TransactionRef),ct);
+            await CashierLedger.CaptureAsync(db,new(prepared.Id,tenant,branch,null,prepared.OrderId,isCash ? cashier : null,null,method,prepared.Amount,prepared.PaidAtUtc!.Value,prepared.TransactionRef),ct);
             await db.SaveChangesAsync(ct);
             return (Payment: prepared, Replay: false);
         }, ct);
@@ -69,8 +71,9 @@ internal static class CashCollection
         // Payment rows, not event delivery, are the source of truth for whether cash was recorded.
         try
         {
-            await processor.PublishSucceededAsync(outcome.Payment, ct);
-            if (!outcome.Replay)
+            // Ordering labels any method it does not know as a wallet; a bank transfer is announced with the existing bank-QR label.
+            await processor.PublishSucceededAsync(outcome.Payment, ct, isCash ? null : "VietQR");
+            if (isCash && !outcome.Replay)
                 await bus.PublishAsync(new CashPaymentRecordedEvent(tenant, branch, cashier, outcome.Payment.OrderId,
                     outcome.Payment.Amount, outcome.Payment.PaidAtUtc!.Value), ct);
         }
