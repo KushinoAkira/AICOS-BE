@@ -62,6 +62,8 @@ def matrix(orders, users):
     R = np.zeros((len(users), len(IDS)))
     for o in orders:
         for it in o["items"]:
+            if it not in IDX:
+                continue
             R[users[o["customer"]], IDX[it]] += 1
     return R
 
@@ -71,7 +73,9 @@ def metrics(rank_fn, users, R, test, k=5):
     for c, truth in test.items():
         seen = set(np.nonzero(R[users[c]])[0])
         ranked = [j for j in rank_fn(users[c]) if j not in seen][:k]
-        truth_idx = {IDX[t] for t in truth}
+        truth_idx = {IDX[t] for t in truth if t in IDX}
+        if not truth_idx:
+            continue
         got = [j in truth_idx for j in ranked]
         hits += any(got)
         ndcg += sum(1 / math.log2(r + 2) for r, g in enumerate(got) if g) / sum(1 / math.log2(r + 2) for r in range(min(len(truth_idx), k)))

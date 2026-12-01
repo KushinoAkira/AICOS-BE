@@ -24,6 +24,7 @@ public static class AuthEndpoints
 
         auth.MapSignUpEndpoints();
         auth.MapSessionEndpoints();
+        auth.MapBranchSelectionEndpoints();
         auth.MapPost("/login", LoginAsync).AllowAnonymous();
         auth.MapPost("/refresh", RefreshAsync).AllowAnonymous();
         auth.MapPost("/logout", LogoutAsync).AllowAnonymous();
@@ -148,7 +149,10 @@ public static class AuthEndpoints
         {
             brandCode = await db.Tenants.AsNoTracking().Where(t => t.Id == user.TenantId).Select(t => t.Code).FirstOrDefaultAsync(ct);
         }
-        return AuthResponse.From(issued, UserResponse.From(user), brandCode);
+
+        // The answer keeps the branch of this device (the one the person activated at sign-in).
+        var branchId = session.ActiveBranchId ?? user.BranchId;
+        return AuthResponse.From(issued, UserResponse.From(user) with { BranchId = branchId }, brandCode);
     }
 
     private static async Task<IResult> LogoutAsync(

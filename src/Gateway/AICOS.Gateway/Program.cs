@@ -15,15 +15,23 @@ builder.Services.AddSingleton<RoutePrefixMap>();
 builder.Services.AddHttpClient(PlatformHealthEndpoints.HttpClientName);
 
 // CORS for the React dashboard and Flutter web builds.
+// Flutter web picks a random localhost port each run, so Development allows any loopback origin.
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 {
-    if (allowedOrigins.Length > 0)
+    policy.AllowAnyHeader()
+        .AllowAnyMethod()
+        .WithExposedHeaders(CorrelationIdMiddleware.HeaderName);
+
+    if (builder.Environment.IsDevelopment())
     {
-        policy.WithOrigins(allowedOrigins)
-            .AllowAnyHeader()
-            .AllowAnyMethod()
-            .WithExposedHeaders(CorrelationIdMiddleware.HeaderName);
+        policy.SetIsOriginAllowed(static origin =>
+            Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+            && uri is { IsLoopback: true, Scheme: "http" or "https" });
+    }
+    else if (allowedOrigins.Length > 0)
+    {
+        policy.WithOrigins(allowedOrigins);
     }
 }));
 

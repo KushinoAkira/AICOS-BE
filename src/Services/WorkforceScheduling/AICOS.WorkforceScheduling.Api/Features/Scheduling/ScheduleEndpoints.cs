@@ -120,7 +120,7 @@ public static class ScheduleEndpoints
 
         var employee = await EmployeeEndpoints.FindAsync(db, user, r.EmployeeId!.Value, ct);
         var shift = await EmployeeEndpoints.FindShiftAsync(db, user, r.WorkShiftId!.Value, ct);
-        if (employee.BranchId != shift.BranchId)
+        if (employee.BranchId != shift.BranchId && !CanWorkAcrossBranches(user))
         {
             throw new ValidationFailedException("WorkShiftId", "The shift belongs to a different branch than the employee.");
         }
@@ -137,7 +137,8 @@ public static class ScheduleEndpoints
 
         await EnsureCanWorkAsync(db, config, employee.Id, r.WorkDate!.Value, shift.StartTime, shift.EndTime, null, ct);
 
-        var assignment = new ShiftAssignment(employee.TenantId, employee.BranchId, employee.Id, shift, r.WorkDate!.Value);
+        // The shift decides the branch: when a brand admin schedules somebody at another branch, the shift sits there.
+        var assignment = new ShiftAssignment(employee.TenantId, shift.BranchId, employee.Id, shift, r.WorkDate!.Value);
         db.ShiftAssignments.Add(assignment);
         await db.SaveChangesAsync(ct);
         return Results.CreatedAtRoute("GetShiftAssignment", new { id = assignment.Id }, (await MapAsync(db, [assignment], ct))[0]);
@@ -228,6 +229,12 @@ public static class ScheduleEndpoints
     }
 
     // ------------------------------------------------------------------ rules and helpers
+    /// <summary>
+    /// BR-05 / BR-12: only a manager of the brand may schedule somebody at another branch (the shift then
+    /// lets the person sign in at that branch). A branch manager stays inside their own branch.
+    /// </summary>
+    private static bool CanWorkAcrossBranches(ICurrentUser user) => user.IsInRole(AicosRoles.BrandAdmin);
+
     /// <summary>BR-48 (no overlap on the same date) + weekly hour cap. Replaced and declined shifts do not count.</summary>
     internal static async Task EnsureCanWorkAsync(
         WorkforceSchedulingDbContext db, IConfiguration config, Guid employeeId, DateOnly date, TimeOnly start, TimeOnly end,

@@ -1,4 +1,5 @@
 using AICOS.BuildingBlocks.Hosting;
+using AICOS.BuildingBlocks.Http;
 using AICOS.BuildingBlocks.Messaging;
 using AICOS.BuildingBlocks.Persistence;
 using AICOS.IdentityOrganization.Api;
@@ -42,6 +43,8 @@ builder.Services.AddAicosEmail(builder.Configuration);
 builder.Services.Configure<GoogleAuthOptions>(builder.Configuration.GetSection(GoogleAuthOptions.SectionName));
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<IGoogleTokenVerifier, GoogleTokenVerifier>(c => c.Timeout = TimeSpan.FromSeconds(10));
+// The shift plan of Workforce decides which branches a staff member may sign in at (BR-05 / BR-12).
+builder.Services.AddAicosServiceClient<IWorkforceDirectory, HttpWorkforceDirectory>(builder.Configuration, "Workforce");
 
 var app = builder.Build();
 

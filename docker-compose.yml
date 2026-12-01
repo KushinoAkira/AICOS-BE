@@ -114,6 +114,7 @@ services:
       Cors__AllowedOrigins__1: ${CORS_ORIGIN_2:-http://localhost:8088}
       Cors__AllowedOrigins__2: ${CORS_ORIGIN_3:-http://localhost:5173}
       Cors__AllowedOrigins__3: ${CORS_ORIGIN_4:-http://127.0.0.1:8088}
+      Cors__AllowedOrigins__4: ${CORS_ORIGIN_5:-http://127.0.0.1:8443}
       ReverseProxy__Clusters__identity__Destinations__primary__Address: http://identity:8080
       ReverseProxy__Clusters__menu__Destinations__primary__Address: http://menu:8080
       ReverseProxy__Clusters__table__Destinations__primary__Address: http://table:8080
@@ -218,6 +219,8 @@ services:
       KitchenAdmission__ReconciliationEnabled: ${KITCHEN_ADMISSION_RECONCILIATION_ENABLED:-false}
       KitchenAdmission__MachineKey: ${KITCHEN_ADMISSION_MACHINE_KEY:-}
       ConnectionStrings__Default: Host=postgres;Port=5432;Database=${POSTGRES_DB:-aicos}_ordering;Username=ordering_svc;Password=${SERVICE_DB_PASSWORD:?Set SERVICE_DB_PASSWORD in .env - run scripts/init-env first}
+      # Apriori mines here. Default: the Ai proxy service (:8000) of this stack, which forwards to ai-models (:8090).
+      Apriori__AiModelsUrl: ${APRIORI_AI_MODELS_URL:-http://ai:8000}
     ports: ["5104:8080"]
 
   payment:
