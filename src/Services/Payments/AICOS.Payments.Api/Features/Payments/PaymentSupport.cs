@@ -29,12 +29,25 @@ public sealed record PaymentResponse(
     Guid? CashierUserId = null,
     decimal? AmountTendered = null,
     decimal? Change = null,
-    bool RequiresReconciliation = false)
+    bool RequiresReconciliation = false,
+    string? BankQrPayload = null,
+    string? BankQrFormat = null)
 {
-    public static PaymentResponse From(Payment p, IReadOnlyList<RefundResponse>? refunds = null) => new(
+    /// <summary>
+    /// The verified bank (VietQR) payload a banking app scans, only while a payOS attempt is pending and not expired; never for a final one.
+    /// Additive: <c>CheckoutUrl</c> keeps its meaning (a web page, NOT something a banking app can scan).
+    /// </summary>
+    internal const string VietQrFormat = "VietQR-EMV";
+
+    public static PaymentResponse From(Payment p, IReadOnlyList<RefundResponse>? refunds = null, DateTime? utcNow = null) => new(
         p.Id, p.BranchId, p.OrderId, p.Amount, p.Method, p.Status, p.TransactionRef, p.CheckoutUrl, p.ExpiresAtUtc, p.PaidAtUtc, p.FailureReason, p.PaidLate,
         p.RefundedAmount, p.IsPaid ? p.Refundable : 0, p.CreatedAtUtc, refunds, p.CreatedBy, p.CashierUserId, CashReceiptMetadata.Tendered(p),
-        CashReceiptMetadata.Tendered(p) is { } tendered ? tendered - p.Amount : null, p.RequiresReconciliation);
+        CashReceiptMetadata.Tendered(p) is { } tendered ? tendered - p.Amount : null, p.RequiresReconciliation,
+        ScannableBankQr(p, utcNow ?? DateTime.UtcNow), ScannableBankQr(p, utcNow ?? DateTime.UtcNow) is null ? null : VietQrFormat);
+
+    private static string? ScannableBankQr(Payment p, DateTime utcNow) =>
+        p.Method == PaymentProvider.PayOsCode && p.Status == PaymentStatus.Pending && p.ExpiresAtUtc > utcNow && !string.IsNullOrEmpty(p.BankQrPayload)
+            ? p.BankQrPayload : null;
 }
 
 public sealed record RefundResponse(
