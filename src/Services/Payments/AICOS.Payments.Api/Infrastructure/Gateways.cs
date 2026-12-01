@@ -8,7 +8,11 @@ namespace AICOS.Payments.Api.Infrastructure;
 public sealed record GatewayPaymentRequest(
     string TransactionRef, decimal Amount, string Description, DateTime? ExpiresAtUtc, string? BankCode, string? AccountNumber, string? AccountName, string? MerchantCode);
 
-public sealed record GatewayCheckout(string CheckoutUrl);
+/// <summary>
+/// <c>BankQrPayload</c> is the provider's own bank (VietQR) payload that a banking app can scan. Null when the provider has none or it
+/// failed verification; it is never derived from <c>CheckoutUrl</c>.
+/// </summary>
+public sealed record GatewayCheckout(string CheckoutUrl, string? BankQrPayload = null);
 
 public sealed record GatewayStatus(ProviderState State, string? ProviderReference, string? FailureReason, decimal? ReceivedAmount = null);
 

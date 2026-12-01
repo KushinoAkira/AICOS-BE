@@ -43,7 +43,7 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
         var actor = user.UserId ?? throw new UnauthorizedException("Sign in first.");
         if (key.Length is < 8 or > 80 || request.SessionId == Guid.Empty || request.Fingerprint?.Length != 64 || id != BillIdentity.For(tenant, request.SessionId))
             throw new ValidationFailedException("request", "Session, Bill identity, fingerprint and Idempotency-Key (8-80 characters) are required.");
-        if (method == "Cash" && (!request.ConfirmReceived || request.AmountTendered is null || request.AmountTendered != decimal.Truncate(request.AmountTendered.Value)
+        if (method is "Cash" or "Transfer" && (!request.ConfirmReceived || request.AmountTendered is null || request.AmountTendered != decimal.Truncate(request.AmountTendered.Value)
             || request.AmountTendered > 100_000_000m))
             throw new ValidationFailedException("ConfirmReceived", "Cashier must explicitly confirm whole VND received.");
         var keyHash = BillIdentity.Hash($"{tenant}:{actor}:{key}");
@@ -60,8 +60,11 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
         if (quote.Fingerprint != request.Fingerprint) throw new ConflictException("Bill contents changed. Reload before collecting.", "billing.stale");
         if (quote.Total <= 0 || quote.Total > 100_000_000 || quote.Total != decimal.Truncate(quote.Total))
             throw new ConflictException("Zero/invalid total requires a separate authorized workflow.", "billing.amount");
-        if (method == "Cash" && request.AmountTendered < quote.Total)
+        if (method is "Cash" or "Transfer" && request.AmountTendered < quote.Total)
             throw new ValidationFailedException("AmountTendered", "Insufficient cash received.");
+        // "Transfer": the cashier saw the money in the bank app and confirms it, like cash but without a drawer. Only where the fixed transfer QR exists.
+        if (method == "Transfer" && !await PayOsStaffPolicy.AvailableAsync(db, protector, payOsOptions.Value, tenant, quote.BranchId, ct))
+            throw new DependencyUnavailableException("verified-transfer-channel");
         IPaymentGateway? gateway = null;
         if (method == "QR")
         {
@@ -93,7 +96,8 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
                 throw new ConflictException("Bill is paid or requires reconciliation.", "billing.not_collectible");
             if (await db.BillAttempts.AnyAsync(a => a.BillId == id && a.Status == "PENDING", ct))
                 throw new ConflictException("Resolve the existing QR first.", "payment.online_pending");
-            if (await db.BillAttempts.AnyAsync(a => a.BillId == id && a.Provider == PaymentProvider.PayOsCode, ct))
+            if (await db.BillAttempts.AnyAsync(a => a.BillId == id && a.Provider == PaymentProvider.PayOsCode
+                && !(a.Status == "FAILED" && a.ProviderReference == BillAttempt.ReleasedMarker), ct))
                 throw new ConflictException("Reconcile the existing bank attempt before another collection.", "payment.online_pending");
             var orderIds = quote.Orders.Select(o => o.OrderId).ToArray();
             var legacy = await db.Payments.AsNoTracking().Where(p => p.TenantId == tenant && orderIds.Contains(p.OrderId)).ToListAsync(ct);
@@ -108,7 +112,7 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
             }
             var attempt = new BillAttempt { Id = stableAttemptId, TenantId = tenant, BillId = id, CreatedByUserId = actor, KeyHash = keyHash,
                 RequestHash = requestHash, Method = method, Provider = method == "QR" ? request.ProviderCode : null, Amount = quote.Total,
-                Tendered = method == "Cash" ? request.AmountTendered : null, TransactionRef = "BILL" + stableAttemptId.ToString("N"), CreatedAtUtc = Now };
+                Tendered = method is "Cash" or "Transfer" ? request.AmountTendered : null, TransactionRef = "BILL" + stableAttemptId.ToString("N"), CreatedAtUtc = Now };
             if (attempt.Provider == PaymentProvider.PayOsCode)
             {
                 var code = PayOs.OrderCodeOf(attempt.TransactionRef);
@@ -119,7 +123,7 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
             }
             db.BillAttempts.Add(attempt);
             AddJournal(bill, "ATTEMPT", new { attempt.Id, method, actor }, Now);
-            if (method == "Cash") await MarkPaidAsync(bill, attempt, null, Now, ct);
+            if (method is "Cash" or "Transfer") await MarkPaidAsync(bill, attempt, null, Now, ct);
             await db.SaveChangesAsync(ct);
             return (Attempt: attempt, Created: true);
         }, ct, keyHash);
@@ -135,6 +139,7 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
                 db.ChangeTracker.Clear();
                 var saved = await db.BillAttempts.SingleAsync(a => a.Id == stableAttemptId, ct);
                 saved.CheckoutUrl = checkout.CheckoutUrl;
+                saved.BankQrPayload = checkout.BankQrPayload;
                 await db.SaveChangesAsync(ct); return true;
             }, ct);
         }

@@ -30,7 +30,7 @@ internal static class OnlinePaymentCreation
                     return (Payment: prior[0], Created: false, Merchant: (await MerchantResolver.ResolveAsync(db, tenantId, branchId, code, ct))!);
                 }
             }
-            await OrderChecks.EnsurePayableAsync(orders, r.OrderId!.Value, branchId, r.Amount!.Value, ct, db.BillEnabled || singleAttempt);
+            var order = await OrderChecks.EnsurePayableAsync(orders, r.OrderId!.Value, branchId, r.Amount!.Value, ct, db.BillEnabled || singleAttempt);
             var merchant = await MerchantResolver.ResolveAsync(db, tenantId, branchId, code!, ct)
                 ?? throw new BusinessRuleException("payment.method_unavailable", $"{code} is not available at this branch.");
 
@@ -51,6 +51,18 @@ internal static class OnlinePaymentCreation
             var policy = await CancellationPolicyEndpoints.ForTenantAsync(db, tenantId, ct);
             var payment = new Payment(tenantId, branchId, orderId, amount, code!, string.IsNullOrWhiteSpace(r.Description) ? "AICOS order" : r.Description.Trim());
             var expiresAt = processor.UtcNow.AddMinutes(policy.UnpaidOrderTimeoutMinutes);
+            if (order.PaymentDueAtUtc is { } held)
+            {
+                // A pickup order only holds its slot until this moment. A code that outlived it could be paid after the order is released, so the code
+                // never lives longer than the hold, and no code is made once the hold has run out.
+                if (held <= processor.UtcNow)
+                {
+                    throw new BusinessRuleException("payment.order_hold_expired", "The time to pay for this pickup order has run out. Place the order again.");
+                }
+
+                expiresAt = expiresAt < held ? expiresAt : held;
+            }
+
             payment.SetCheckout(null, expiresAt);
             db.Payments.Add(payment);
             await db.SaveChangesAsync(ct);
@@ -79,7 +91,7 @@ internal static class OnlinePaymentCreation
         {
             if (db.Database.IsRelational()) await db.Entry(outcome.Payment).ReloadAsync(ct);
             // A webhook may have committed while checkout was in flight. Never reset its state.
-            outcome.Payment.SetCheckout(checkout.CheckoutUrl, outcome.Payment.ExpiresAtUtc);
+            outcome.Payment.SetCheckout(checkout.CheckoutUrl, outcome.Payment.ExpiresAtUtc, checkout.BankQrPayload);
             await db.SaveChangesAsync(ct);
             return true;
         }, ct);

@@ -12,7 +12,7 @@ namespace AICOS.Ordering.Api.Features.OrderCancellation;
 
 public sealed record RequestOrderCancellation(Guid? ExpectedSessionId, string? ExpectedFingerprint, string? Reason);
 public sealed record CancellationOperationView(Guid Id, Guid OrderId, Guid SessionId, Guid BranchId, string State,
-    string Reason, string? ReasonCode, long Version, bool Active, DateTime CreatedAtUtc, DateTime? CompletedAtUtc);
+    string Reason, string? ReasonCode, long Version, bool Active, DateTime CreatedAtUtc, DateTime? CompletedAtUtc, string Scope = "ORDER");
 public sealed record OrderCancellationView(Guid OrderId, Guid BranchId, Guid? SessionId, string OrderCode, string OrderStatus,
     decimal Amount, string Fingerprint, bool CanRequest, string? ReasonCode, CancellationOperationView? Operation);
 
@@ -35,10 +35,10 @@ public static class OrderCancellationEndpoints
         group.MapPost("/{operationId:guid}/retry", RetryAsync);
     }
 
-    private static CancellationOperationView View(OrderCancellationOperation op) => new(op.Id, op.OrderId, op.SessionId,
-        op.BranchId, op.State, op.Reason, op.ReasonCode, op.Version, op.CompletedAtUtc is null, op.CreatedAtUtc, op.CompletedAtUtc);
+    internal static CancellationOperationView View(OrderCancellationOperation op) => new(op.Id, op.OrderId, op.SessionId,
+        op.BranchId, op.State, op.Reason, op.ReasonCode, op.Version, op.CompletedAtUtc is null, op.CreatedAtUtc, op.CompletedAtUtc, op.Scope);
 
-    private static async Task<string?> Blocked(Order order, OrderingDbContext db, CancellationToken ct)
+    internal static async Task<string?> Blocked(Order order, OrderingDbContext db, CancellationToken ct)
     {
         if (OrderCancellationRules.Blocked(order) is { } reason) return reason;
         var session = await db.TableSessions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == order.TableSessionId && x.TenantId == order.TenantId, ct);
@@ -54,7 +54,7 @@ public static class OrderCancellationEndpoints
         var operation = await db.Cancellations.AsNoTracking().Where(x => x.OrderId == orderId && x.TenantId == order.TenantId)
             .OrderBy(x => x.CompletedAtUtc != null).ThenByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         var reason = operation is { CompletedAtUtc: null } ? "order.cancel_pending"
-            : operation?.State == "REJECTED" ? operation.ReasonCode : await Blocked(order, db, ct);
+            : OrderCancellationRules.RejectionBlocks(operation) ? operation!.ReasonCode : await Blocked(order, db, ct);
         return new(order.Id, order.BranchId, order.TableSessionId, order.OrderCode, order.Status.ToString(), order.FinalAmount,
             OrderCancellationRules.Fingerprint(order), reason is null, reason, operation is null ? null : View(operation));
     }

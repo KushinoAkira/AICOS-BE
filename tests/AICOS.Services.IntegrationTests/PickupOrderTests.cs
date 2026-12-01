@@ -165,6 +165,60 @@ public sealed class PickupOrderTests : IDisposable
     }
 
     [Fact]
+    public async Task The_same_key_for_another_slot_is_refused_and_no_second_order_is_made()
+    {
+        var first = await PlaceAsync(key: "abc-123", slot: Slot(11));
+        var other = await PlaceAsync(key: "abc-123", slot: Slot(12));
+
+        first.StatusCode.Should().Be(System.Net.HttpStatusCode.Created);
+        await Task.FromResult(other).ShouldBe(409, "pickup.request_key_conflict");
+        _f.Events.Published.OfType<OrderCreatedIntegrationEvent>().Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task The_same_key_for_other_items_is_refused_but_the_same_items_listed_differently_are_the_same_request()
+    {
+        var other = _menu.Add(_b1, "Mocha", 60_000);
+        async Task<HttpResponseMessage> Send(params object[] items)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"{Orders}/pickup")
+            {
+                Content = JsonContent.Create(new { branchId = _b1, slotStartUtc = Slot(), items }, options: Http.Json),
+            };
+            request.Headers.Add("Idempotency-Key", "same-key");
+            return await _customer.SendAsync(request);
+        }
+
+        var first = await Send(new { productId = _latte, quantity = 1 }, new { productId = other, quantity = 1 });
+        var reordered = await Send(new { productId = other, quantity = 1 }, new { productId = _latte, quantity = 1 });
+        var changed = await Send(new { productId = _latte, quantity = 2 }, new { productId = other, quantity = 1 });
+
+        first.StatusCode.Should().Be(System.Net.HttpStatusCode.Created);
+        reordered.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        (await reordered.Body()).Id().Should().Be((await first.Body()).Id());
+        await Task.FromResult(changed).ShouldBe(409, "pickup.request_key_conflict");
+    }
+
+    [Fact]
+    public async Task An_order_placed_before_the_fingerprint_existed_is_still_answered_by_its_key()
+    {
+        var first = await PlaceAsync(key: "old-key");
+        var id = (await first.Body()).Id();
+        using (var scope = _f.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OrderingDbContext>();
+            var order = await db.Orders.SingleAsync(o => o.Id == id);
+            db.Entry(order).Property(o => o.IdempotencyFingerprint).CurrentValue = null;
+            await db.SaveChangesAsync();
+        }
+
+        var again = await PlaceAsync(key: "old-key", slot: Slot(12));
+
+        again.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        (await again.Body()).Id().Should().Be(id);
+    }
+
+    [Fact]
     public async Task The_slot_must_be_an_offered_one()
     {
         await PlaceAsync(slot: Slot(11, 5)).ShouldBe(422, "pickup.invalid_slot");                       // not on the 15-minute grid

@@ -87,11 +87,31 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
     /// <summary>Lets the app retry "place order" after a lost response without creating a second order. Unique per customer.</summary>
     public string? IdempotencyKey { get; private set; }
 
+    /// <summary>
+    /// SHA-256 of what the customer asked for in a pickup order, set with <see cref="IdempotencyKey"/>. The same key with another fingerprint is refused.
+    /// Null for orders placed before the fingerprint existed and for every other kind of order.
+    /// </summary>
+    public string? IdempotencyFingerprint { get; private set; }
+
     /// <summary>The QR table session this order was placed in (several rounds share one bill). Null for counter and pickup orders.</summary>
     public Guid? TableSessionId { get; private set; }
 
     /// <summary>A guest ordered from the table QR code without staff: the drinks are made once it is paid. An order a cashier keys in for a table is made at once (BR-43).</summary>
-    public bool PayFirst => TableSessionId is not null && CashierId is null;
+    public bool PayFirst => TableSessionId is not null && CashierId is null && !GuestBillLater;
+
+    /// <summary>
+    /// A guest ordered from the table QR code and the table pays the session bill at the counter afterwards, like any other dine-in round: the bar makes the
+    /// drinks at once. Stored, never inferred: orders placed before this existed, and every order while the feature is off, stay <see cref="PayFirst"/>.
+    /// </summary>
+    public bool GuestBillLater { get; private set; }
+
+    /// <summary>Marks a table-QR order (no cashier, in a session) as "pay the session bill later". Called once, when the order is created.</summary>
+    public void MarkGuestBillLater()
+    {
+        if (TableSessionId is null || CashierId is not null)
+            throw new ConflictException("Only a guest order placed in a table session can be paid later.", "order.not_guest_table_order");
+        GuestBillLater = true;
+    }
 
     public bool IsPrinted { get; private set; }
 
@@ -158,7 +178,7 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
     }
 
     /// <summary>A customer's takeaway order for a pickup slot. It must be paid before <paramref name="paymentDueAtUtc"/> or it is released.</summary>
-    public void SchedulePickup(DateTime slotStartUtc, DateTime paymentDueAtUtc, string? idempotencyKey)
+    public void SchedulePickup(DateTime slotStartUtc, DateTime paymentDueAtUtc, string? idempotencyKey, string? requestFingerprint = null)
     {
         if (Type != OrderType.Takeaway)
         {
@@ -168,6 +188,7 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
         PickupSlotStartUtc = slotStartUtc;
         PaymentDueAtUtc = paymentDueAtUtc;
         IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+        IdempotencyFingerprint = IdempotencyKey is null ? null : requestFingerprint;
     }
 
     public void AttachToTableSession(Guid tableSessionId) => TableSessionId = tableSessionId;
@@ -304,6 +325,38 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
         }
 
         Cancel(reason, now);
+    }
+
+    /// <summary>
+    /// Reduce lines of an unpaid, unaccepted whole-order ticket. Each entry cancels part of one line, or the whole line
+    /// (the line is then removed; the operation's before/after snapshots keep the history). At least one unit must remain on
+    /// the order, otherwise the caller must use <see cref="CancelOrder"/>.
+    /// </summary>
+    public void CancelLines(IReadOnlyCollection<(Guid ItemId, int Quantity)> lines)
+    {
+        RequireWholeOrderOperation();
+        if (IsVoided) throw new ConflictException("This order is already cancelled.", "order.already_cancelled");
+        if (IsPaid) throw new BusinessRuleException("order.paid", "A paid order cannot be reduced this way.");
+        if (Status is not (OrderStatus.Pending or OrderStatus.Confirmed))
+            throw new BusinessRuleException("order.not_editable", "Items can only be reduced while the order is pending or confirmed.");
+        if (lines.Count == 0 || lines.Select(l => l.ItemId).Distinct().Count() != lines.Count)
+            throw new ConflictException("Choose each line once.", "order.cancel_lines_invalid");
+        foreach (var (itemId, quantity) in lines)
+        {
+            var item = _items.FirstOrDefault(i => i.Id == itemId)
+                ?? throw new ConflictException("The order has no such line.", "order.cancel_lines_invalid");
+            if (quantity <= 0 || quantity > item.Quantity)
+                throw new ConflictException("Cancel between one unit and the whole line.", "order.cancel_lines_invalid");
+        }
+
+        if (_items.Sum(i => i.Quantity) - lines.Sum(l => l.Quantity) <= 0)
+            throw new ConflictException("Nothing would remain; cancel the whole order instead.", "order.cancel_all_lines_use_order_cancel");
+        foreach (var (itemId, quantity) in lines)
+        {
+            var item = _items.First(i => i.Id == itemId);
+            if (quantity == item.Quantity) _items.Remove(item);
+            else item.CancelQuantity(quantity);
+        }
     }
 
     /// <summary>A manager cancels a paid order. The money goes back through a refund request that is tracked as <see cref="RefundStatus"/>.</summary>

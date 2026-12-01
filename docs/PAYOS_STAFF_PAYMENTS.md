@@ -47,10 +47,18 @@ payOS has no separate sandbox: do not enable this flag in an operational environ
 
 ## Mobile
 
-Existing theme/navigation retained. Main Takeaway uses the PayOS V3 route; Mock/ZaloPay explicit consumers remain. Session Bill sends the Backend-selected provider. QR is **the payOS checkout URL rendered as a scannable QR**, not a fabricated bank-transfer payload or static QR image. User-facing text says it opens the payOS page. Direct EMV/Napas payload persistence has not been added.
+Existing theme/navigation retained. Main Takeaway uses the PayOS V3 route; Mock/ZaloPay explicit consumers remain. Session Bill sends the Backend-selected provider. When payOS returned a verified bank QR (see "Bank QR snapshot" below) Mobile draws exactly that VietQR payload so a banking app scans it directly; otherwise it falls back to **the payOS checkout URL rendered as a QR**, labelled as not scannable by a banking app. Mobile never builds a bank payload from the checkout URL.
 
 Strict version/provider/test marker, identity/branch/amount and checkout-host validation prevent sandbox payloads masquerading as production. Bill QR renders while pending with valid checkout evidence and exposes explicit reconciliation. GET polling and returning to Bill do not create payments. No manual-success action. Failed payOS attempts cannot open a replacement collection form; the server enforces the same hold. Existing pending/paid proof is restored by Backend reads after screen reopen.
 
+## Bank QR snapshot (R1, additive; schema not yet applied anywhere)
+
+payOS returns `data.qrCode`, the VietQR (EMVCo/NAPAS) payload a banking app scans. It is part of the HMAC-signed create response, so it is covered by `PayOsSignature.VerifyCreateResponse`. `PayOsBankQr.TryValidate` then accepts it only when it is a dynamic QR (`01=12`, `53=704`, `58=VN`) with a correct CRC-16/CCITT-FALSE, `54` equal to the request amount, NAPAS template (`A000000727`, `QRIBFTTA`) whose account equals `ReceivingAccountNumber` (and whose BIN equals payOS `bin` when present), and transfer content (`62/08`) equal to the `description` we sent; duplicate tags, trailing bytes, non-ASCII and more than 512 characters are rejected. A rejected or missing QR leaves the attempt without a bank QR (warning logged with a reason code, never the payload); `checkoutUrl` is unaffected.
+
+- Stored with the attempt: `payment.payments.bank_qr_payload` and `payment.session_bill_attempts.bank_qr_payload` (nullable, 512). A restart or re-read returns the same QR and never calls payOS Create again. Migration `20261124161452_PaymentsBankQrSnapshot` is generated offline; apply it by SQL (`MigrateOnStartup=false`) **before** the new image runs.
+- Contract (additive): Takeaway V3 adds `bankQrPayload`, `bankQrFormat="VietQR-EMV"`; `qrPayload` is still the checkout URL. `BillAttemptView` adds the same two fields. Exposed only while the attempt is PENDING (Takeaway: and not expired); `null` once PAID/FAILED/expired.
+- Limitation: if the create ACK is lost after payOS created the link, payOS will not return the `qrCode` again and a second link is forbidden, so that attempt has no bank QR and is recovered only by signed webhook or explicit query.
+- Not yet observed: the structure of a real payOS `qrCode`. Real-money verification is Gate D of `REAL_PAYOS_ACTIVATION_RUNBOOK.md` (Mobile repo `docs/`).
 ## Secure configuration gate — not executed
 
 User subsequently approved preparation and isolated proxy testing for a temporary HTTPS tunnel. See `PAYOS_LOCAL_WEBHOOK_TUNNEL.md`, `compose.payos-webhook.yml` and `infra/payos-webhook/nginx.conf`. Only the exact POST webhook is proposed; no operational proxy/public tunnel has been started, and browser return/result URLs remain a separate reviewed activation condition.

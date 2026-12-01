@@ -105,13 +105,13 @@ public static class PickupOrderEndpoints
         var tenantId = TenantScope.Require(user);
         var customerId = user.UserId ?? throw new UnauthorizedException("Not signed in.");
 
+        var fingerprint = PickupRequestFingerprint.Compute(r);
         if (!string.IsNullOrEmpty(idempotencyKey))
         {
-            var again = await db.Orders.Include(o => o.Items).ThenInclude(i => i.Options).AsSplitQuery()
-                .FirstOrDefaultAsync(o => o.TenantId == tenantId && o.CustomerId == customerId && o.IdempotencyKey == idempotencyKey, ct);
+            var again = await FindByKeyAsync(db, tenantId, customerId, idempotencyKey, ct);
             if (again is not null)
             {
-                return Results.Ok(OrderResponse.From(again));   // the app retried after a lost answer: hand back the same order
+                return ReplayOrConflict(again, fingerprint);   // the app retried after a lost answer: hand back the same order
             }
         }
 
@@ -146,7 +146,7 @@ public static class PickupOrderEndpoints
             order.ApplyPromotion(quote.Code, quote.Discount);
         }
 
-        order.SchedulePickup(slot, now.AddMinutes(PickupHours.HoldMinutes(config)), idempotencyKey);
+        order.SchedulePickup(slot, now.AddMinutes(PickupHours.HoldMinutes(config)), idempotencyKey, fingerprint);
 
         // BR-22: count and insert under one lock per branch and slot, so two customers cannot both take the last place.
         try
@@ -158,9 +158,41 @@ public static class PickupOrderEndpoints
             await events.CancelledAsync(order.AbandonBeforeSave("The pickup slot was full.", now), wasPaid: false, ct);   // gives the voucher back
             throw;
         }
+        catch (DbUpdateException) when (!string.IsNullOrEmpty(idempotencyKey))
+        {
+            // Two requests with the same key raced and the other one saved first (unique index on customer + key): answer like a retry.
+            db.ChangeTracker.Clear();
+            var winner = await FindByKeyAsync(db, tenantId, customerId, idempotencyKey, ct);
+            if (winner is null)
+            {
+                throw;
+            }
+
+            if (order.PromotionCode is not null)
+            {
+                await events.CancelledAsync(order.AbandonBeforeSave("The same request was already placed.", now), wasPaid: false, ct);   // gives the voucher back
+            }
+
+            return ReplayOrConflict(winner, fingerprint);
+        }
 
         await events.CreatedAsync(order, ct);
         return Results.Created($"/api/v1/orders/{order.Id}", OrderResponse.From(order));
+    }
+
+    private static Task<Order?> FindByKeyAsync(OrderingDbContext db, Guid tenantId, Guid customerId, string key, CancellationToken ct) =>
+        db.Orders.Include(o => o.Items).ThenInclude(i => i.Options).AsSplitQuery()
+            .FirstOrDefaultAsync(o => o.TenantId == tenantId && o.CustomerId == customerId && o.IdempotencyKey == key, ct);
+
+    /// <summary>The same key and the same request: the order that was already placed. The same key for another request is refused, never answered with the old order.</summary>
+    private static IResult ReplayOrConflict(Order existing, string fingerprint)
+    {
+        if (existing.IdempotencyFingerprint is not null && !string.Equals(existing.IdempotencyFingerprint, fingerprint, StringComparison.Ordinal))
+        {
+            throw new ConflictException("This request key was already used for a different order. Check the order and try again.", "pickup.request_key_conflict");
+        }
+
+        return Results.Ok(OrderResponse.From(existing));
     }
 
     private static async Task EnsureRoomAsync(OrderingDbContext db, Guid tenantId, Guid branchId, DateTime slot, int capacity, CancellationToken ct)
@@ -181,8 +213,9 @@ public static class PickupOrderEndpoints
             await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
             if (tx is not null)
             {
-                var key = (long)HashCode.Combine(order.BranchId, order.PickupSlotStartUtc);
-                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0})", [key], ct);
+                // The same name on every Ordering instance (HashCode.Combine is randomised per process and let two instances overbook a slot).
+                var lockName = PickupSlotLock.Name(order.TenantId, order.BranchId, order.PickupSlotStartUtc!.Value);
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockName}, 0))", ct);
             }
 
             await EnsureRoomAsync(db, order.TenantId, order.BranchId, order.PickupSlotStartUtc!.Value, capacity, ct);

@@ -86,6 +86,17 @@ public class KitchenTicket : AuditableEntity<Guid>, IBranchScoped
 
     public DateTime? ScheduledPickupTimeUtc { get; private set; }
 
+    /// <summary>
+    /// A pickup order paid well before it is wanted is kept off the bar until this moment (pickup time minus the lead time), so the drink is not made hours early.
+    /// Null: no hold. The hold only matters while the ticket is still pending; once the bar has started it, nothing is held back.
+    /// </summary>
+    public DateTime? ReleaseAtUtc { get; private set; }
+
+    public void HoldUntil(DateTime? releaseAtUtc) => ReleaseAtUtc = releaseAtUtc;
+
+    /// <summary>True while the ticket waits for its release time and the bar must neither see it nor print its stickers.</summary>
+    public bool IsHeld(DateTime now) => ReleaseAtUtc.HasValue && now < ReleaseAtUtc.Value && Status == KitchenTicketStatus.Pending;
+
     public bool IsPriority => ScheduledPickupTimeUtc.HasValue;
 
     public DateTime? BrewingStartedAtUtc { get; private set; }
@@ -247,6 +258,47 @@ public class KitchenTicket : AuditableEntity<Guid>, IBranchScoped
         CancelledAtUtc = now;
     }
 
+    /// <summary>
+    /// True when the ticket's lines for this product and note add up to exactly the quantity Ordering believes the line has.
+    /// The ticket has no per-line link to the order line, so (product, note) is the key and the totals must agree.
+    /// </summary>
+    public bool LineMatches(AICOS.Contracts.Orders.CancelLine line) =>
+        _items.Where(i => i.ProductId == line.ProductId && NoteKey(i.Note) == NoteKey(line.Note)).Sum(i => i.Quantity) == line.BeforeQuantity;
+
+    /// <summary>
+    /// Order-independent form of a ticket note. The note is the chosen options (joined by ", ") then the customer note (after " | "),
+    /// and the options come back from the database in a different order than they were typed, so the same line can read
+    /// "M, 100%, Bình thường" on the ticket and "M, Bình thường, 100%" in Ordering. Comparing the sorted pieces ignores that order;
+    /// a different line still differs, and the quantity totals must also agree before anything is changed.
+    /// </summary>
+    public static string NoteKey(string? note) => string.IsNullOrWhiteSpace(note)
+        ? string.Empty
+        : string.Join('\u0001', note.Split([',', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Order(StringComparer.Ordinal));
+
+    /// <summary>Reduce lines of a still-pending whole-order ticket. Refuses anything that does not match what Ordering asked for.</summary>
+    public void ReduceLines(IReadOnlyCollection<AICOS.Contracts.Orders.CancelLine> lines)
+    {
+        RequireWholeOrderOperation();
+        if (Status != KitchenTicketStatus.Pending)
+            throw new ConflictException("Only a pending ticket can be reduced.", "order.cancel_bar_review_required");
+        if (lines.Count == 0 || lines.Any(l => !LineMatches(l) || l.CancelQuantity <= 0 || l.CancelQuantity > l.BeforeQuantity))
+            throw new ConflictException("The ticket lines differ from the cancellation request.", "order.cancel_reconciliation");
+        if (_items.Sum(i => i.Quantity) - lines.Sum(l => l.CancelQuantity) <= 0)
+            throw new ConflictException("Nothing would remain on the ticket.", "order.cancel_all_lines_use_order_cancel");
+        foreach (var line in lines)
+        {
+            var left = line.CancelQuantity;
+            foreach (var item in _items.Where(i => i.ProductId == line.ProductId && NoteKey(i.Note) == NoteKey(line.Note)).ToList())
+            {
+                if (left == 0) break;
+                var take = Math.Min(left, item.Quantity);
+                left -= take;
+                if (take == item.Quantity) _items.Remove(item); else item.Reduce(take);
+            }
+        }
+    }
+
     /// <summary>The money arrived. Returns true when this made the ticket visible to the bar for the first time.</summary>
     public bool MarkAsPaid()
     {
@@ -260,7 +312,7 @@ public class KitchenTicket : AuditableEntity<Guid>, IBranchScoped
     {
         RequireWholeOrderOperation();
         RequireRecoveryClear();
-        if (!IsEligibleForBar)
+        if (!IsEligibleForBar || IsHeld(now))
         {
             stickers = [];
             return false;
@@ -297,6 +349,12 @@ public class KitchenTicketItem : Entity<Guid>
     public int Quantity { get; private set; }
 
     public string? Note { get; private set; }
+
+    internal void Reduce(int by)
+    {
+        if (by <= 0 || by >= Quantity) throw new ArgumentOutOfRangeException(nameof(by));
+        Quantity -= by;
+    }
 
     protected KitchenTicketItem()
     {

@@ -25,6 +25,29 @@ public static class OrderCancellationRules
             ? "order.cancel_bar_review_required"
         : !string.IsNullOrWhiteSpace(o.PromotionCode) ? "order.cancel_promotion_review_required" : null;
 
+    /// <summary>The note Kitchen holds for a line (the very text the order-created event carried).</summary>
+    public static string? KitchenNote(OrderItem i) => OrderEventPublisher.BarNote(i);
+
+    /// <summary>Stable reason code when the requested line reductions are not allowed, null when they are.</summary>
+    public static string? LinesBlocked(Order order, IReadOnlyCollection<(Guid ItemId, int Quantity)> lines)
+    {
+        if (lines.Count == 0 || lines.Select(l => l.ItemId).Distinct().Count() != lines.Count) return "order.cancel_lines_invalid";
+        foreach (var (itemId, quantity) in lines)
+        {
+            var item = order.Items.FirstOrDefault(i => i.Id == itemId);
+            if (item is null || quantity <= 0 || quantity > item.Quantity) return "order.cancel_lines_invalid";
+        }
+        return order.Items.Sum(i => i.Quantity) - lines.Sum(l => l.Quantity) <= 0 ? "order.cancel_all_lines_use_order_cancel" : null;
+    }
+
+    /// <summary>
+    /// A rejected operation normally stays the answer (the Bar has the ticket; do not keep asking). A line reduction rejected only
+    /// because the ticket and the order disagreed about a line (<c>order.cancel_lines_stale</c>) proves nothing about the Bar,
+    /// so it must not block a new request for the same order, line or whole.
+    /// </summary>
+    public static bool RejectionBlocks(OrderCancellationOperation? operation) =>
+        operation is { State: "REJECTED" } && operation.ReasonCode != "order.cancel_lines_stale";
+
     public static Task<bool> PendingSession(OrderingDbContext db, Guid session, CancellationToken ct) =>
         db.CancellationGuardEnabled ? db.Cancellations.AnyAsync(x => x.SessionId == session && x.CompletedAtUtc == null, ct) : Task.FromResult(false);
 

@@ -35,6 +35,9 @@ public sealed class PayOsOptions
     public bool StaffPaymentsEnabled { get; set; }
     public Guid? MerchantTenantId { get; set; }
     public string? ReceivingAccountNumber { get; set; }
+
+    /// <summary>The 6-digit BIN of the bank holding <see cref="ReceivingAccountNumber"/>; only needed for the fixed (no-amount) transfer QR.</summary>
+    public string? ReceivingBankBin { get; set; }
 }
 
 /// <summary>The keys of the platform's payOS payment channel.</summary>
@@ -72,6 +75,20 @@ public static class PayOs
     public const long BillCodeBase = 1L << 52;
     public static string? BillReferencePrefixOf(long code) => code >= BillCodeBase && code < (1L << 53)
         ? "BILL" + (code - BillCodeBase).ToString("x13", CultureInfo.InvariantCulture) : null;
+
+    /// <summary>
+    /// payOS may hand each payment link its own virtual account ("VQ" + letters/digits, observed with an MB Bank channel) instead of the
+    /// channel's bank account; transfers to it settle into the channel account. Only trusted inside an HMAC-verified payOS message.
+    /// </summary>
+    public static bool IsVirtualAccount(string? value) => value is { Length: >= 8 and <= 30 } && value.StartsWith("VQ", StringComparison.Ordinal)
+        && value.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9'));
+
+    /// <summary>The receiving account of a signed payOS message: the pinned channel account, or a payOS virtual account of that channel.</summary>
+    public static bool IsChannelAccount(string? value, string? pinned) => !string.IsNullOrEmpty(value)
+        && (string.Equals(value, pinned, StringComparison.Ordinal) || IsVirtualAccount(value));
+
+    /// <summary>How long a payOS link created without an explicit expiry stays payable.</summary>
+    public const int DefaultLinkMinutes = 15;
 
     public static bool IsCheckoutUrl(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.Scheme == "https" && uri.Host == "pay.payos.vn" && uri.Port == 443 && uri.UserInfo == ""
@@ -189,6 +206,9 @@ public static class PayOsSignature
 /// channel. The result comes back through the webhook and the browser return (see <c>PayOsEndpoints</c>); the status query reads the
 /// payment link from payOS. payOS has no refund API: a refund has to be transferred back by hand.
 /// </summary>
+/// <summary>What payOS confirmed when staff asked to cancel an unpaid payment link.</summary>
+public enum PayOsCancelOutcome { Cancelled, Paid, Unconfirmed }
+
 public sealed class PayOsGateway(
     IServiceScopeFactory scopes, SecretProtector protector, IHttpClientFactory http, IOptions<PayOsOptions> options, TimeProvider clock, ILogger<PayOsGateway> logger)
     : IPaymentGateway
@@ -205,7 +225,7 @@ public sealed class PayOsGateway(
         var amount = decimal.ToInt64(r.Amount);
         var description = PayOs.Description(r.TransactionRef);
         var returnUrl = options.Value.ReturnUrl;
-        var expiresAt = r.ExpiresAtUtc ?? clock.GetUtcNow().UtcDateTime.AddMinutes(15);
+        var expiresAt = r.ExpiresAtUtc ?? clock.GetUtcNow().UtcDateTime.AddMinutes(PayOs.DefaultLinkMinutes);
         var body = new
         {
             orderCode,
@@ -226,13 +246,76 @@ public sealed class PayOsGateway(
             throw new BusinessRuleException("payment.payos_failed", $"payOS did not create the payment link ({reason}).");
         }
 
-        if (options.Value.StaffPaymentsEnabled && (!PayOsSignature.VerifyCreateResponse(credentials.ChecksumKey, json)
-            || !PayOs.IsCheckoutUrl(checkoutUrl) || Text(data, "currency") != "VND" || Text(data, "accountNumber") != options.Value.ReceivingAccountNumber
-            || !data.TryGetProperty("orderCode", out var code) || !code.TryGetInt64(out var actualCode) || actualCode != orderCode
-            || !data.TryGetProperty("amount", out var value) || !value.TryGetInt64(out var actualAmount) || actualAmount != amount))
+        if (options.Value.StaffPaymentsEnabled && FirstCreateMismatch(credentials.ChecksumKey, json, data, checkoutUrl, orderCode, amount) is { } mismatch)
+        {
+            // Only the name of the failed check is logged, never a value, so an operator can tell a wrong receiving account from a signature problem.
+            logger.LogWarning("payOS create response was rejected: {Check}.", mismatch);
+            if (mismatch == "account-number")
+            {
+                // Masked shape only (never the full number), to tell a per-link virtual account from a wrongly pinned account.
+                logger.LogWarning("payOS account shape: returned {Returned}, pinned {Pinned}, bin {Bin}, qr account matches returned {QrMatches}.",
+                    Shape(Text(data, "accountNumber")), Shape(options.Value.ReceivingAccountNumber), Text(data, "bin") ?? "-",
+                    Text(data, "qrCode") is { } qr && Text(data, "accountNumber") is { Length: > 0 } returned && qr.Contains(returned, StringComparison.Ordinal));
+            }
             throw new DependencyUnavailableException("verified-payos-checkout");
+        }
 
-        return new GatewayCheckout(checkoutUrl);
+        // The qrCode field is part of the signed `data`, so it is only trusted after the verification above. It is kept only if it
+        // is a VietQR for exactly this amount, receiving account and transfer content; otherwise the attempt simply has no bank QR
+        // (a warning without the payload) and the checkout link stays what it always was.
+        string? bankQr = null;
+        if (options.Value.StaffPaymentsEnabled && Text(data, "qrCode") is { Length: > 0 } qrCode)
+        {
+            if (PayOsBankQr.TryValidate(qrCode, amount, Text(data, "accountNumber"), Text(data, "bin"), description, out var why)) bankQr = qrCode;
+            else logger.LogWarning("payOS bank QR was rejected ({Reason}); the attempt has no bank QR.", why);
+        }
+
+        return new GatewayCheckout(checkoutUrl, bankQr);
+    }
+
+    private static string Shape(string? value) => string.IsNullOrEmpty(value) ? "empty"
+        : $"len={value.Length},digits={value.All(char.IsAsciiDigit)},head={value[..Math.Min(2, value.Length)]},tail={value[^Math.Min(4, value.Length)..]}";
+    private string? FirstCreateMismatch(string checksumKey, JsonElement json, JsonElement data, string checkoutUrl, long orderCode, long amount)
+    {
+        if (!PayOsSignature.VerifyCreateResponse(checksumKey, json)) return "signature";
+        if (!PayOs.IsCheckoutUrl(checkoutUrl)) return "checkout-url";
+        if (Text(data, "currency") != "VND") return "currency";
+        if (!PayOs.IsChannelAccount(Text(data, "accountNumber"), options.Value.ReceivingAccountNumber)) return "account-number";
+        if (!data.TryGetProperty("orderCode", out var code) || !code.TryGetInt64(out var actualCode) || actualCode != orderCode) return "order-code";
+        if (!data.TryGetProperty("amount", out var value) || !value.TryGetInt64(out var actualAmount) || actualAmount != amount) return "amount";
+        return null;
+    }
+
+    /// <summary>
+    /// Cancels an unpaid link at payOS on staff request. Cash may replace it only when payOS itself reports the link CANCELLED/EXPIRED with
+    /// nothing paid, checked before and after the cancel call; anything unclear is <see cref="PayOsCancelOutcome.Unconfirmed"/> and changes nothing.
+    /// </summary>
+    public async Task<PayOsCancelOutcome> CancelUnpaidAsync(string transactionRef, decimal expectedAmount, CancellationToken ct)
+    {
+        var credentials = await CredentialsAsync(ct);
+        if (credentials is null) return PayOsCancelOutcome.Unconfirmed;
+        var orderCode = PayOs.OrderCodeOf(transactionRef);
+        var before = await ReadLinkAsync(credentials, orderCode, expectedAmount, ct);
+        if (before is not { } first) return PayOsCancelOutcome.Unconfirmed;
+        if (first.Paid) return PayOsCancelOutcome.Paid;
+        if (first.Inactive) return PayOsCancelOutcome.Cancelled;
+        if (first.Status != "PENDING") return PayOsCancelOutcome.Unconfirmed;
+        var cancel = await SendAsync(credentials, HttpMethod.Post, $"/v2/payment-requests/{orderCode}/cancel", new { cancellationReason = "AICOS staff: customer pays by cash" }, ct);
+        if (cancel is not { } answer || Text(answer, "code") != "00") return PayOsCancelOutcome.Unconfirmed;
+        var after = await ReadLinkAsync(credentials, orderCode, expectedAmount, ct);
+        return after is not { } second ? PayOsCancelOutcome.Unconfirmed : second.Paid ? PayOsCancelOutcome.Paid : second.Inactive ? PayOsCancelOutcome.Cancelled : PayOsCancelOutcome.Unconfirmed;
+    }
+
+    private readonly record struct LinkState(string Status, bool Paid, bool Inactive);
+    private async Task<LinkState?> ReadLinkAsync(PayOsCredentials credentials, long orderCode, decimal expectedAmount, CancellationToken ct)
+    {
+        var answer = await SendAsync(credentials, HttpMethod.Get, $"/v2/payment-requests/{orderCode}", null, ct);
+        if (answer is not { } json || Text(json, "code") != "00" || !json.TryGetProperty("data", out var data)) return null;
+        if (!data.TryGetProperty("orderCode", out var c) || !c.TryGetInt64(out var code) || code != orderCode
+            || !data.TryGetProperty("amount", out var a) || !a.TryGetInt64(out var amount) || amount != decimal.ToInt64(expectedAmount)
+            || !data.TryGetProperty("amountPaid", out var p) || !p.TryGetInt64(out var paid)) return null;
+        var status = Text(data, "status") ?? "";
+        return new LinkState(status, paid > 0 || status is "PAID" or "PROCESSING" or "UNDERPAID", paid == 0 && status is "CANCELLED" or "EXPIRED");
     }
 
     /// <summary>Reads the payment link. Anything unclear (no answer, still waiting) is Pending, so it never fails a payment by mistake.</summary>

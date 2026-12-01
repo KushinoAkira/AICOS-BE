@@ -94,7 +94,7 @@ public sealed class OrderEventPublisher(IEventBus bus, IOrderNotifier notifier, 
         o.Items.Select(i => new OrderItemDto(i.ProductId, i.ProductName, i.UnitPrice, i.Quantity, BarNote(i))).ToList();
 
     /// <summary>The bar and the cup stickers read the note: the chosen options first, then the customer note.</summary>
-    private static string? BarNote(OrderItem i)
+    internal static string? BarNote(OrderItem i)
     {
         var text = string.Join(" | ", new[] { i.OptionsText, i.Note }.Where(s => !string.IsNullOrWhiteSpace(s)));
         return text.Length == 0 ? null : text.Length <= 300 ? text : text[..300];
@@ -122,6 +122,18 @@ public sealed class OrderEventPublisher(IEventBus bus, IOrderNotifier notifier, 
             o.TenantId, o.Id, o.OrderCode, o.BranchId, o.CustomerId, o.FinalAmount, o.PaidAtUtc ?? DateTime.UtcNow), ct);
         await ChangedAsync(o, "Paid", ct);
     }
+
+    /// <summary>
+    /// The money of one order that was paid through the session bill, announced the way a per-order payment announces it (Reporting counts revenue
+    /// and the payment method from this event; the staff are told of an online payment). The bill has ONE payment for all its orders, so each order
+    /// gets its own payment id derived from the bill's payment and the order: the same bill and order always give the same id, and the staff
+    /// notification (one per payment id) then carries the amount of that order and not of the first order of the bill.
+    /// </summary>
+    public Task PaymentSucceededAsync(Order o, string method, Guid billPaymentId, DateTime paidAtUtc, CancellationToken ct) =>
+        SafeAsync(new PaymentSucceededEvent(o.TenantId, o.BranchId, OrderPaymentId(billPaymentId, o.Id), o.Id, o.FinalAmount, method, paidAtUtc), ct);
+
+    public static Guid OrderPaymentId(Guid billPaymentId, Guid orderId) =>
+        new(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"aicos:bill-order-payment:v1:{billPaymentId}:{orderId}"))[..16]);
 
     /// <summary>
     /// A member paid online: asks Identity Service to mail the receipt to the member's account. Not for cash at the counter (the cashier hands the

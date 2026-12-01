@@ -286,6 +286,71 @@ public sealed class KitchenTests : IDisposable
         _notifier.NewTickets.Should().ContainSingle();
     }
 
+    private async Task<int> RunReleaseAsync()
+    {
+        var worker = ActivatorUtilities.CreateInstance<AICOS.KitchenOperations.Api.Features.PickupRelease.PickupReleaseWorker>(_f.Services);
+        using var scope = _f.Services.CreateScope();
+        return await worker.ReleaseDueAsync(scope.ServiceProvider, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_paid_pickup_order_for_later_stays_off_the_bar_until_ten_minutes_before_and_is_then_shown_once()
+    {
+        var slot = _f.Clock.Now.UtcDateTime.AddHours(3);
+        var order = Order("PICK-LATER", "Takeaway", pickup: slot);
+        await _f.HandleAsync(order);
+        await _f.HandleAsync(new PaymentSucceededEvent(_tenant, _b1, Guid.NewGuid(), order.OrderId, 100_000, "Momo", _f.Clock.Now.UtcDateTime));
+
+        (await QueueAsync()).GetArrayLength().Should().Be(0);
+        _notifier.NewTickets.Should().BeEmpty();
+        _notifier.Stickers.Should().BeEmpty();
+        (await RunReleaseAsync()).Should().Be(0);                                               // too early
+
+        _f.Clock.Now = new DateTimeOffset(slot.AddMinutes(-11), TimeSpan.Zero);
+        (await RunReleaseAsync()).Should().Be(0);                                               // eleven minutes before: still held
+
+        _f.Clock.Now = new DateTimeOffset(slot.AddMinutes(-10), TimeSpan.Zero);
+        (await RunReleaseAsync()).Should().Be(1);
+        var queue = await QueueAsync();
+        queue.GetArrayLength().Should().Be(1);
+        queue[0].GetProperty("stickers").GetArrayLength().Should().Be(3);
+        _notifier.NewTickets.Should().ContainSingle();
+        _notifier.Stickers.Should().ContainSingle().Which.Count.Should().Be(3);
+
+        (await RunReleaseAsync()).Should().Be(0);                                               // a second round changes nothing
+        _notifier.NewTickets.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_pickup_order_for_the_next_few_minutes_reaches_the_bar_at_once_and_an_unpaid_one_is_never_released()
+    {
+        var soon = _f.Clock.Now.UtcDateTime.AddMinutes(8);
+        var paid = Order("PICK-SOON", "Takeaway", pickup: soon);
+        await _f.HandleAsync(paid);
+        await _f.HandleAsync(new PaymentSucceededEvent(_tenant, _b1, Guid.NewGuid(), paid.OrderId, 100_000, "Momo", _f.Clock.Now.UtcDateTime));
+        (await QueueAsync()).GetArrayLength().Should().Be(1);
+
+        var unpaid = Order("PICK-UNPAID", "Takeaway", pickup: _f.Clock.Now.UtcDateTime.AddHours(2));
+        await _f.HandleAsync(unpaid);
+        _f.Clock.Now = _f.Clock.Now.AddHours(3);
+        (await RunReleaseAsync()).Should().Be(0);
+        (await QueueAsync()).EnumerateArray().Select(t => t.GetProperty("orderCode").GetString()).Should().Equal("PICK-SOON");
+    }
+
+    [Fact]
+    public async Task A_pickup_order_paid_after_its_release_time_is_shown_at_once()
+    {
+        var slot = _f.Clock.Now.UtcDateTime.AddHours(2);
+        var order = Order("PICK-LATE-PAY", "Takeaway", pickup: slot);
+        await _f.HandleAsync(order);
+        _f.Clock.Now = new DateTimeOffset(slot.AddMinutes(-5), TimeSpan.Zero);
+
+        await _f.HandleAsync(new PaymentSucceededEvent(_tenant, _b1, Guid.NewGuid(), order.OrderId, 100_000, "Momo", _f.Clock.Now.UtcDateTime));
+
+        (await QueueAsync()).GetArrayLength().Should().Be(1);
+        _notifier.NewTickets.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task A_payment_for_another_branch_does_not_reveal_the_ticket()
     {

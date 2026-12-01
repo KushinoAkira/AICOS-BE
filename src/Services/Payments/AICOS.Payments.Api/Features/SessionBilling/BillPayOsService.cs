@@ -38,7 +38,7 @@ public sealed class BillPayOsService(PaymentsDbContext db, BillLedgerService led
         if (amount <= 0 || string.IsNullOrWhiteSpace(reference) || reference.Length > 128)
             throw new ValidationFailedException("receipt", "Invalid payOS receipt identity.");
         var issue = data.GetProperty("currency").GetString() != "VND" ? "CURRENCY_MISMATCH"
-            : data.GetProperty("accountNumber").GetString() != options.Value.ReceivingAccountNumber ? "RECEIVER_MISMATCH" : null;
+            : !PayOs.IsChannelAccount(data.GetProperty("accountNumber").GetString(), options.Value.ReceivingAccountNumber) ? "RECEIVER_MISMATCH" : null;
         return await receiver.ApplyVerifiedPayOsAsync(new("payos:" + code + ":" + BillIdentityHash(reference),
             attempt.TransactionRef, "success", amount, reference, null), issue, ct);
     }
@@ -59,6 +59,44 @@ public sealed class BillPayOsService(PaymentsDbContext db, BillLedgerService led
         else if (result.State == ProviderState.Failed)
             await receiver.ApplyVerifiedPayOsAsync(new("query-failed:" + attempt.Id, attempt.TransactionRef,
                 "failed", attempt.Amount, null, null), null, ct);
+        return await ledger.GetByIdAsync(billId, user, false, ct);
+    }
+
+    /// <summary>
+    /// Staff cancel an unpaid payOS QR so the bill can be collected another way. Only when payOS itself confirms the link is cancelled with nothing
+    /// paid; money that arrived is recorded by the normal query and the cancel is refused. Anything unclear changes nothing.
+    /// </summary>
+    public async Task<BillView> CancelAsync(Guid billId, Guid paymentId, ICurrentUser user, CancellationToken ct)
+    {
+        var bill = await ledger.LoadAsync(billId, user, ct);
+        if (!PayOsStaffPolicy.MatchesChannel(options.Value, bill.TenantId)) throw new DependencyUnavailableException("payos-channel");
+        var attempt = await db.BillAttempts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == paymentId && x.BillId == billId
+            && x.TenantId == bill.TenantId && x.Provider == PaymentProvider.PayOsCode, ct) ?? throw new NotFoundException("Bill payment", paymentId);
+        if (attempt.IsReleased) return await ledger.GetByIdAsync(billId, user, false, ct);
+        if (attempt.Status != "PENDING" || bill.Status != "UNPAID" || bill.NeedsReconciliation)
+            throw new ConflictException("Only an unpaid pending payOS QR of an unpaid bill can be cancelled.", "payment.payos_not_cancellable");
+        var outcome = await gateway.CancelUnpaidAsync(attempt.TransactionRef, attempt.Amount, ct);
+        if (outcome == PayOsCancelOutcome.Paid)
+        {
+            await QueryAsync(billId, paymentId, user, ct);   // record the money that arrived
+            throw new ConflictException("payOS reports money for this QR; it was not cancelled.", "payment.payos_paid");
+        }
+        if (outcome != PayOsCancelOutcome.Cancelled)
+            throw new ConflictException("payOS did not confirm the cancellation; the QR is kept.", "payment.payos_cancel_unconfirmed");
+        await BillLock.RunAsync(db, billId, async () =>
+        {
+            db.ChangeTracker.Clear();
+            var row = await db.BillAttempts.SingleAsync(x => x.Id == paymentId && x.BillId == billId, ct);
+            var current = await db.SessionBills.SingleAsync(x => x.Id == billId, ct);
+            if (row.Status == "PENDING" && current.Status == "UNPAID" && !current.NeedsReconciliation)
+            {
+                row.Status = "FAILED"; row.ProviderReference = BillAttempt.ReleasedMarker; row.CheckoutUrl = null; row.BankQrPayload = null;
+                current.Version++;
+                ledger.AddJournal(current, "QR_RELEASED", new { row.Id, by = user.UserId }, DateTime.UtcNow);
+                await db.SaveChangesAsync(ct);
+            }
+            return true;
+        }, ct);
         return await ledger.GetByIdAsync(billId, user, false, ct);
     }
 

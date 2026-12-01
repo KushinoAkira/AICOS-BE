@@ -197,6 +197,146 @@ public sealed class TableTests : IDisposable
         (await _admin.Put(Layout, new { branchId = _b2, positions = new[] { new { tableId = foreign, positionX = 2, positionY = 0 } } })).IsSuccessStatusCode.Should().BeTrue();
     }
 
+    // ------------------------------------------------------------------ the map a guest reads without logging in
+    [Fact]
+    public async Task A_guest_reads_the_map_of_a_branch_without_a_token_a_status_or_a_table_id()
+    {
+        var area = await _manager.PostOk(Areas, new { name = "Tầng 1" });
+        var tables = (await _manager.PostOk(Batch, new { rows = Numbered(area.Id(), "A", 2) })).GetProperty("tables").EnumerateArray().ToList();
+        (await _manager.Put(Layout, new { positions = new[] { new { tableId = tables[0].Id(), positionX = 3, positionY = 1 } } })).IsSuccessStatusCode.Should().BeTrue();
+
+        var response = await _f.CreateClient().GetAsync($"/api/v1/tables/public/branches/{_b1}/floor-plan");
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        var raw = await response.Content.ReadAsStringAsync();
+        foreach (var secret in new[] { "qrToken", "qrCodeUrl", "status", "qrIssuedAtUtc" })
+        {
+            raw.Should().NotContainEquivalentOf(secret, "a guest must not learn it from the map");
+        }
+
+        foreach (var table in tables)
+        {
+            raw.Should().NotContain(table.GetProperty("qrToken").GetString()!);
+            raw.Should().NotContain(table.Id().ToString());
+        }
+
+        var plan = JsonDocument.Parse(raw).RootElement;
+        plan.GetProperty("branchId").GetGuid().Should().Be(_b1);
+        var listed = plan.GetProperty("areas")[0];
+        listed.GetProperty("name").GetString().Should().Be("Tầng 1");
+        var placed = listed.GetProperty("tables").EnumerateArray().Single(t => t.GetProperty("tableCode").GetString() == tables[0].GetProperty("tableCode").GetString());
+        (placed.GetProperty("positionX").GetInt32(), placed.GetProperty("positionY").GetInt32()).Should().Be((3, 1));
+        var unplaced = listed.GetProperty("tables").EnumerateArray().Single(t => t.GetProperty("tableCode").GetString() == tables[1].GetProperty("tableCode").GetString());
+        unplaced.GetProperty("positionX").ValueKind.Should().Be(JsonValueKind.Null, "a table nobody placed is listed without a place, not guessed");
+        response.Headers.CacheControl!.Public.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_public_map_shows_only_the_asked_branch_and_an_unknown_or_empty_branch_is_404()
+    {
+        var area = await _manager.PostOk(Areas, new { name = "Tầng 1" });
+        await _manager.PostOk(Batch, new { rows = Numbered(area.Id(), "A", 1) });
+        var otherArea = await _admin.PostOk(Areas, new { branchId = _b2, name = "Sân vườn" });
+        await _admin.PostOk(Batch, new { branchId = _b2, rows = Numbered(otherArea.Id(), "B", 1) });
+
+        var first = await _f.CreateClient().GetFromJsonAsync<JsonElement>($"/api/v1/tables/public/branches/{_b1}/floor-plan");
+        first.GetProperty("areas").EnumerateArray().Select(a => a.GetProperty("name").GetString()).Should().Equal("Tầng 1");
+        var second = await _f.CreateClient().GetFromJsonAsync<JsonElement>($"/api/v1/tables/public/branches/{_b2}/floor-plan");
+        second.GetProperty("areas").EnumerateArray().Select(a => a.GetProperty("name").GetString()).Should().Equal("Sân vườn");
+
+        await _f.CreateClient().GetAsync($"/api/v1/tables/public/branches/{Guid.NewGuid()}/floor-plan").ShouldBe(404);
+        await _f.CreateClient().GetAsync($"/api/v1/tables/public/branches/{_otherBranch}/floor-plan").ShouldBe(404);   // a branch with no area is the same answer
+        await _f.CreateClient().GetAsync("/api/v1/tables/public/branches/not-a-guid/floor-plan").ShouldBe(404);
+    }
+
+    // ------------------------------------------------------------------ toilets, bar, cashier... on the map
+    private const string Facilities = "/api/v1/tables/facilities";
+
+    [Fact]
+    public async Task A_manager_places_edits_and_removes_facilities_and_the_guest_map_shows_them()
+    {
+        var area = await _manager.PostOk(Areas, new { name = "Tầng 1" });
+        var wc = await _manager.PostOk(Facilities, new { areaId = area.Id(), type = "Wc", positionX = 5, positionY = 0, width = 1, height = 2, note = "Cạnh cầu thang" });
+        wc.GetProperty("type").GetString().Should().Be("Wc");
+        await _manager.PostOk(Facilities, new { areaId = area.Id(), type = "cashier", positionX = 0, positionY = 3 });   // size defaults to one cell, type is not case sensitive
+        await _manager.PostOk(Facilities, new { areaId = area.Id(), type = "AirConditioned", positionX = 1, positionY = 0, width = 3, height = 2 });
+
+        var listed = (await _cashier.GetFromJsonAsync<JsonElement>(Facilities)).EnumerateArray().ToList();
+        listed.Select(x => x.GetProperty("type").GetString()).Should().BeEquivalentTo("Wc", "Cashier", "AirConditioned");
+        listed.Single(x => x.GetProperty("type").GetString() == "Cashier").GetProperty("width").GetInt32().Should().Be(1);
+
+        var plan = await _f.CreateClient().GetFromJsonAsync<JsonElement>($"/api/v1/tables/public/branches/{_b1}/floor-plan");
+        var shown = plan.GetProperty("areas")[0].GetProperty("facilities").EnumerateArray().ToList();
+        shown.Should().HaveCount(3);
+        var toilet = shown.Single(x => x.GetProperty("type").GetString() == "Wc");
+        (toilet.GetProperty("positionX").GetInt32(), toilet.GetProperty("positionY").GetInt32(), toilet.GetProperty("width").GetInt32(), toilet.GetProperty("height").GetInt32()).Should().Be((5, 0, 1, 2));
+        toilet.GetProperty("note").GetString().Should().Be("Cạnh cầu thang");
+        toilet.TryGetProperty("id", out _).Should().BeFalse("a guest needs no id of a facility");
+
+        var moved = await _manager.Put($"{Facilities}/{wc.Id()}", new { areaId = area.Id(), type = "Wc", positionX = 6, positionY = 1, width = 1, height = 1 });
+        moved.IsSuccessStatusCode.Should().BeTrue();
+        (await _manager.DeleteAsync($"{Facilities}/{wc.Id()}")).StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+        (await _cashier.GetFromJsonAsync<JsonElement>(Facilities)).GetArrayLength().Should().Be(2);
+        await _manager.DeleteAsync($"{Facilities}/{wc.Id()}").ShouldBe(404);
+    }
+
+    [Fact]
+    public async Task A_facility_is_refused_with_a_bad_type_size_cell_or_area_and_to_the_wrong_people()
+    {
+        var area = await _manager.PostOk(Areas, new { name = "Tầng 1" });
+        var otherArea = await _admin.PostOk(Areas, new { branchId = _b2, name = "Tầng 1" });
+        var foreignArea = await _otherAdmin.PostOk(Areas, new { branchId = _otherBranch, name = "Tầng 1" });
+        object Make(Guid areaId, string? type = "Wc", int? x = 1, int? y = 1, int? w = 1, int? h = 1, string? note = null) => new { areaId, type, positionX = x, positionY = y, width = w, height = h, note };
+
+        await _manager.Post(Facilities, Make(area.Id(), type: "Jacuzzi")).ShouldBe(400);
+        await _manager.Post(Facilities, Make(area.Id(), type: "")).ShouldBe(400);
+        await _manager.Post(Facilities, Make(area.Id(), type: "3")).ShouldBe(400);            // a number is not a type
+        await _manager.Post(Facilities, Make(area.Id(), x: -1)).ShouldBe(400);
+        await _manager.Post(Facilities, Make(area.Id(), y: 10001)).ShouldBe(400);
+        await _manager.Post(Facilities, Make(area.Id(), x: null)).ShouldBe(400);
+        await _manager.Post(Facilities, Make(area.Id(), w: 0)).ShouldBe(400);
+        await _manager.Post(Facilities, Make(area.Id(), h: 51)).ShouldBe(400);
+        await _manager.Post(Facilities, Make(area.Id(), note: new string('x', 101))).ShouldBe(400);
+        await _manager.Post(Facilities, Make(Guid.NewGuid())).ShouldBe(400);                   // no such area
+        await _manager.Post(Facilities, Make(otherArea.Id())).ShouldBe(400);                   // an area of another branch
+        await _admin.Post(Facilities, new { branchId = _b1, areaId = foreignArea.Id(), type = "Wc", positionX = 1, positionY = 1 }).ShouldBe(400);   // an area of another brand
+
+        await _cashier.Post(Facilities, Make(area.Id())).ShouldBe(403);
+        await _f.As(AicosRoles.Customer).Post(Facilities, Make(area.Id())).ShouldBe(403);
+        await _f.CreateClient().PostAsJsonAsync(Facilities, Make(area.Id())).ShouldBe(401);
+        (await _f.CreateClient().GetAsync(Facilities)).StatusCode.Should().Be(System.Net.HttpStatusCode.Unauthorized);
+
+        var mine = await _manager.PostOk(Facilities, Make(area.Id()));
+        await _otherAdmin.Put($"{Facilities}/{mine.Id()}", Make(foreignArea.Id())).ShouldBe(404);   // another brand does not even see it
+        await _otherAdmin.DeleteAsync($"{Facilities}/{mine.Id()}").ShouldBe(404);
+        await _manager.Put($"{Facilities}/{mine.Id()}", Make(otherArea.Id())).ShouldBe(400);        // cannot be moved to another branch's area
+        await _cashier.DeleteAsync($"{Facilities}/{mine.Id()}").ShouldBe(403);
+
+        // a branch manager does not reach the facilities of another branch of the brand
+        var theirs = await _admin.PostOk(Facilities, new { branchId = _b2, areaId = otherArea.Id(), type = "Bar", positionX = 0, positionY = 0 });
+        await _manager.DeleteAsync($"{Facilities}/{theirs.Id()}").ShouldBe(403);
+        await _manager.Put($"{Facilities}/{theirs.Id()}", Make(area.Id())).ShouldBe(403);
+    }
+
+    [Fact]
+    public async Task Deleting_an_area_takes_its_facilities_and_copying_a_floor_plan_copies_them()
+    {
+        var area = await _manager.PostOk(Areas, new { name = "Tầng 1" });
+        await _manager.PostOk(Batch, new { rows = Numbered(area.Id(), "A", 1) });
+        await _manager.PostOk(Facilities, new { areaId = area.Id(), type = "Entrance", positionX = 2, positionY = 0, width = 2, note = "Cửa chính" });
+
+        var copy = await _admin.Post("/api/v1/tables/floor-plan/clone", new { fromBranchId = _b1, toBranchIds = new[] { _b2 } });
+        copy.IsSuccessStatusCode.Should().BeTrue();
+        var copied = (await _admin.GetFromJsonAsync<JsonElement>($"{Facilities}?branchId={_b2}")).EnumerateArray().Single();
+        (copied.GetProperty("type").GetString(), copied.GetProperty("positionX").GetInt32(), copied.GetProperty("width").GetInt32(), copied.GetProperty("note").GetString()).Should().Be(("Entrance", 2, 2, "Cửa chính"));
+        copied.GetProperty("branchId").GetGuid().Should().Be(_b2);
+        copied.GetProperty("areaId").GetGuid().Should().NotBe(area.Id());
+
+        var empty = await _manager.PostOk(Areas, new { name = "Ban công" });
+        await _manager.PostOk(Facilities, new { areaId = empty.Id(), type = "Balcony", positionX = 0, positionY = 0 });
+        (await _manager.DeleteAsync($"{Areas}/{empty.Id()}")).StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+        (await _manager.GetFromJsonAsync<JsonElement>(Facilities)).EnumerateArray().Select(x => x.GetProperty("type").GetString()).Should().Equal("Entrance");
+    }
+
     // ------------------------------------------------------------------ one shop set up, the others copied
     private const string Clone = "/api/v1/tables/floor-plan/clone";
 

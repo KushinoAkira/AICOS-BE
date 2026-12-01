@@ -131,7 +131,9 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.HasIndex(o => o.PaymentId);
         builder.HasIndex(o => o.CustomerId);
         builder.HasIndex(o => o.TableSessionId).HasFilter("table_session_id IS NOT NULL");
+        builder.Property(o => o.GuestBillLater).HasDefaultValue(false);
         builder.Property(o => o.IdempotencyKey).HasMaxLength(80);
+        builder.Property(o => o.IdempotencyFingerprint).HasMaxLength(64);
         builder.HasIndex(o => new { o.TenantId, o.CustomerId, o.IdempotencyKey }).IsUnique().HasFilter("idempotency_key IS NOT NULL");
         builder.HasIndex(o => new { o.TenantId, o.BranchId, o.PickupSlotStartUtc });
         builder.HasIndex(o => o.PaymentDueAtUtc).HasFilter("payment_due_at_utc IS NOT NULL");

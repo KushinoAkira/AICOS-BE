@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AICOS.BuildingBlocks.Security;
+using AICOS.Contracts.Events;
+using AICOS.Ordering.Api.Features.Orders;
 using AICOS.Payments.Api.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -93,6 +95,76 @@ public sealed class SessionBillFlowTests : IAsyncLifetime
         await _h.Cashier.GetAsync($"/api/v1/payments/bills/{draft.Id}/invoice").ShouldBe(409);
         await _h.OrderCashier.Post($"/api/v1/orders/qr/sessions/{_h.Session}/close", new { }).ShouldBe(409);
     }
+    // The loyalty service awards a member's points from OrderPaid, so paying the session bill has to announce every order it paid, once.
+    [Fact]
+    public async Task Paying_the_session_bill_announces_every_order_as_paid_exactly_once()
+    {
+        var first = await _h.RoundAsync(); var second = await _h.RoundAsync();
+        var draft = await _h.BillAsync();
+        await _h.CashAsync(draft, "points-key");
+        await _h.CashAsync(draft, "points-key");   // a repeated request is the same payment: nothing more is announced
+        var paid = _h.Ordering.Events.Published.OfType<OrderPaidIntegrationEvent>().ToList();
+        paid.Select(e => e.OrderId).Should().BeEquivalentTo(new[] { first, second });
+        paid.Should().OnlyContain(e => e.Amount == 50000 && e.TenantId == _h.Tenant && e.BranchId == _h.Branch);
+        paid.Should().OnlyContain(e => e.CustomerId == null, "these are counter orders; a member's order carries the member (loyalty ignores the rest)");
+    }
+
+    // Reporting books revenue and the payment method from PaymentSucceeded, which only a per-order payment used to publish.
+    [Fact]
+    public async Task Paying_the_session_bill_reports_the_money_of_every_order_once_with_its_method()
+    {
+        var first = await _h.RoundAsync(); var second = await _h.RoundAsync();
+        var draft = await _h.BillAsync();
+        await _h.CashAsync(draft, "revenue-key");
+        await _h.CashAsync(draft, "revenue-key");   // the same payment again: nothing more is reported
+        var money = _h.Ordering.Events.Published.OfType<PaymentSucceededEvent>().ToList();
+        money.Select(e => e.OrderId).Should().BeEquivalentTo(new[] { first, second });
+        money.Should().OnlyContain(e => e.Amount == 50000 && e.Method == "Cash" && e.TenantId == _h.Tenant && e.BranchId == _h.Branch);
+        money.Select(e => e.PaymentId).Distinct().Should().HaveCount(2, "each order has its own payment id so a staff notification per payment carries that order's amount");
+        money.Select(e => e.Amount).Sum().Should().Be(100000, "what Reporting books equals what the bill collected");
+    }
+
+    [Fact]
+    public async Task A_lost_acknowledgement_does_not_report_the_money_twice()
+    {
+        var order = await _h.RoundAsync(); var draft = await _h.BillAsync(); _h.LosePaidAck = true;
+        await _h.CashAsync(draft);
+        _h.Ordering.Events.Published.OfType<PaymentSucceededEvent>().Should().ContainSingle(e => e.OrderId == order);
+        await _h.DispatchAgainAsync();   // Payments sends the proof again; Ordering has applied it already
+        _h.Ordering.Events.Published.OfType<PaymentSucceededEvent>().Should().ContainSingle(e => e.OrderId == order);
+    }
+
+    [Fact]
+    public async Task The_money_of_one_order_has_the_same_payment_id_for_the_same_bill_payment()
+    {
+        var bill = Guid.NewGuid(); var order = Guid.NewGuid();
+        OrderEventPublisher.OrderPaymentId(bill, order).Should().Be(OrderEventPublisher.OrderPaymentId(bill, order));
+        OrderEventPublisher.OrderPaymentId(bill, order).Should().NotBe(OrderEventPublisher.OrderPaymentId(bill, Guid.NewGuid()));
+        OrderEventPublisher.OrderPaymentId(bill, order).Should().NotBe(OrderEventPublisher.OrderPaymentId(Guid.NewGuid(), order));
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task A_lost_acknowledgement_does_not_announce_the_payment_twice()
+    {
+        var order = await _h.RoundAsync(); var draft = await _h.BillAsync(); _h.LosePaidAck = true;
+        await _h.CashAsync(draft);
+        _h.Ordering.Events.Published.OfType<OrderPaidIntegrationEvent>().Should().ContainSingle(e => e.OrderId == order);
+        await _h.DispatchAgainAsync();   // Payments sends the proof again; Ordering has applied it already
+        (await _h.BillAsync()).OrderingAcknowledged.Should().BeTrue();
+        _h.Ordering.Events.Published.OfType<OrderPaidIntegrationEvent>().Should().ContainSingle(e => e.OrderId == order);
+    }
+
+    [Fact]
+    public async Task An_order_that_was_served_before_the_bill_is_paid_completes_when_it_is_paid()
+    {
+        var order = await _h.RoundAsync(); await _h.ServeAsync(order);
+        _h.Ordering.Events.Published.OfType<OrderCompletedIntegrationEvent>().Should().NotContain(e => e.OrderId == order);
+        await _h.CashAsync(await _h.BillAsync());
+        _h.Ordering.Events.Published.OfType<OrderPaidIntegrationEvent>().Should().ContainSingle(e => e.OrderId == order);
+        _h.Ordering.Events.Published.OfType<OrderCompletedIntegrationEvent>().Should().ContainSingle(e => e.OrderId == order);
+    }
+
     [Fact]
     public async Task Lost_ack_recovers_from_durable_outbox_without_collecting_or_projecting_twice()
     {

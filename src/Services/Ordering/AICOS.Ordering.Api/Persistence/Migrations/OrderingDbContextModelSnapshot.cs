@@ -189,6 +189,17 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasDefaultValue("WholeOrder")
                         .HasColumnName("fulfillment_mode");
 
+                    b.Property<bool>("GuestBillLater")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("guest_bill_later");
+
+                    b.Property<string>("IdempotencyFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("idempotency_fingerprint");
+
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")
@@ -469,6 +480,10 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
+
+                    b.Property<int?>("OriginalQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("original_quantity");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
@@ -1115,6 +1130,10 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("legacy_published_at_utc");
 
+                    b.Property<string>("LinesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("lines_json");
+
                     b.Property<DateTime>("NextAttemptAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_attempt_at_utc");
@@ -1145,6 +1164,14 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("request_hash");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("ORDER")
+                        .HasColumnName("scope");
 
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uuid")
