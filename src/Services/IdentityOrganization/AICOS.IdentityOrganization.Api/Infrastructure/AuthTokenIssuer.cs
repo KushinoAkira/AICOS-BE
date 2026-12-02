@@ -43,7 +43,7 @@ public sealed class AuthTokenIssuer(
         var expires = now.AddDays(_options.RefreshTokenDays);
 
         session.Rotate(Secrets.Sha256(refreshToken), now, expires);
-        return Issue(user, refreshToken, expires, session.Id, session.ActiveTenantId);
+        return Issue(user, refreshToken, expires, session.Id, session.ActiveTenantId, BranchOf(session, user));
     }
 
     /// <summary>Signs the user out everywhere (password change/reset, lock, role change, delete). Caller saves changes.</summary>
@@ -60,9 +60,27 @@ public sealed class AuthTokenIssuer(
         }
     }
 
-    private IssuedTokens Issue(User user, string refreshToken, DateTime refreshExpires, Guid sessionId, Guid? activeTenantId = null)
+    /// <summary>
+    /// A new token for the same session, but with the branch the person is working at now: the branch claim
+    /// is what every service checks (BR-05), so switching branch means a new token. The refresh token is
+    /// rotated as well, so an old access token cannot be replayed with the old branch.
+    /// </summary>
+    public IssuedTokens ReissueForBranch(UserSession session, User user, Guid? branchId)
     {
-        var (accessToken, accessExpires) = jwt.CreateAccessToken(user.Id, user.FullName, user.Role, user.BranchId, user.TenantId ?? activeTenantId, sessionId);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var refreshToken = Secrets.NewRefreshToken();
+        var expires = session.ExpiresAtUtc;
+
+        session.Rotate(Secrets.Sha256(refreshToken), now, expires);
+        return Issue(user, refreshToken, expires, session.Id, session.ActiveTenantId, branchId);
+    }
+
+    /// <summary>The branch of the token: the branch the device works at, else the branch of the account.</summary>
+    private static Guid? BranchOf(UserSession session, User user) => session.ActiveBranchId ?? user.BranchId;
+
+    private IssuedTokens Issue(User user, string refreshToken, DateTime refreshExpires, Guid sessionId, Guid? activeTenantId = null, Guid? branchId = null)
+    {
+        var (accessToken, accessExpires) = jwt.CreateAccessToken(user.Id, user.FullName, user.Role, branchId, user.TenantId ?? activeTenantId, sessionId);
         return new IssuedTokens(accessToken, accessExpires, refreshToken, refreshExpires);
     }
 }

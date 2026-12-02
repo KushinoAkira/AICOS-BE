@@ -14,6 +14,9 @@ public interface ICurrentUser
     /// <summary>Branch the user is assigned to. Null for chain-wide roles (BrandAdmin) and customers.</summary>
     Guid? BranchId { get; }
 
+    /// <summary>The sign-in this request belongs to (the <c>sid</c> claim), so a device can be told apart from the others.</summary>
+    Guid? SessionId { get; }
+
     bool IsInRole(string role);
 }
 
@@ -32,6 +35,8 @@ internal sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
     public Guid? TenantId => ParseGuid(AicosClaimTypes.TenantId);
 
     public Guid? BranchId => ParseGuid(AicosClaimTypes.BranchId);
+
+    public Guid? SessionId => ParseGuid(AicosClaimTypes.SessionId);
 
     public bool IsInRole(string role) => Principal?.IsInRole(role) == true;
 

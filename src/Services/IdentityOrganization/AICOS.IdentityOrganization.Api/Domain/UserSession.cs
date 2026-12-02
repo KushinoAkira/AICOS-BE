@@ -48,6 +48,12 @@ public sealed class UserSession : Entity<Guid>
     /// <summary>The brand a customer is ordering from on this device. Customer accounts are platform-wide, so the brand lives on the session.</summary>
     public Guid? ActiveTenantId { get; private set; }
 
+    /// <summary>
+    /// The branch this device works at right now. Staff work at one branch per sign-in and switch
+    /// when they are scheduled at another one; the branch of the token follows this value.
+    /// </summary>
+    public Guid? ActiveBranchId { get; private set; }
+
     public bool IsActive(DateTime nowUtc) => RevokedAtUtc is null && ExpiresAtUtc > nowUtc;
 
     public void Rotate(string newRefreshTokenHash, DateTime nowUtc, DateTime expiresAtUtc)
@@ -60,6 +66,9 @@ public sealed class UserSession : Entity<Guid>
     public void Revoke(DateTime nowUtc) => RevokedAtUtc ??= nowUtc;
 
     public void SetActiveTenant(Guid? tenantId) => ActiveTenantId = tenantId;
+
+    /// <summary>Sets the branch this device works at; null puts the person back on the branch of the account.</summary>
+    public void SetActiveBranch(Guid? branchId) => ActiveBranchId = branchId;
 
     private static string? Truncate(string? value, int maxLength) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Length <= maxLength ? value : value[..maxLength];

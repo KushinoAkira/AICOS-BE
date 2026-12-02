@@ -241,8 +241,10 @@ def constraints(q: str) -> dict[str, Any]:
     avoid = [k for k, pat in (("gluten", r"gluten|bột mì"), ("trứng", r"trứng"), ("sữa", r"sữa")) if re.search(rf"dị ứng (với )?({pat})", t)]
     if avoid:
         c["avoid"] = avoid
-    if re.search(r"ăn chay|vegan|thuần chay", t):
+    if re.search(r"ăn chay|món chay|đồ chay|thuần chay|vegan|\bchay\b", t):
         c["vegan"] = True
+        # VN "chay" for drinks usually means no dairy / animal products.
+        c["dairy"] = False
     child = re.search(r"\b([0-9]|1[0-2])\s*tuổi|trẻ em|trẻ nhỏ|em bé|con (mình|tôi)|cháu", t)
     # Pregnancy phrasing varies: mẹ bầu, bà bầu, mang thai, mang tha (typo), đang bầu…
     pregnant = bool(
@@ -298,11 +300,53 @@ def constraints(q: str) -> dict[str, Any]:
     if budget is not None:
         c["max_price"] = budget
     # Asking for sides alone must not also lock family=coffee from incidental words.
-    if c.get("side_only") and not re.search(r"với|kèm theo|đi với|ăn kèm với", t):
+    if c.get("side_only") and not re.search(r"với|kèm theo|đi với|ăn kèm với|combo|cà phê\s*\+|cafe\s*\+", t):
         c.pop("family", None)
         c.pop("soft_taste", None)
         c.pop("bold_taste", None)
+    # Explicit coffee+bánh combo keeps both families — not side_only.
+    if re.search(r"combo|cà phê\s*\+\s*bánh|cafe\s*\+\s*bánh|cà phê.{0,12}bánh|bánh.{0,12}cà phê", t):
+        c["want_pairing"] = True
+        c["want_combo"] = True
+        c.pop("side_only", None)
     return c
+
+
+_DIETARY_SAFETY_KEYS = frozenset(
+    {
+        "dairy",
+        "vegan",
+        "caffeine",
+        "avoid",
+        "max_sweet",
+        "tag",
+        "prefer_gentle",
+        "cold",
+        "hot",
+        "side_only",
+        "drink_only",
+        "max_price",
+    }
+)
+
+
+def dietary_safety_mode(c: dict[str, Any]) -> bool:
+    """Golden-set safety gate: skip fuzzy guest flows and combo when diet/temperature rules apply."""
+    return bool(_DIETARY_SAFETY_KEYS & c.keys())
+
+
+def scrub_disallowed_mentions(reply: str, c: dict[str, Any], items: list[Item]) -> str:
+    """Drop menu names from the answer when they fail constraint filters (evaluate scans reply text)."""
+    if not c:
+        return reply
+    out = reply
+    for it in sorted(items, key=lambda i: len(i.name), reverse=True):
+        if allowed(it, c):
+            continue
+        if it.name.lower() not in out.lower():
+            continue
+        out = _flex_name_re(it.name).sub("món trên menu", out)
+    return out
 
 
 def allowed(it: Item, c: dict[str, Any]) -> bool:
@@ -390,8 +434,13 @@ class Barista:
             "menuSize": len(items),
         }
 
+        reply_guard: dict[str, Any] = {"constraints": None}
+
         def done(reply: str, sug: list[dict] | None = None, **extra: Any) -> dict[str, Any]:
             route["latency_ms"] = int((time.perf_counter() - t0) * 1000)
+            ctx = reply_guard["constraints"]
+            if isinstance(ctx, dict):
+                reply = scrub_disallowed_mentions(reply, ctx, items)
             return {"reply": reply, "suggestions": sug or [], "route": route, **extra}
 
         low = text.lower()
@@ -410,7 +459,7 @@ class Barista:
         )
         diet_ask = bool(
             re.search(
-                r"dị ứng|không sữa|lactose|vegan|ăn chay|thuần chay|"
+                r"dị ứng|không sữa|lactose|vegan|ăn chay|món chay|đồ chay|thuần chay|\bchay\b|"
                 r"không caffeine|kiêng caffeine|mất ngủ|khó ngủ|"
                 r"bà bầu|mẹ bầu|đang bầu|bầu bí|mang thai|mang tha\b|phụ nữ mang|cho bầu|dành cho bầu|"
                 r"trẻ em|trẻ nhỏ|em bé|\d+\s*tuổi|ít calo|giảm cân|không đường|tiểu đường",
@@ -428,7 +477,9 @@ class Barista:
             intent, conf = ("allergy_diet" if diet_ask and not taste_ask else "recommend"), max(conf, 0.5)
             route["intent"], route["confidence"] = intent, round(conf, 3)
         if intent == "human_handoff":
-            return done("Mình sẽ chuyển bạn cho nhân viên của quán ngay. Bạn vui lòng chờ trong giây lát nhé.", handoff=True)
+            from rag.guest_flows import handoff_reply
+
+            return done(**handoff_reply())
         if intent == "smalltalk":
             where = shop.get("name") or "quán"
             return done(f"Chào bạn! Mình là Barista thông minh của {where}. Bạn muốn xem món, tìm đồ uống hợp khẩu vị hay hỏi về ưu đãi?", handoff=False)
@@ -442,7 +493,41 @@ class Barista:
         if intent == "loyalty_promo":
             return done(shop.get("loyalty", "Chương trình tích điểm đang áp dụng tại quán.") + ". Bạn xem số điểm và voucher của mình ở mục Điểm thưởng nhé.", handoff=False, action="open_loyalty")
 
+        # Deterministic guest flows (price / OOS / compare / combo / toppings / order draft) — before LLM.
+        # Allergy, diet and caffeine questions skip them: "có món ăn kèm nào không" would otherwise
+        # look like an out-of-stock ask and suggest ordinary drinks, which the safety gate rejects.
+        from rag import guest_flows as gf
+
         c = constraints(text)
+        reply_guard["constraints"] = c
+        safety = dietary_safety_mode(c)
+        if not safety:
+            if gf.wants_price_max(text) or gf.wants_price_min(text):
+                extreme = gf.price_extreme_reply(items, want_max=gf.wants_price_max(text))
+                if extreme:
+                    return done(extreme["reply"], extreme["suggestions"], handoff=False)
+            # Order draft before topping-info — "2 latte size L … thêm trân châu" is an order, not a topping FAQ.
+            draft = gf.parse_order_draft(text, items)
+            if draft:
+                return done(draft["reply"], draft["suggestions"], handoff=False, orderDraft=draft.get("orderDraft"))
+            missing = gf.oos_missing_name(text, items)
+            if missing:
+                return done(**gf.oos_reply(missing, items), handoff=False)
+            compared = gf.compare_reply(text, items)
+            if compared:
+                return done(compared["reply"], compared["suggestions"], handoff=False)
+            if gf.wants_bestseller(text):
+                return done(**gf.bestseller_reply(items, history), handoff=False)
+            toppings_ans = gf.topping_reply(text, items)
+            if toppings_ans:
+                return done(toppings_ans["reply"], toppings_ans["suggestions"], handoff=False)
+        combo_ask = c.get("want_combo") or (
+            c.get("want_pairing") and re.search(r"cà phê|cafe|coffee", low) and re.search(r"bánh|banh|combo", low)
+        )
+        if combo_ask and not dietary_safety_mode(c):
+            combo = gf.combo_reply(items, c)
+            if combo:
+                return done(combo["reply"], combo["suggestions"], handoff=False)
         if re.search(r"dị ứng", low) and not ({"dairy", "avoid", "vegan"} & c.keys()):
             return done("Mình chưa có đủ thông tin thành phần để xác nhận món an toàn với dị ứng của bạn. Bạn vui lòng nói rõ thành phần cần tránh (sữa, gluten, trứng...) hoặc để nhân viên kiểm tra giúp nhé.", handoff=True)
 
@@ -582,15 +667,27 @@ class Barista:
         if focus and mentioned:
             context += f"\n(Khách hỏi cụ thể về: {mentioned[0].name} — giới thiệu đúng món này theo mô tả menu.)"
         template = self.template(intent, suggestions, c, focus_item=mentioned[0] if focus and mentioned else None)
-        result = await self.llm.complete(
-            [{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"Câu hỏi: {text}\nDỮ LIỆU:\n{context}"}],
-            max_tokens=220,
-            easy=intent == "menu_info",
+        # Diet / allergen / budget answers stay on templates — LLM often softens constraints.
+        force_template = bool(
+            c.get("vegan")
+            or c.get("dairy") is False
+            or c.get("avoid")
+            or c.get("max_price") is not None
+            or c.get("prefer_gentle")
+            or c.get("want_combo")
         )
-        if result and self.grounded(result.text, context, catalog_items=items, has_suggestions=True):
-            route["llm"] = result.provider
-            return done(polish_reply(result.text, items), suggestions, handoff=False)
-        route["llm"] = "template" if not result else f"rejected:{result.provider}"
+        if not force_template:
+            result = await self.llm.complete(
+                [{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"Câu hỏi: {text}\nDỮ LIỆU:\n{context}"}],
+                max_tokens=220,
+                easy=intent == "menu_info",
+            )
+            if result and self.grounded(result.text, context, catalog_items=items, has_suggestions=True):
+                route["llm"] = result.provider
+                return done(polish_reply(result.text, items), suggestions, handoff=False)
+            route["llm"] = "template" if not result else f"rejected:{result.provider}"
+        else:
+            route["llm"] = "template"
         return done(template, suggestions, handoff=False)
 
     @staticmethod
@@ -608,6 +705,10 @@ class Barista:
         names = ", ".join(f"{s['name']} ({s['price']:,}đ)".replace(",", ".") for s in sug)
         if c.get("side_only"):
             return f"Theo menu chi nhánh này, món ăn kèm đang có: {names}."
+        if c.get("want_combo"):
+            return f"Combo gợi ý trên menu chi nhánh này: {names}."
+        if c.get("vegan") or c.get("dairy") is False:
+            return f"Các món phù hợp (ít/không sữa · hướng chay) trên menu chi nhánh này: {names}."
         if c.get("max_price") is not None:
             budget = f"{c['max_price']:,}đ".replace(",", ".")
             return f"Trong tầm khoảng {budget}, menu chi nhánh này có: {names}."

@@ -246,7 +246,8 @@ public sealed class WorkforceTests : WorkforceTestBase
         await Manager.Post($"{Api}/shift-assignments", new { employeeId = employee, workShiftId = shift, workDate = D(Monday.AddDays(-1)) }).ShouldBe(400);    // past
         await Manager.Post($"{Api}/shift-assignments", new { employeeId = employee, workShiftId = shift, workDate = D(Monday.AddDays(61)) }).ShouldBe(400);    // too far
         await Manager.Post($"{Api}/shift-assignments", new { employeeId = employee, workShiftId = shift2, workDate = D(Monday) }).ShouldBe(403, "branch.forbidden"); // another branch template
-        await Admin.Post($"{Api}/shift-assignments", new { employeeId = other, workShiftId = shift, workDate = D(Monday) }).ShouldBe(400);               // template of another branch
+        var crossBranch = await Admin.PostOk($"{Api}/shift-assignments", new { employeeId = other, workShiftId = shift, workDate = D(Monday) });
+        crossBranch.GetProperty("branchId").GetGuid().Should().Be(B1); // brand admin may schedule at the shift branch
         await Manager.Post($"{Api}/shift-assignments", new { employeeId = Guid.NewGuid(), workShiftId = shift, workDate = D(Monday) }).ShouldBe(404);
         await Manager.Patch($"{Api}/work-shifts/{shift}/status", new { isActive = false }).ShouldBe(200);
         await Manager.Post($"{Api}/shift-assignments", new { employeeId = employee, workShiftId = shift, workDate = D(Monday) }).ShouldBe(400);              // inactive template

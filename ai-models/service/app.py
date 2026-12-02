@@ -45,6 +45,20 @@ app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", 
 P = "/api/v1/ai"
 
 
+class MenuOptionIn(BaseModel):
+    name: Optional[str] = None
+    label: Optional[str] = None
+    priceDelta: Union[float, int] = 0
+    isDefault: bool = False
+
+
+class MenuOptionGroupIn(BaseModel):
+    name: Optional[str] = None
+    kind: Optional[str] = None
+    selectionType: Optional[str] = None
+    options: List[MenuOptionIn] = Field(default_factory=list)
+
+
 class MenuItemIn(BaseModel):
     id: str
     name: str
@@ -54,6 +68,11 @@ class MenuItemIn(BaseModel):
     description: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
     basePrice: Optional[Union[float, int]] = None
+    optionGroups: Optional[List[MenuOptionGroupIn]] = None
+    sizes: Optional[List[Dict[str, Any]]] = None
+    sugarLevels: Optional[List[str]] = None
+    iceLevels: Optional[List[str]] = None
+    toppings: Optional[List[Dict[str, Any]]] = None
 
 
 class ChatIn(BaseModel):

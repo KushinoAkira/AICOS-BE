@@ -96,6 +96,7 @@ sealed record ProbeStaff(Guid Tenant, Guid Branch, Guid Actor) : AICOS.BuildingB
     public string? Name => "Test staff";
     public Guid? TenantId => Tenant;
     public Guid? BranchId => Branch;
+    public Guid? SessionId => null;
     public string? Role => AICOS.BuildingBlocks.Security.AicosRoles.Cashier;
     public bool IsInRole(string role) => role == Role;
 }

@@ -783,6 +783,10 @@ namespace AICOS.IdentityOrganization.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("ActiveBranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("active_branch_id");
+
                     b.Property<Guid?>("ActiveTenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("active_tenant_id");

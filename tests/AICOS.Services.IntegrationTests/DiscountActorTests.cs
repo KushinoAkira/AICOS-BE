@@ -12,6 +12,7 @@ public sealed class DiscountActorTests
         public Guid? UserId { get; } = Guid.NewGuid();
         public Guid? TenantId { get; } = Guid.NewGuid();
         public Guid? BranchId { get; } = Guid.NewGuid();
+        public Guid? SessionId => null;
         public string Name => "Test";
         public string Role => "Server";
         public bool IsInRole(string role) => role is "Server" or "Cashier";

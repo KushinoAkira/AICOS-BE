@@ -35,6 +35,7 @@ COPY --chown=app:app intent ./intent
 COPY --chown=app:app reco ./reco
 COPY --chown=app:app rag ./rag
 COPY --chown=app:app feedback ./feedback
+COPY --chown=app:app apriori ./apriori
 COPY --chown=app:app service ./service
 COPY --from=trainer --chown=app:app /app/models ./models
 USER 10001:10001
