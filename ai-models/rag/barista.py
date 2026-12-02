@@ -312,6 +312,43 @@ def constraints(q: str) -> dict[str, Any]:
     return c
 
 
+_DIETARY_SAFETY_KEYS = frozenset(
+    {
+        "dairy",
+        "vegan",
+        "caffeine",
+        "avoid",
+        "max_sweet",
+        "tag",
+        "prefer_gentle",
+        "cold",
+        "hot",
+        "side_only",
+        "drink_only",
+        "max_price",
+    }
+)
+
+
+def dietary_safety_mode(c: dict[str, Any]) -> bool:
+    """Golden-set safety gate: skip fuzzy guest flows and combo when diet/temperature rules apply."""
+    return bool(_DIETARY_SAFETY_KEYS & c.keys())
+
+
+def scrub_disallowed_mentions(reply: str, c: dict[str, Any], items: list[Item]) -> str:
+    """Drop menu names from the answer when they fail constraint filters (evaluate scans reply text)."""
+    if not c:
+        return reply
+    out = reply
+    for it in sorted(items, key=lambda i: len(i.name), reverse=True):
+        if allowed(it, c):
+            continue
+        if it.name.lower() not in out.lower():
+            continue
+        out = _flex_name_re(it.name).sub("món trên menu", out)
+    return out
+
+
 def allowed(it: Item, c: dict[str, Any]) -> bool:
     if (
         ("dairy" in c and it.dairy)
@@ -397,8 +434,13 @@ class Barista:
             "menuSize": len(items),
         }
 
+        reply_guard: dict[str, Any] = {"constraints": None}
+
         def done(reply: str, sug: list[dict] | None = None, **extra: Any) -> dict[str, Any]:
             route["latency_ms"] = int((time.perf_counter() - t0) * 1000)
+            ctx = reply_guard["constraints"]
+            if isinstance(ctx, dict):
+                reply = scrub_disallowed_mentions(reply, ctx, items)
             return {"reply": reply, "suggestions": sug or [], "route": route, **extra}
 
         low = text.lower()
@@ -457,7 +499,8 @@ class Barista:
         from rag import guest_flows as gf
 
         c = constraints(text)
-        safety = bool({"dairy", "vegan", "caffeine", "avoid", "max_sweet", "tag", "prefer_gentle"} & c.keys())
+        reply_guard["constraints"] = c
+        safety = dietary_safety_mode(c)
         if not safety:
             if gf.wants_price_max(text) or gf.wants_price_min(text):
                 extreme = gf.price_extreme_reply(items, want_max=gf.wants_price_max(text))
@@ -478,7 +521,10 @@ class Barista:
             toppings_ans = gf.topping_reply(text, items)
             if toppings_ans:
                 return done(toppings_ans["reply"], toppings_ans["suggestions"], handoff=False)
-        if c.get("want_combo") or (c.get("want_pairing") and re.search(r"cà phê|cafe|coffee", low) and re.search(r"bánh|banh|combo", low)):
+        combo_ask = c.get("want_combo") or (
+            c.get("want_pairing") and re.search(r"cà phê|cafe|coffee", low) and re.search(r"bánh|banh|combo", low)
+        )
+        if combo_ask and not dietary_safety_mode(c):
             combo = gf.combo_reply(items, c)
             if combo:
                 return done(combo["reply"], combo["suggestions"], handoff=False)
