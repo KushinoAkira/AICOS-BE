@@ -452,29 +452,32 @@ class Barista:
             return done(shop.get("loyalty", "Chương trình tích điểm đang áp dụng tại quán.") + ". Bạn xem số điểm và voucher của mình ở mục Điểm thưởng nhé.", handoff=False, action="open_loyalty")
 
         # Deterministic guest flows (price / OOS / compare / combo / toppings / order draft) — before LLM.
+        # Allergy, diet and caffeine questions skip them: "có món ăn kèm nào không" would otherwise
+        # look like an out-of-stock ask and suggest ordinary drinks, which the safety gate rejects.
         from rag import guest_flows as gf
 
-        if gf.wants_price_max(text) or gf.wants_price_min(text):
-            extreme = gf.price_extreme_reply(items, want_max=gf.wants_price_max(text))
-            if extreme:
-                return done(extreme["reply"], extreme["suggestions"], handoff=False)
-        # Order draft before topping-info — "2 latte size L … thêm trân châu" is an order, not a topping FAQ.
-        draft = gf.parse_order_draft(text, items)
-        if draft:
-            return done(draft["reply"], draft["suggestions"], handoff=False, orderDraft=draft.get("orderDraft"))
-        missing = gf.oos_missing_name(text, items)
-        if missing:
-            return done(**gf.oos_reply(missing, items), handoff=False)
-        compared = gf.compare_reply(text, items)
-        if compared:
-            return done(compared["reply"], compared["suggestions"], handoff=False)
-        if gf.wants_bestseller(text):
-            return done(**gf.bestseller_reply(items, history), handoff=False)
-        toppings_ans = gf.topping_reply(text, items)
-        if toppings_ans:
-            return done(toppings_ans["reply"], toppings_ans["suggestions"], handoff=False)
-
         c = constraints(text)
+        safety = bool({"dairy", "vegan", "caffeine", "avoid", "max_sweet", "tag", "prefer_gentle"} & c.keys())
+        if not safety:
+            if gf.wants_price_max(text) or gf.wants_price_min(text):
+                extreme = gf.price_extreme_reply(items, want_max=gf.wants_price_max(text))
+                if extreme:
+                    return done(extreme["reply"], extreme["suggestions"], handoff=False)
+            # Order draft before topping-info — "2 latte size L … thêm trân châu" is an order, not a topping FAQ.
+            draft = gf.parse_order_draft(text, items)
+            if draft:
+                return done(draft["reply"], draft["suggestions"], handoff=False, orderDraft=draft.get("orderDraft"))
+            missing = gf.oos_missing_name(text, items)
+            if missing:
+                return done(**gf.oos_reply(missing, items), handoff=False)
+            compared = gf.compare_reply(text, items)
+            if compared:
+                return done(compared["reply"], compared["suggestions"], handoff=False)
+            if gf.wants_bestseller(text):
+                return done(**gf.bestseller_reply(items, history), handoff=False)
+            toppings_ans = gf.topping_reply(text, items)
+            if toppings_ans:
+                return done(toppings_ans["reply"], toppings_ans["suggestions"], handoff=False)
         if c.get("want_combo") or (c.get("want_pairing") and re.search(r"cà phê|cafe|coffee", low) and re.search(r"bánh|banh|combo", low)):
             combo = gf.combo_reply(items, c)
             if combo:

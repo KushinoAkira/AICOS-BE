@@ -40,6 +40,7 @@ public sealed class MergeCupCompatibilityTests
         public string? Name => "Merge test";
         public Guid? TenantId => Tenant;
         public Guid? BranchId => Branch;
+        public Guid? SessionId => null;
         public string? Role => AicosRoles.Barista;
         public bool IsInRole(string role) => role == AicosRoles.Barista;
     }

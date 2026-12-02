@@ -115,7 +115,7 @@ public sealed class BaristaWorkflowTests : IDisposable
     }
     private sealed record BarUser(Guid Tenant,Guid Branch,Guid Actor):ICurrentUser
     {
-        public bool IsAuthenticated=>true;public Guid? TenantId=>Tenant;public Guid? BranchId=>Branch;public Guid? UserId=>Actor;
+        public bool IsAuthenticated=>true;public Guid? TenantId=>Tenant;public Guid? BranchId=>Branch;public Guid? UserId=>Actor;public Guid? SessionId=>null;
         public string? Name=>"Test Barista";public string? Role=>AicosRoles.Barista;public bool IsInRole(string role)=>role==AicosRoles.Barista;
     }
     [Fact] public async Task CupV1_requires_acceptance_and_tracks_each_cup_without_marking_served()

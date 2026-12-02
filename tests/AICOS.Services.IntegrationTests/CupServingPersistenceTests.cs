@@ -25,6 +25,7 @@ public sealed class CupServingPersistenceTests
         public string? Name => "Test staff";
         public Guid? TenantId => Tenant;
         public Guid? BranchId => Branch;
+        public Guid? SessionId => null;
         public bool IsInRole(string role) => Role == role;
     }
 

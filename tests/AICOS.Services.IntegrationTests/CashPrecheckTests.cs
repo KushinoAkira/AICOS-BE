@@ -50,7 +50,7 @@ public sealed class CashPrecheckTests
         else await FluentActions.Awaiting(()=>verify.EnsureAsync(user,default)).Should().ThrowAsync<Exception>();
     }
     private sealed class Actor:ICurrentUser
-    { public bool IsAuthenticated=>true;public Guid? UserId{get;}=Guid.NewGuid();public Guid? TenantId{get;}=Guid.NewGuid();public Guid? BranchId{get;}=Guid.NewGuid();public string Name=>"Test";public string Role=>"Cashier";public bool IsInRole(string role)=>role==Role; }
+    { public bool IsAuthenticated=>true;public Guid? UserId{get;}=Guid.NewGuid();public Guid? TenantId{get;}=Guid.NewGuid();public Guid? BranchId{get;}=Guid.NewGuid();public Guid? SessionId=>null;public string Name=>"Test";public string Role=>"Cashier";public bool IsInRole(string role)=>role==Role; }
     private sealed class MeHandler(Actor actor,string scenario):HttpMessageHandler
     {protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)=>Task.FromResult(new HttpResponseMessage(scenario=="offline"?HttpStatusCode.ServiceUnavailable:HttpStatusCode.OK){Content=JsonContent.Create(new{id=actor.UserId,tenantId=actor.TenantId,branchId=scenario=="branch"?Guid.NewGuid():actor.BranchId,role=scenario=="role"?"Barista":"Cashier",status="Active",mustChangePassword=false})});}
 }

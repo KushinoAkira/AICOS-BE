@@ -27,6 +27,7 @@ public class AuditableEntityInterceptorTests
         public string? Role => AicosRoles.BranchManager;
         public Guid? TenantId => null;
         public Guid? BranchId => null;
+        public Guid? SessionId => null;
         public bool IsInRole(string role) => role == Role;
     }
 
