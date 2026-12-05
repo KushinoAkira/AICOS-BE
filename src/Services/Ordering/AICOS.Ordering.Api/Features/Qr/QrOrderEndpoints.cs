@@ -200,6 +200,11 @@ public static class QrOrderEndpoints
         }
 
         var session = await db.TableSessions.FirstOrDefaultAsync(s => s.TenantId == table.TenantId && s.TableId == table.TableId && s.Status == TableSessionStatus.Open, ct);
+        if (session is not null && await TableSessions.CloseIfFinishedAsync(db, session, clock.UtcNow, ct))
+        {
+            session = null;   // the last guests are done: the new guests start a sitting of their own
+        }
+
         if (session is null)
         {
             session = new TableSession(table.TenantId, table.BranchId, table.TableId, table.TableCode, clock.UtcNow);
@@ -677,6 +682,24 @@ public static class TableSessions
             .Select(o => o.PaymentStatus).ToListAsync(ct);
         if (live.Count > 0 && live.All(p => p is PaymentStatus.Paid or PaymentStatus.Refunded))
             throw new ConflictException("All rounds are settled. Complete service and close this session before starting a new one.", "qr.session_already_settled");
+    }
+
+    /// <summary>
+    /// The open session of a table whose guests are gone: every order is paid and completed (or voided), only nobody pressed "close".
+    /// It is closed here so the next guests, or the next counter round, start a session of their own instead of being refused.
+    /// Returns true when it closed the session.
+    /// </summary>
+    public static async Task<bool> CloseIfFinishedAsync(OrderingDbContext db, TableSession session, DateTime now, CancellationToken ct)
+    {
+        var orders = await db.Orders.AsNoTracking().Where(o => o.TableSessionId == session.Id)
+            .Select(o => new { o.Status, o.PaymentStatus }).ToListAsync(ct);
+        static bool Voided(OrderStatus s) => s is OrderStatus.Cancelled or OrderStatus.NoShow or OrderStatus.Unfulfillable;
+        var live = orders.Where(o => !Voided(o.Status)).ToList();
+        if (orders.Count == 0 || !live.All(o => o.Status == OrderStatus.Completed && o.PaymentStatus is PaymentStatus.Paid or PaymentStatus.Refunded))
+            return false;
+        session.Close(live.Count == 0 ? TableSessionCloseReason.Staff : TableSessionCloseReason.Paid, now);
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
 
