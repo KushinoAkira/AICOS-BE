@@ -1,0 +1,6 @@
+[deploy]
+startCommand = "uvicorn service.app:app --host 0.0.0.0 --port 8000"
+
+[build]
+# Prefer the slim CPU serve deps — full requirements.txt pulls CUDA torch.
+# Railpack installs requirements.txt by default; keep a deploy-friendly copy.
