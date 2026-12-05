@@ -12,11 +12,7 @@ internal static class SessionBillQuotes
         var held = await db.SessionCheckouts.AsNoTracking().FirstOrDefaultAsync(x => x.SessionId == session.Id, ct);
         if (held is not null) return System.Text.Json.JsonSerializer.Deserialize<SessionBillQuote>(held.QuoteJson)!;
         if (!session.IsOpen) throw new ConflictException("The session is closed.", "qr.session_closed");
-        if (await db.Orders.AsNoTracking().AnyAsync(o => o.TenantId == session.TenantId && o.TableId == session.TableId
-            && o.TableSessionId == null && o.Status != AICOS.Ordering.Api.Domain.Enums.OrderStatus.Completed
-            && o.Status != AICOS.Ordering.Api.Domain.Enums.OrderStatus.Cancelled && o.Status != AICOS.Ordering.Api.Domain.Enums.OrderStatus.NoShow
-            && o.Status != AICOS.Ordering.Api.Domain.Enums.OrderStatus.Unfulfillable, ct))
-            throw new ConflictException("Unscoped legacy dine-in orders need reconciliation.", "billing.legacy_payment");
+        // A dine-in order the cashier rang up at the counter has no session and is collected on its own, so it does not hold up the table bill.
         var all = await db.Orders.AsNoTracking().Include(o => o.Items).ThenInclude(i => i.Options)
             .Where(o => o.TableSessionId == session.Id).ToListAsync(ct);
         if (all.Any(o => o.IsPaid || o.RefundedAmount > 0))

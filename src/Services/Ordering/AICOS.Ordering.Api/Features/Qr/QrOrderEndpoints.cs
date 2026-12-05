@@ -155,6 +155,27 @@ public static class QrOrderEndpoints
         : viewer.GuestId is { } guest ? orders.Where(o => o.GuestOwnerId == guest && o.CustomerId == null)
         : orders;
 
+    /// <summary>
+    /// A guest at the table has orders nobody has paid for yet. Nobody knows who that guest is, so only that same guest phone may scan or order on
+    /// the table until the cashier has taken the money; any other phone, a signed-in member included, is turned away. Rounds the cashier rang up
+    /// for the table are the cashier's to collect and do not count.
+    /// </summary>
+    private static async Task EnsureNoUnpaidGuestAsync(OrderingDbContext db, TableSession session, QrViewer viewer, CancellationToken ct)
+    {
+        var unpaid = db.Orders.AsNoTracking().Where(o => o.TableSessionId == session.Id && o.CustomerId == null && o.CashierId == null
+            && o.PaymentStatus == PaymentStatus.Unpaid
+            && o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.NoShow && o.Status != OrderStatus.Unfulfillable);
+        if (viewer.MemberId is null && viewer.GuestId is { } me)
+        {
+            unpaid = unpaid.Where(o => o.GuestOwnerId != me);
+        }
+
+        if (await unpaid.AnyAsync(ct))
+        {
+            throw new ConflictException("This table already has a guest who has not paid yet. Please ask the cashier.", "qr.table_has_guest");
+        }
+    }
+
     /// <summary>Remembers that the table is in use. At most one write a minute, so a busy cart does not turn into database traffic.</summary>
     private static async Task TouchAsync(OrderingDbContext db, TableSession session, ShopTime clock, CancellationToken ct)
     {
@@ -204,6 +225,9 @@ public static class QrOrderEndpoints
         var guestId = tokens.TryRead(http.Request.Headers[SessionHeader].FirstOrDefault(), out var previous, out var known) && previous == session.Id && known is { } same
             ? same
             : Guid.NewGuid();
+        var user = http.RequestServices.GetRequiredService<ICurrentUser>();
+        var member = user.IsInRole(AicosRoles.Customer) && user.TenantId == session.TenantId ? user.UserId : null;
+        await EnsureNoUnpaidGuestAsync(db, session, new QrViewer(member, member is null ? guestId : null), ct);
         return Results.Ok(new ScanQrResponse(tokens.Create(session.Id, guestId), session.Id, session.TenantId, session.BranchId, session.TableId, session.TableCode, table.AreaName, session.OpenedAtUtc));
     }
 
@@ -348,6 +372,7 @@ public static class QrOrderEndpoints
         var requestKey = QrCheckoutIdempotency.RequestKey(http);   // null: the phone sent no key and everything behaves as it always did
 
         var session = await SessionAsync(http, db, tokens, clock, mustBeOpen: true, ct);
+        await EnsureNoUnpaidGuestAsync(db, session, ViewerOf(http, session), ct);
         var stored = requestKey is null ? null : QrCheckoutIdempotency.StoredKey(session.Id, requestKey);
         if (stored is not null && await QrCheckoutIdempotency.FindAsync(db, session, stored, ct) is { } done)
         {

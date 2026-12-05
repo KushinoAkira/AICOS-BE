@@ -175,19 +175,17 @@ public sealed class QrOrderTests : IDisposable
         var member = _f.As(AicosRoles.Customer, userId: memberId);
         member.DefaultRequestHeaders.Add(Header, tokenA);                    // the same phone, after signing in
 
+        await AddAsync(member, _latte, 1);
+        var orderM = await (await member.Post($"{Qr}/checkout", new { })).Body();
         await AddAsync(guestA, _cake, 1);
         (await guestB.GetFromJsonAsync<JsonElement>($"{Qr}/cart")).GetProperty("itemCount").GetInt32().Should().Be(0);
         var orderA = await (await guestA.Post($"{Qr}/checkout", new { })).Body();
-        await AddAsync(guestB, _latte, 2);
-        var orderB = await (await guestB.Post($"{Qr}/checkout", new { })).Body();
-        await AddAsync(member, _latte, 1);
-        var orderM = await (await member.Post($"{Qr}/checkout", new { })).Body();
 
         static Guid[] Ids(JsonElement bill) => bill.GetProperty("orders").EnumerateArray().Select(o => o.GetProperty("orderId").GetGuid()).ToArray();
         Ids(await guestA.GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().Equal(orderA.Id());
-        Ids(await guestB.GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().Equal(orderB.Id());
+        Ids(await guestB.GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().BeEmpty();
         Ids(await member.GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().Equal(orderM.Id());   // the guest order of this phone is not theirs
-        (await guestB.GetFromJsonAsync<JsonElement>($"{Qr}/orders")).EnumerateArray().Select(o => o.Id()).Should().Equal(orderB.Id());
+        (await guestB.GetFromJsonAsync<JsonElement>($"{Qr}/orders")).EnumerateArray().Should().BeEmpty();
 
         // Scanning again with the token it has keeps the same guest; a fresh scan is somebody else.
         using var again = Phone(tokenA);
@@ -195,7 +193,29 @@ public sealed class QrOrderTests : IDisposable
         Ids(await Phone(rescan.GetProperty("sessionToken").GetString()!).GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().Equal(orderA.Id());
 
         using var cashier = _f.As(AicosRoles.Cashier, _b1);
-        Ids(await cashier.GetFromJsonAsync<JsonElement>($"{Qr}/sessions/{sessionId}/bill")).Should().BeEquivalentTo([orderA.Id(), orderB.Id(), orderM.Id()]);
+        Ids(await cashier.GetFromJsonAsync<JsonElement>($"{Qr}/sessions/{sessionId}/bill")).Should().BeEquivalentTo([orderA.Id(), orderM.Id()]);
+    }
+
+    [Fact]
+    public async Task While_a_guest_has_not_paid_nobody_else_can_scan_or_order_on_the_table()
+    {
+        var (tokenA, _) = await ScanAsync();
+        var guestA = Phone(tokenA);
+        var guestB = Phone((await ScanAsync(client: _f.CreateClient())).Token);
+        await AddAsync(guestA, _cake, 1);
+        await guestA.Post($"{Qr}/checkout", new { }).ShouldBe(201);
+
+        await AddAsync(guestB, _latte, 1);
+        await guestB.Post($"{Qr}/checkout", new { }).ShouldBe(409, "qr.table_has_guest");                       // already at the table: cannot order
+        await _f.CreateClient().Post($"{Qr}/scan", new { qrToken = _t1 }).ShouldBe(409, "qr.table_has_guest");    // a new phone cannot join
+        using var member = _f.As(AicosRoles.Customer, userId: Guid.NewGuid());
+        member.DefaultRequestHeaders.Add(Header, tokenA);                                                         // the guest phone, now signed in
+        await member.Post($"{Qr}/scan", new { qrToken = _t1 }).ShouldBe(409, "qr.table_has_guest");
+        await member.Post($"{Qr}/checkout", new { }).ShouldBe(409, "qr.table_has_guest");
+
+        await AddAsync(guestA, _latte, 1);
+        await guestA.Post($"{Qr}/checkout", new { }).ShouldBe(201);                                             // the guest itself still orders more
+        await Phone(tokenA).Post($"{Qr}/scan", new { qrToken = _t1 }).ShouldBe(200);
     }
 
     [Fact]
