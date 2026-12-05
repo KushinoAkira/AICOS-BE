@@ -24,6 +24,15 @@ public sealed record CreateVoucherRequest(
 
 public sealed record RevokeVoucherRequest(string? Reason);
 
+/// <summary>The terms that can change on a code nobody has used yet. <c>RequiredOrders</c> and <c>RequiredOrderAmount</c> only apply to a hunt voucher.</summary>
+public sealed record UpdateVoucherRequest(
+    VoucherDiscountType? DiscountType, decimal? Value, decimal? MinOrderAmount, DateTimeOffset? ExpiresAt, int? RequiredOrders = null, decimal? RequiredOrderAmount = null);
+
+/// <summary><c>BranchId</c> null: valid at every branch of the brand.</summary>
+public sealed record VoucherBranchRequest(Guid? BranchId);
+
+public sealed record AllBranchesResponse(int Changed);
+
 /// <summary><c>BranchId</c> and <c>CustomerId</c> (the customer profile id or user id) of the order let a voucher of another branch or another member be refused.</summary>
 public sealed record ValidateVoucherRequest(string? Code, decimal? OrderAmount, Guid? BranchId = null, Guid? CustomerId = null);
 
@@ -65,6 +74,10 @@ public static partial class VoucherEndpoints
         group.MapPost("/", CreateAsync).RequireAuthorization(AicosPolicies.AdminOnly);
         group.MapPost("/{id:guid}/revoke", RevokeAsync).RequireAuthorization(AicosPolicies.AdminOnly);
         group.MapDelete("/{id:guid}", DeleteAsync).RequireAuthorization(AicosPolicies.AdminOnly);
+        group.MapPut("/{id:guid}", UpdateAsync).RequireAuthorization(AicosPolicies.AdminOnly);
+        group.MapPost("/{id:guid}/reactivate", ReactivateAsync).RequireAuthorization(AicosPolicies.AdminOnly);
+        group.MapPut("/{id:guid}/branch", MoveToBranchAsync).RequireAuthorization(AicosPolicies.AdminOnly);
+        group.MapPost("/all-branches", AllBranchesAsync).RequireAuthorization(AicosPolicies.AdminOnly);
         // Staff apply a code at the counter; a member applies one to their own order (takeaway, table QR), which Ordering forwards with their token.
         group.MapPost("/validate", ValidateAsync).RequireAuthorization(b => b.RequireRole(VoucherUsers));
         group.MapPost("/redeem", RedeemAsync).RequireAuthorization(b => b.RequireRole(VoucherUsers));
@@ -191,6 +204,94 @@ public static partial class VoucherEndpoints
         return VoucherResponse.From(voucher, clock.GetUtcNow().UtcDateTime);
     }
 
+    /// <summary>Edits the terms of a code (expiry, discount, minimum order, orders a hunt needs). A code used on an order is kept as it was. Audited.</summary>
+    private static async Task<VoucherResponse> UpdateAsync(
+        Guid id, UpdateVoucherRequest r, CustomerEngagementDbContext db, ICurrentUser user, TimeProvider clock, IEventBus bus, ILoggerFactory loggers, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var voucher = await FindAsync(db, user, id, ct);
+        var errors = new ValidationErrors();
+        var discountType = voucher.Type == VoucherType.GiftCard ? VoucherDiscountType.FixedAmount : r.DiscountType ?? voucher.DiscountType;
+        ValidateTerms(errors, voucher.Type, discountType, r.Value, r.MinOrderAmount, r.ExpiresAt, now);
+        if (voucher.IsHunt)
+        {
+            ValidateHuntTerms(errors, r.RequiredOrders, r.RequiredOrderAmount);
+        }
+
+        errors.ThrowIfAny();
+        var before = Snapshot(voucher);
+        voucher.Update(discountType, r.Value!.Value, r.MinOrderAmount, r.ExpiresAt!.Value.UtcDateTime, r.RequiredOrders, r.RequiredOrderAmount);
+        await db.SaveChangesAsync(ct);
+
+        await AuditTrail.PublishAsync(
+            bus, user, loggers.CreateLogger("AICOS.Customer.Vouchers"), voucher.TenantId, "voucher.updated", "Voucher", voucher.Id, before, Snapshot(voucher));
+        return VoucherResponse.From(voucher, now, await ClaimedAsync(db, voucher, ct));
+    }
+
+    /// <summary>Turns a code that was turned off back on. Audited.</summary>
+    private static async Task<VoucherResponse> ReactivateAsync(
+        Guid id, CustomerEngagementDbContext db, ICurrentUser user, TimeProvider clock, IEventBus bus, ILoggerFactory loggers, CancellationToken ct)
+    {
+        var voucher = await FindAsync(db, user, id, ct);
+        var before = Snapshot(voucher);
+        voucher.Reactivate();
+        await db.SaveChangesAsync(ct);
+
+        await AuditTrail.PublishAsync(
+            bus, user, loggers.CreateLogger("AICOS.Customer.Vouchers"), voucher.TenantId, "voucher.reactivated", "Voucher", voucher.Id, before, Snapshot(voucher));
+        return VoucherResponse.From(voucher, clock.GetUtcNow().UtcDateTime, await ClaimedAsync(db, voucher, ct));
+    }
+
+    /// <summary>
+    /// Where a code can be used: one branch of the brand, or every branch. For a hunt voucher the codes members claimed and have not used yet move
+    /// with it. Audited.
+    /// </summary>
+    private static async Task<VoucherResponse> MoveToBranchAsync(
+        Guid id, VoucherBranchRequest r, CustomerEngagementDbContext db, ICurrentUser user, IBranchDirectory directory, TimeProvider clock, IEventBus bus,
+        ILoggerFactory loggers, CancellationToken ct)
+    {
+        var voucher = await FindAsync(db, user, id, ct);
+        if (r.BranchId is not null)
+        {
+            await BranchScope.EnsureUsableAsync(directory, r.BranchId.Value, requireActive: false, ct);
+        }
+
+        var before = Snapshot(voucher);
+        voucher.MoveToBranch(r.BranchId);
+        if (voucher.IsHunt)
+        {
+            foreach (var claim in await db.Vouchers.Where(v => v.CampaignId == voucher.Id && v.Status != VoucherStatus.Redeemed).ToListAsync(ct))
+            {
+                claim.MoveToBranch(r.BranchId);
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        await AuditTrail.PublishAsync(
+            bus, user, loggers.CreateLogger("AICOS.Customer.Vouchers"), voucher.TenantId, "voucher.branch_changed", "Voucher", voucher.Id, before, Snapshot(voucher));
+        return VoucherResponse.From(voucher, clock.GetUtcNow().UtcDateTime, await ClaimedAsync(db, voucher, ct));
+    }
+
+    /// <summary>Makes every code of the brand not used yet valid at every branch. Audited once, with the number of codes changed.</summary>
+    private static async Task<AllBranchesResponse> AllBranchesAsync(
+        CustomerEngagementDbContext db, ICurrentUser user, IEventBus bus, ILoggerFactory loggers, CancellationToken ct)
+    {
+        var tenantId = TenantScope.Require(user);
+        var vouchers = await db.Vouchers.Where(v => v.TenantId == tenantId && v.BranchId != null && v.Status != VoucherStatus.Redeemed).ToListAsync(ct);
+        foreach (var voucher in vouchers)
+        {
+            voucher.MoveToBranch(null);
+        }
+
+        await db.SaveChangesAsync(ct);
+        await AuditTrail.PublishAsync(
+            bus, user, loggers.CreateLogger("AICOS.Customer.Vouchers"), tenantId, "voucher.all_branches", "Voucher", tenantId, after: new { Changed = vouchers.Count });
+        return new AllBranchesResponse(vouchers.Count);
+    }
+
+    private static async Task<int> ClaimedAsync(CustomerEngagementDbContext db, Voucher voucher, CancellationToken ct) =>
+        voucher.IsHunt ? await db.Vouchers.CountAsync(v => v.CampaignId == voucher.Id, ct) : 0;
+
     /// <summary>
     /// Removes a voucher for good. A code already used on an order stays (the order and the reconciliation refer to it): turn it off instead.
     /// Deleting a hunt voucher stops new claims; the codes members already claimed keep working. Audited.
@@ -258,43 +359,11 @@ public static partial class VoucherEndpoints
             CommonRules.RequiredEnum(errors, "DiscountType", r.DiscountType, "Discount type");
         }
 
-        if (r.Type == VoucherType.Voucher && r.DiscountType == VoucherDiscountType.Percentage)
-        {
-            if (r.Value is not (>= 1 and <= 100))
-            {
-                errors.Add("Value", "Percentage must be between 1 and 100.");
-            }
-        }
-        else
-        {
-            CommonRules.Positive(errors, "Value", r.Value, "Value", 10_000_000m);
-        }
-
-        if (r.MinOrderAmount is not null)
-        {
-            CommonRules.NonNegative(errors, "MinOrderAmount", r.MinOrderAmount, "Minimum order amount", 100_000_000m);
-        }
-
-        if (r.ExpiresAt is null)
-        {
-            errors.Add("ExpiresAt", "Expiry date is required.");
-        }
-        else if (r.ExpiresAt.Value.UtcDateTime <= nowUtc)
-        {
-            errors.Add("ExpiresAt", "Expiry date must be in the future.");
-        }
-        else if (r.ExpiresAt.Value.UtcDateTime > nowUtc.AddYears(2))
-        {
-            errors.Add("ExpiresAt", "Expiry date can be at most 2 years ahead.");
-        }
-
+        ValidateTerms(errors, r.Type, r.DiscountType, r.Value, r.MinOrderAmount, r.ExpiresAt, nowUtc);
         CommonRules.MaxLength(errors, "IssuedToName", r.IssuedToName, "Issued to", 255);
         if (r.RequiredOrders is not null)
         {
-            if (r.RequiredOrders is < 1 or > 1000)
-            {
-                errors.Add("RequiredOrders", "Required orders must be between 1 and 1000.");
-            }
+            ValidateHuntTerms(errors, r.RequiredOrders, null);
 
             if (r.Type != VoucherType.Voucher)
             {
@@ -327,6 +396,54 @@ public static partial class VoucherEndpoints
         }
 
         errors.ThrowIfAny();
+    }
+
+    private static void ValidateTerms(
+        ValidationErrors errors, VoucherType? type, VoucherDiscountType? discountType, decimal? value, decimal? minOrderAmount, DateTimeOffset? expiresAt, DateTime nowUtc)
+    {
+        if (type == VoucherType.Voucher && discountType == VoucherDiscountType.Percentage)
+        {
+            if (value is not (>= 1 and <= 100))
+            {
+                errors.Add("Value", "Percentage must be between 1 and 100.");
+            }
+        }
+        else
+        {
+            CommonRules.Positive(errors, "Value", value, "Value", 10_000_000m);
+        }
+
+        if (minOrderAmount is not null)
+        {
+            CommonRules.NonNegative(errors, "MinOrderAmount", minOrderAmount, "Minimum order amount", 100_000_000m);
+        }
+
+        if (expiresAt is null)
+        {
+            errors.Add("ExpiresAt", "Expiry date is required.");
+        }
+        else if (expiresAt.Value.UtcDateTime <= nowUtc)
+        {
+            errors.Add("ExpiresAt", "Expiry date must be in the future.");
+        }
+        else if (expiresAt.Value.UtcDateTime > nowUtc.AddYears(2))
+        {
+            errors.Add("ExpiresAt", "Expiry date can be at most 2 years ahead.");
+        }
+    }
+
+    /// <summary>0 orders: every member can claim it at once, first-time buyers included. Never negative.</summary>
+    private static void ValidateHuntTerms(ValidationErrors errors, int? requiredOrders, decimal? requiredOrderAmount)
+    {
+        if (requiredOrders is < 0 or > 1000)
+        {
+            errors.Add("RequiredOrders", "Required orders must be between 0 and 1000.");
+        }
+
+        if (requiredOrderAmount is not null)
+        {
+            CommonRules.NonNegative(errors, "RequiredOrderAmount", requiredOrderAmount, "Required order amount", 100_000_000m);
+        }
     }
 
     private const int MaxHuntCodeLength = 25;

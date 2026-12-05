@@ -33,6 +33,9 @@ public sealed class HttpCashActorVerifier(HttpClient http) : ICashActorVerifier
             catch (JsonException) { throw new DependencyUnavailableException("identity-cash-authorization"); }
             Guid? Id(string key) => me.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && Guid.TryParse(v.GetString(), out var id) ? id : null;
             var role = me.TryGetProperty("role", out var r) ? r.GetString() : null;
+            // A password set by an admin must be changed before handling money; say so instead of a vague "authorization changed".
+            if (me.TryGetProperty("mustChangePassword", out var mustChange) && mustChange.ValueKind == JsonValueKind.True)
+                throw new ForbiddenException("Change the password set by the administrator before taking payments.", "cashier.password_change_required");
             if (Id("id") != user.UserId || Id("tenantId") != user.TenantId || Id("branchId") != user.BranchId
                 || role is null || !PaymentAccess.CounterRoles.Contains(role) || !user.IsInRole(role)
                 || !me.TryGetProperty("status", out var status) || status.GetString() != "Active"

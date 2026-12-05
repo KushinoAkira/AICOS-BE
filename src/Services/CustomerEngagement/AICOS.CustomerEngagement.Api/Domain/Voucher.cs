@@ -183,6 +183,50 @@ public sealed class Voucher : AuditableEntity<Guid>
         return true;
     }
 
+    /// <summary>
+    /// Changes the terms of a code nobody has used yet: discount, minimum order, expiry, and for a hunt voucher the orders it needs. The code and
+    /// its kind stay. Codes members already claimed keep the terms they were given.
+    /// </summary>
+    public void Update(VoucherDiscountType discountType, decimal value, decimal? minOrderAmount, DateTime expiresAtUtc, int? requiredOrders, decimal? requiredOrderAmount)
+    {
+        if (Status == VoucherStatus.Redeemed)
+        {
+            throw new BusinessRuleException("voucher.invalid_status", "A code already used on an order cannot be changed.");
+        }
+
+        DiscountType = Type == VoucherType.GiftCard ? VoucherDiscountType.FixedAmount : discountType;
+        Value = value;
+        MinOrderAmount = minOrderAmount;
+        ExpiresAtUtc = expiresAtUtc;
+        if (IsHunt && requiredOrders is not null)
+        {
+            RequiredOrders = requiredOrders;
+            RequiredOrderAmount = requiredOrderAmount is > 0 ? requiredOrderAmount : null;
+        }
+
+        Version++;
+    }
+
+    /// <summary>Where the code can be used: one branch, or every branch of the brand (null).</summary>
+    public void MoveToBranch(Guid? branchId)
+    {
+        BranchId = branchId;
+        Version++;
+    }
+
+    /// <summary>Turns a code that was turned off back on. It stays expired if its date has passed: change the expiry first.</summary>
+    public void Reactivate()
+    {
+        if (Status != VoucherStatus.Revoked)
+        {
+            throw new BusinessRuleException("voucher.invalid_status", $"A {Status} code cannot be turned back on.");
+        }
+
+        Status = VoucherStatus.Active;
+        RevokeReason = null;
+        Version++;
+    }
+
     public void Revoke(string reason)
     {
         if (Status != VoucherStatus.Active)
