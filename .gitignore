@@ -11,6 +11,7 @@ publish/
 
 ## Secrets / local config
 .env
+.deploy-secrets.local
 appsettings.Local.json
 docker-compose.override.yml
 
@@ -28,3 +29,5 @@ Thumbs.db
 .codegraph/
 .cursor/
 tmp-chat*.json
+
+docker-compose.cashier-local.yml

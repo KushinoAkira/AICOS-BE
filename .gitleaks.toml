@@ -14,4 +14,6 @@ paths = [
 regexes = [
   '''aicos_admin_dev''',
   '''aicos_dev''',
+  # Former local-only SessionBilling machine key (removed from tree; rotate if reused elsewhere)
+  '''kzQdYG7st6Ypo4OIMJxgBtt9CFrINImEDWPMDoKDkvMx''',
 ]

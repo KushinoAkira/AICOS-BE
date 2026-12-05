@@ -541,6 +541,147 @@ public sealed class ReplacementApplication : AuditableEntity<Guid>
     }
 }
 
+public enum StaffSupportStatus
+{
+    /// <summary>The branch still needs people.</summary>
+    Open,
+
+    /// <summary>Enough people were assigned.</summary>
+    Filled,
+
+    Cancelled,
+}
+
+public enum StaffSupportAssignmentStatus
+{
+    Assigned,
+    Withdrawn,
+}
+
+/// <summary>
+/// A branch that is short of people for a peak asks the other branches for a number of staff (not a same-branch replacement).
+/// The home branch of each employee stays on <see cref="Employee.BranchId"/>. The shift they work sits on the requesting branch.
+/// </summary>
+public sealed class StaffSupportRequest : AuditableEntity<Guid>, IBranchScoped
+{
+    public const int ReasonMaxLength = 500;
+    public const int MaxHeadcount = 20;
+
+    private StaffSupportRequest()
+    {
+    }
+
+    public StaffSupportRequest(Guid tenantId, Guid branchId, WorkShift shift, DateOnly workDate, int headcount, string reason)
+    {
+        if (headcount < 1 || headcount > MaxHeadcount)
+        {
+            throw new BusinessRuleException("support.headcount", $"Ask for between 1 and {MaxHeadcount} people.");
+        }
+
+        Id = Guid.NewGuid();
+        TenantId = tenantId;
+        BranchId = branchId;
+        WorkShiftId = shift.Id;
+        WorkDate = workDate;
+        StartTime = shift.StartTime;
+        EndTime = shift.EndTime;
+        ShiftName = shift.Name;
+        Headcount = headcount;
+        Reason = reason.Trim();
+        Status = StaffSupportStatus.Open;
+    }
+
+    public Guid TenantId { get; private set; }
+
+    /// <summary>The branch that needs the extra people.</summary>
+    public Guid BranchId { get; private set; }
+
+    public Guid WorkShiftId { get; private set; }
+
+    public DateOnly WorkDate { get; private set; }
+
+    public TimeOnly StartTime { get; private set; }
+
+    public TimeOnly EndTime { get; private set; }
+
+    public string ShiftName { get; private set; } = string.Empty;
+
+    public int Headcount { get; private set; }
+
+    public string Reason { get; private set; } = string.Empty;
+
+    public StaffSupportStatus Status { get; private set; }
+
+    public void MarkFilled()
+    {
+        if (Status == StaffSupportStatus.Open)
+        {
+            Status = StaffSupportStatus.Filled;
+        }
+    }
+
+    public void Reopen()
+    {
+        if (Status == StaffSupportStatus.Filled)
+        {
+            Status = StaffSupportStatus.Open;
+        }
+    }
+
+    public void Cancel()
+    {
+        if (Status == StaffSupportStatus.Cancelled)
+        {
+            throw new BusinessRuleException("support.not_open", "This request is already cancelled.");
+        }
+
+        Status = StaffSupportStatus.Cancelled;
+    }
+}
+
+/// <summary>One employee a manager of another branch put on a support request. Creates the shift at the requesting branch.</summary>
+public sealed class StaffSupportAssignment : AuditableEntity<Guid>
+{
+    private StaffSupportAssignment()
+    {
+    }
+
+    public StaffSupportAssignment(Guid requestId, Guid offeringBranchId, Guid employeeId, Guid shiftAssignmentId, Guid? assignedBy)
+    {
+        Id = Guid.NewGuid();
+        RequestId = requestId;
+        OfferingBranchId = offeringBranchId;
+        EmployeeId = employeeId;
+        ShiftAssignmentId = shiftAssignmentId;
+        AssignedBy = assignedBy;
+        Status = StaffSupportAssignmentStatus.Assigned;
+    }
+
+    public Guid RequestId { get; private set; }
+
+    /// <summary>Home branch of the manager who sent the employee.</summary>
+    public Guid OfferingBranchId { get; private set; }
+
+    public Guid EmployeeId { get; private set; }
+
+    public Guid? ShiftAssignmentId { get; private set; }
+
+    public Guid? AssignedBy { get; private set; }
+
+    public StaffSupportAssignmentStatus Status { get; private set; }
+
+    public void Withdraw()
+    {
+        if (Status != StaffSupportAssignmentStatus.Assigned)
+        {
+            throw new BusinessRuleException("support.assignment_closed", "This assignment can no longer be withdrawn.");
+        }
+
+        Status = StaffSupportAssignmentStatus.Withdrawn;
+        ShiftAssignmentId = null;
+    }
+}
+
 /// <summary>
 /// How a brand pays its staff (UC-19, FR-17, BR-53). One row per tenant. Full-time staff earn <see cref="FullTimeDayRate"/> per
 /// working day, part-time staff <see cref="PartTimeHourRate"/> per hour, and every hour worked in an approved replacement shift

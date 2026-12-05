@@ -77,6 +77,11 @@ $session = Login $Cashier $Password
 $token = $session.accessToken
 $h = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
 
+# Login JWT omits branch_id until the device picks an active branch (BR-05 / BR-58).
+$branchPick = Invoke-Json -Method Post -Url "$base/identity/auth/active-branch" -Headers $h -Body @{ branchId = $BranchId }
+$token = $branchPick.accessToken
+$h = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+
 $branchMenu = Invoke-Json -Method Get -Url "$base/menu/branches/$BranchId/menu" -Headers $h
 $products = @()
 foreach ($cat in @($branchMenu.categories)) {

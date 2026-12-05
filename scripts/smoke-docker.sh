@@ -118,6 +118,10 @@ r=$(call POST /api/v1/identity/auth/change-password "$CASHIER" "{\"currentPasswo
 check "the cashier changes the first password" 204 "$(status_of "$r")"
 r=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"cashier-$STAMP@example.com\",\"password\":\"$CASHIER_PASSWORD\"}")
 CASHIER=$(body_of "$r" | json_field accessToken)
+# BR-05 / BR-58: staff JWTs omit branch_id until the device picks an active branch.
+r=$(call POST /api/v1/identity/auth/active-branch "$CASHIER" "{\"branchId\":\"$BRANCH\"}")
+check "cashier activates the home branch" 200 "$(status_of "$r")"
+CASHIER=$(body_of "$r" | json_field accessToken)
 
 r=$(call GET /api/v1/payments/providers/enabled "$CASHIER")
 check "the Mock payment provider is enabled" 200 "$(status_of "$r")"
@@ -159,7 +163,13 @@ check "barista account created" 201 "$(status_of "$r")"
 r=$(call POST /api/v1/identity/users "$BRAND" "{\"fullName\":\"Quan Ly\",\"email\":\"manager-$STAMP@example.com\",\"username\":\"manager$STAMP\",\"password\":\"$BRAND_PASSWORD\",\"role\":\"BranchManager\",\"branchId\":\"$BRANCH\"}")
 check "branch manager account created" 201 "$(status_of "$r")"
 BARISTA=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"barista-$STAMP@example.com\",\"password\":\"$BRAND_PASSWORD\"}" | sed 's/ [0-9]*$//' | json_field accessToken)
+r=$(call POST /api/v1/identity/auth/active-branch "$BARISTA" "{\"branchId\":\"$BRANCH\"}")
+check "barista activates the home branch" 200 "$(status_of "$r")"
+BARISTA=$(body_of "$r" | json_field accessToken)
 MANAGER=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"manager-$STAMP@example.com\",\"password\":\"$BRAND_PASSWORD\"}" | sed 's/ [0-9]*$//' | json_field accessToken)
+r=$(call POST /api/v1/identity/auth/active-branch "$MANAGER" "{\"branchId\":\"$BRANCH\"}")
+check "branch manager activates the home branch" 200 "$(status_of "$r")"
+MANAGER=$(body_of "$r" | json_field accessToken)
 
 r=$(call POST /api/v1/menu/categories "$BRAND" '{"name":"Ca phe"}')
 check "menu category created" 201 "$(status_of "$r")"

@@ -88,7 +88,7 @@ async def run() -> dict:
     n = len(GOLDEN)
     return {"questions": n, "intent_accuracy": round(ok_intent / n, 3), "retrieval_hit_rate": round(hits / max(1, hit_total), 3),
             "safety_violations": violations, "answered_without_llm": round(no_llm / n, 3), "llm_answers_rejected_by_guardrail": rejected,
-            "latency_ms_p50": int(statistics.median(lat)), "latency_ms_max": max(lat), "retrieval": barista.retriever.mode, "intent_failures": failures, "safety_cases": safety_cases}
+            "latency_ms_p50": int(statistics.median(lat)), "latency_ms_max": max(lat), "retrieval": barista.default_retriever.mode, "intent_failures": failures, "safety_cases": safety_cases}
 
 
 if __name__ == "__main__":

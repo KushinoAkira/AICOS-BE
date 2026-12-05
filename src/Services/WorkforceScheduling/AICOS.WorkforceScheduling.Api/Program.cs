@@ -37,6 +37,7 @@ var api = app.MapAicosApiGroup();
 api.MapEmployeeEndpoints();
 api.MapScheduleEndpoints();
 api.MapMyBranchesEndpoints();
+api.MapStaffSupportEndpoints();
 api.MapAttendanceEndpoints();
 api.MapReplacementEndpoints();
 api.MapPayrollEndpoints();
