@@ -75,6 +75,10 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
                 throw new DependencyUnavailableException("verified-bill-qr-provider");
             gateway = gateways.For(request.ProviderCode!);
         }
+        // A guest is paying one of these rounds online right now: wait for that code to be paid or to run out, before anything is frozen.
+        var quoted = quote.Orders.Select(o => o.OrderId).ToArray();
+        if (await db.Payments.AnyAsync(p => p.TenantId == tenant && quoted.Contains(p.OrderId) && p.Status == PaymentStatus.Pending && p.ExpiresAtUtc > Now, ct))
+            throw new ConflictException("A guest is paying a round of this table online. Wait for it before collecting.", "payment.online_pending");
         // Freeze commits in Ordering BEFORE local collection. No distributed transaction.
         // A crash after freeze is recovered using the same deterministic bill id and fingerprint.
         quote = await ordering.FreezeAsync(request.SessionId, new(tenant, quote.BranchId, id, request.Fingerprint), ct);
@@ -101,6 +105,9 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
                 throw new ConflictException("Reconcile the existing bank attempt before another collection.", "payment.online_pending");
             var orderIds = quote.Orders.Select(o => o.OrderId).ToArray();
             var legacy = await db.Payments.AsNoTracking().Where(p => p.TenantId == tenant && orderIds.Contains(p.OrderId)).ToListAsync(ct);
+            // A guest is paying one of these rounds online right now: wait for that code to be paid or to run out first.
+            if (legacy.Any(p => p.Status == PaymentStatus.Pending && p.ExpiresAtUtc > Now))
+                throw new ConflictException("A guest is paying a round of this table online. Wait for it before collecting.", "payment.online_pending");
             if (legacy.Any(p => p.IsPaid || p.RequiresReconciliation || p.RefundedAmount > 0))
                 throw new ConflictException("Legacy money must be reconciled before collecting a bill.", "billing.legacy_payment");
             if (bill is null)

@@ -15,9 +15,10 @@ internal static class SessionBillQuotes
         // A dine-in order the cashier rang up at the counter has no session and is collected on its own, so it does not hold up the table bill.
         var all = await db.Orders.AsNoTracking().Include(o => o.Items).ThenInclude(i => i.Options)
             .Where(o => o.TableSessionId == session.Id).ToListAsync(ct);
-        if (all.Any(o => o.IsPaid || o.RefundedAmount > 0))
+        // A round the guest already paid online on the phone is settled on its own: the bill covers only what is still unpaid.
+        if (all.Any(o => !o.IsPaid && o.RefundedAmount > 0))
             throw new ConflictException("Legacy payments require reconciliation before opening a session bill.", "billing.legacy_payment");
-        var live = all.Where(o => !o.IsVoided).OrderBy(o => o.Id).ToList();
+        var live = all.Where(o => !o.IsVoided && !o.IsPaid).OrderBy(o => o.Id).ToList();
         if (live.Count == 0) throw new ConflictException("There are no billable orders.", "billing.empty");
         var rounds = live.Select(o => new BillRound(o.Id, o.OrderCode, o.FinalAmount)).ToArray();
         var lines = live.SelectMany(o => o.Items.OrderBy(i => i.Id).Select(i => new BillLine(o.Id, o.OrderCode,

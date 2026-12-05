@@ -109,12 +109,15 @@ internal sealed class HttpOrderDirectory(HttpClient http) : IOrderDirectory
 internal static class OrderChecks
 {
     /// <summary>The order exists for this caller, is open, is not paid yet, belongs to the branch, and the amount is what is due.</summary>
-    public static async Task<OrderInfo> EnsurePayableAsync(IOrderDirectory orders, Guid orderId, Guid branchId, decimal amount, CancellationToken ct, bool billEnabled = false)
+    public static async Task<OrderInfo> EnsurePayableAsync(IOrderDirectory orders, Guid orderId, Guid branchId, decimal amount, CancellationToken ct, bool billEnabled = false,
+        Guid? tablePayer = null)
     {
         var order = await orders.GetAsync(orderId, ct);
         // Only an order that belongs to a QR table session is paid through the session bill. A dine-in order the cashier rang up at the counter
         // has no session, so it is collected on its own; otherwise nothing could ever take its money.
-        if (billEnabled && order.TableSessionId is not null) throw new ConflictException("Use the aggregate session bill, not an individual order.", "billing.session_required");
+        // The guests of the table may still pay their own rounds online with the table's payment token (its subject is the session).
+        if (billEnabled && order.TableSessionId is not null && order.TableSessionId != tablePayer)
+            throw new ConflictException("Use the aggregate session bill, not an individual order.", "billing.session_required");
         if (order.Status is "Cancelled" or "NoShow" or "Unfulfillable")
         {
             throw new BusinessRuleException("payment.order_cancelled", "This order was closed without fulfilment and cannot accept payment.");
