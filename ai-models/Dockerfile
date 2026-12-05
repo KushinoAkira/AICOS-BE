@@ -3,7 +3,7 @@
 #
 # The image trains the lightweight models (intent router, recommender) at build time so it works out of the box.
 # The PhoBERT ONNX model is large and is NOT baked in: mount it at /app/models/feedback (see compose.yml).
-# Without it /feedback/analyze answers available=false and everything else keeps working.
+# Without it /feedback/analyze still runs via RulesFeedbackAnalyzer (rules-vi-v1) so manager briefs stay useful.
 
 # ---- builder: resolve wheels into a venv -------------------------------------------------------
 FROM python:3.11-slim AS builder

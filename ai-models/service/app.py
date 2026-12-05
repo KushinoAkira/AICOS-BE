@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from apriori.mine import apriori
 from common.catalog_store import STORE
 from feedback.predict import ASPECT_LABEL, FeedbackAnalyzer
+from feedback.rules_analyzer import RulesFeedbackAnalyzer
 from rag.barista import Barista
 from reco.predict import Recommender
 
@@ -35,7 +36,15 @@ async def lifespan(_: FastAPI):
     state["barista"] = Barista()
     state["reco"] = state["barista"].reco
     feedback_dir = ROOT / "models/feedback"
-    state["feedback"] = FeedbackAnalyzer() if (feedback_dir / "feedback.int8.onnx").exists() else None
+    onnx = feedback_dir / "feedback.int8.onnx"
+    if onnx.exists():
+        state["feedback"] = FeedbackAnalyzer()
+        state["feedback_model"] = "phobert-base-v2 int8"
+    else:
+        # Railway / slim image: ONNX is gitignored and not baked into the image.
+        # Still label Vietnamese comments so manager briefs are not stars-only.
+        state["feedback"] = RulesFeedbackAnalyzer()
+        state["feedback_model"] = RulesFeedbackAnalyzer.model_name
     yield
 
 
@@ -138,14 +147,19 @@ async def chat_stream(body: ChatIn):
 
 @app.post(f"{P}/feedback/analyze")
 def analyze(body: AnalyzeIn):
-    analyzer: FeedbackAnalyzer | None = state["feedback"]
+    analyzer = state.get("feedback")
     if analyzer is None:
         return {"available": False, "items": []}
     t0 = time.perf_counter()
     items = analyzer.analyze(body.texts)
     for it in items:
-        it["aspectLabels"] = [ASPECT_LABEL[a] for a in it["aspects"]]
-    return {"available": True, "items": items, "latencyMs": int((time.perf_counter() - t0) * 1000), "model": "phobert-base-v2 int8"}
+        it["aspectLabels"] = [ASPECT_LABEL[a] for a in it.get("aspects", []) if a in ASPECT_LABEL]
+    return {
+        "available": True,
+        "items": items,
+        "latencyMs": int((time.perf_counter() - t0) * 1000),
+        "model": state.get("feedback_model", "unknown"),
+    }
 
 
 @app.post(f"{P}/recommendations")
