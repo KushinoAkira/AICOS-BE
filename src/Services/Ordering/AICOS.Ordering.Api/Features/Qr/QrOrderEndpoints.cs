@@ -38,7 +38,8 @@ public sealed record QrOrderStatus(Guid Id, string OrderCode, OrderStatus Status
 public sealed record QrBillOrder(
     Guid OrderId, string OrderCode, OrderStatus Status, PaymentStatus PaymentStatus, DateTime CreatedAtUtc, decimal FinalAmount, IReadOnlyList<OrderItemResponse> Items,
     Guid? CashierId = null, Guid? CustomerId = null, DateTime? ReadyAtUtc = null, DateTime? DeliveredAtUtc = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool CancellationPending = false);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool CancellationPending = false,
+    decimal DiscountAmount = 0, string? PromotionCode = null);
 
 /// <summary>The bill of the table: every round of the session. Cancelled orders are listed but not counted; <c>Due</c> is what is still unpaid.</summary>
 public sealed record QrBillResponse(
@@ -53,7 +54,7 @@ public sealed record QrBillResponse(
             session.Id, session.TableCode, session.Status,
             orders.OrderBy(o => o.CreatedAtUtc).Select(o => new QrBillOrder(
                 o.Id, o.OrderCode, o.Status, o.PaymentStatus, o.CreatedAtUtc, o.FinalAmount, o.Items.Select(OrderItemResponse.From).ToList(),
-                o.CashierId, o.CustomerId, o.ReadyAtUtc, o.DeliveredAtUtc)).ToList(),
+                o.CashierId, o.CustomerId, o.ReadyAtUtc, o.DeliveredAtUtc, DiscountAmount: o.DiscountAmount, PromotionCode: o.PromotionCode)).ToList(),
             total, paid, total - paid);
     }
 }
