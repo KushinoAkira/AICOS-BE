@@ -152,7 +152,7 @@ public sealed class QrOrderTests : IDisposable
 
     // ------------------------------------------------------------------ scanning
     [Fact]
-    public async Task Scanning_a_table_code_opens_a_session_and_everyone_at_the_table_shares_it()
+    public async Task Scanning_a_table_code_opens_a_session_that_everyone_at_the_table_joins_as_their_own_guest()
     {
         var first = await (await _guest.Post($"{Qr}/scan", new { qrToken = _t1 })).Body();
         var second = await (await _f.CreateClient().Post($"{Qr}/scan", new { qrToken = _t1 })).Body();
@@ -161,8 +161,41 @@ public sealed class QrOrderTests : IDisposable
         first.GetProperty("tableCode").GetString().Should().Be("A1");
         (first.GetProperty("tenantId").GetGuid(), first.GetProperty("branchId").GetGuid()).Should().Be((_tenant, _b1));
         second.GetProperty("sessionId").GetGuid().Should().Be(first.GetProperty("sessionId").GetGuid());       // a second phone joins the same sitting
-        second.GetProperty("sessionToken").GetString().Should().Be(first.GetProperty("sessionToken").GetString());
+        second.GetProperty("sessionToken").GetString().Should().NotBe(first.GetProperty("sessionToken").GetString());   // but as another guest
         other.GetProperty("sessionId").GetGuid().Should().NotBe(first.GetProperty("sessionId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Each_person_at_a_table_sees_only_their_own_cart_and_orders_and_the_cashier_sees_the_whole_table()
+    {
+        var (tokenA, sessionId) = await ScanAsync();
+        var guestA = Phone(tokenA);
+        var guestB = Phone((await ScanAsync(client: _f.CreateClient())).Token);
+        var memberId = Guid.NewGuid();
+        var member = _f.As(AicosRoles.Customer, userId: memberId);
+        member.DefaultRequestHeaders.Add(Header, tokenA);                    // the same phone, after signing in
+
+        await AddAsync(guestA, _cake, 1);
+        (await guestB.GetFromJsonAsync<JsonElement>($"{Qr}/cart")).GetProperty("itemCount").GetInt32().Should().Be(0);
+        var orderA = await (await guestA.Post($"{Qr}/checkout", new { })).Body();
+        await AddAsync(guestB, _latte, 2);
+        var orderB = await (await guestB.Post($"{Qr}/checkout", new { })).Body();
+        await AddAsync(member, _latte, 1);
+        var orderM = await (await member.Post($"{Qr}/checkout", new { })).Body();
+
+        static Guid[] Ids(JsonElement bill) => bill.GetProperty("orders").EnumerateArray().Select(o => o.GetProperty("orderId").GetGuid()).ToArray();
+        Ids(await guestA.GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().Equal(orderA.Id());
+        Ids(await guestB.GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().Equal(orderB.Id());
+        Ids(await member.GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().Equal(orderM.Id());   // the guest order of this phone is not theirs
+        (await guestB.GetFromJsonAsync<JsonElement>($"{Qr}/orders")).EnumerateArray().Select(o => o.Id()).Should().Equal(orderB.Id());
+
+        // Scanning again with the token it has keeps the same guest; a fresh scan is somebody else.
+        using var again = Phone(tokenA);
+        var rescan = await again.PostOk($"{Qr}/scan", new { qrToken = _t1 });
+        Ids(await Phone(rescan.GetProperty("sessionToken").GetString()!).GetFromJsonAsync<JsonElement>($"{Qr}/session/bill")).Should().Equal(orderA.Id());
+
+        using var cashier = _f.As(AicosRoles.Cashier, _b1);
+        Ids(await cashier.GetFromJsonAsync<JsonElement>($"{Qr}/sessions/{sessionId}/bill")).Should().BeEquivalentTo([orderA.Id(), orderB.Id(), orderM.Id()]);
     }
 
     [Fact]
@@ -413,6 +446,7 @@ public sealed class QrOrderTests : IDisposable
         var memberId = Guid.NewGuid();
         var member = _f.As(AicosRoles.Customer, userId: memberId);
         member.DefaultRequestHeaders.Add(Header, phone.DefaultRequestHeaders.GetValues(Header).Single());
+        await AddAsync(member, _cake, 1);                                                             // a member orders from their own cart
         var order = await (await member.Post($"{Qr}/checkout", new { promotionCode = "TABLE10" })).Body();
 
         (order.GetProperty("discountAmount").GetDecimal(), order.GetProperty("finalAmount").GetDecimal()).Should().Be((3_000m, 27_000m));

@@ -195,6 +195,10 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("guest_bill_later");
 
+                    b.Property<Guid?>("GuestOwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("guest_owner_id");
+
                     b.Property<string>("IdempotencyFingerprint")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -337,6 +341,10 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                     b.HasIndex("TableSessionId")
                         .HasDatabaseName("ix_orders_table_session_id")
                         .HasFilter("table_session_id IS NOT NULL");
+
+                    b.HasIndex("TableSessionId", "GuestOwnerId")
+                        .HasDatabaseName("ix_orders_table_session_id_guest_owner_id")
+                        .HasFilter("guest_owner_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "OrderCode")
                         .IsUnique()

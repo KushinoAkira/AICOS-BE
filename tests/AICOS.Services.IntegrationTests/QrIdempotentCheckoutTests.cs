@@ -59,6 +59,14 @@ public sealed class QrIdempotentCheckoutTests : IDisposable
         return (phone, scan.GetProperty("sessionId").GetGuid());
     }
 
+    /// <summary>The cart of this phone: every guest phone at a table has its own.</summary>
+    private Guid CartOf(HttpClient phone, Guid sessionId)
+    {
+        var tokens = _f.Services.GetRequiredService<GuestSessionTokens>();
+        tokens.TryRead(phone.DefaultRequestHeaders.GetValues(SessionHeader).Single(), out _, out var guest).Should().BeTrue();
+        return QrCartStore.CartId(sessionId, null, guest);
+    }
+
     private static Task<HttpResponseMessage> CheckoutAsync(HttpClient phone, string? key, object? body = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, $"{Qr}/checkout") { Content = JsonContent.Create(body ?? new { note = (string?)null }) };
@@ -246,9 +254,10 @@ public sealed class QrIdempotentCheckoutTests : IDisposable
         using (var scope = _f.Services.CreateScope())
         {
             var store = scope.ServiceProvider.GetRequiredService<QrCartStore>();
-            var lines = await store.TakeAsync(_tenant, sessionId, default);
+            var cart = CartOf(phone, sessionId);
+            var lines = await store.TakeAsync(_tenant, cart, default);
             lines.Should().HaveCount(2);
-            await store.SavePendingAsync(_tenant, sessionId, QrCheckoutIdempotency.StoredKey(sessionId, Key), lines, default);
+            await store.SavePendingAsync(_tenant, cart, QrCheckoutIdempotency.StoredKey(sessionId, Key), lines, default);
         }
 
         (await CartAsync(phone)).GetProperty("itemCount").GetInt32().Should().Be(0);
@@ -276,7 +285,7 @@ public sealed class QrIdempotentCheckoutTests : IDisposable
         {
             var hashes = scope.ServiceProvider.GetRequiredService<AICOS.BuildingBlocks.Caching.IHashStore>();
             var stored = QrCheckoutIdempotency.StoredKey(sessionId, Key);
-            await hashes.SetFieldAsync($"t:{_tenant:N}:qrpending:{sessionId:N}:{stored}", "lines", damaged, TimeSpan.FromMinutes(5));
+            await hashes.SetFieldAsync($"t:{_tenant:N}:qrpending:{CartOf(phone, sessionId):N}:{stored}", "lines", damaged, TimeSpan.FromMinutes(5));
         }
 
         await phone.GetAsync($"{Qr}/orders/by-key/{Key}").ShouldBe(404, "qr.operation_not_found");   // a damaged record is not "pending"
