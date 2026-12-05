@@ -343,7 +343,7 @@ public sealed class LoyaltyRedemptionTests : IDisposable
     public async Task A_hunt_voucher_follows_its_rules()
     {
         var expires = DateTimeOffset.UtcNow.AddDays(10);
-        await _admin.Post(Vouchers, new { type = "Voucher", discountType = "FixedAmount", value = 10_000, expiresAt = expires, requiredOrders = 0 }).ShouldBe(400);
+        await _admin.Post(Vouchers, new { type = "Voucher", discountType = "FixedAmount", value = 10_000, expiresAt = expires, requiredOrders = -1 }).ShouldBe(400);
         await _admin.Post(Vouchers, new { type = "GiftCard", value = 10_000, expiresAt = expires, requiredOrders = 2 }).ShouldBe(400);
         await _admin.Post(Vouchers, new { type = "Voucher", discountType = "FixedAmount", value = 10_000, expiresAt = expires, requiredOrderAmount = 30_000 }).ShouldBe(400);
         await _admin.Post(Vouchers, new { type = "Voucher", discountType = "FixedAmount", value = 10_000, expiresAt = expires, requiredOrders = 2, issuedToName = "Bình" }).ShouldBe(400);
@@ -358,5 +358,43 @@ public sealed class LoyaltyRedemptionTests : IDisposable
         (await me.GetFromJsonAsync<JsonElement>($"{Vouchers}/hunt")).GetArrayLength().Should().Be(0);
         await me.Post($"{Vouchers}/hunt/{later.Id()}/claim", new { }).ShouldBe(422, "voucher.hunt_closed");
         (await _cashier.GetAsync($"{Vouchers}/hunt")).StatusCode.Should().Be(System.Net.HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_hunt_voucher_needing_no_order_is_for_first_time_buyers()
+    {
+        var hunt = await _admin.PostOk(Vouchers, new { code = "WELCOME", type = "Voucher", discountType = "FixedAmount", value = 15_000, expiresAt = DateTimeOffset.UtcNow.AddDays(5), requiredOrders = 0 });
+        var (_, _, me) = await MemberAsync("Mới");
+        var row = (await me.GetFromJsonAsync<JsonElement>($"{Vouchers}/hunt")).EnumerateArray().Single();
+        (row.GetProperty("countedOrders").GetInt32(), row.GetProperty("canClaim").GetBoolean()).Should().Be((0, true));
+        (await me.Post($"{Vouchers}/hunt/{hunt.Id()}/claim", new { })).StatusCode.Should().Be(System.Net.HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task The_brand_admin_edits_turns_back_on_and_places_a_voucher()
+    {
+        var expires = DateTimeOffset.UtcNow.AddDays(5);
+        var v = await _admin.PostOk(Vouchers, new { code = "EDIT1", type = "Voucher", discountType = "FixedAmount", value = 10_000, expiresAt = expires, branchId = _b1 });
+        var id = v.Id();
+
+        var later = DateTimeOffset.UtcNow.AddDays(30);
+        var edited = await _admin.PutOk($"{Vouchers}/{id}", new { discountType = "Percentage", value = 20, minOrderAmount = 50_000, expiresAt = later });
+        (edited.GetProperty("discountType").GetString(), edited.GetProperty("value").GetDecimal(), edited.GetProperty("minOrderAmount").GetDecimal()).Should().Be(("Percentage", 20m, 50_000m));
+        edited.GetProperty("expiresAtUtc").GetDateTime().Should().BeCloseTo(later.UtcDateTime, TimeSpan.FromSeconds(1));
+        await _admin.Put($"{Vouchers}/{id}", new { discountType = "Percentage", value = 120, expiresAt = later }).ShouldBe(400);
+        await _admin.Put($"{Vouchers}/{id}", new { discountType = "Percentage", value = 20, expiresAt = DateTimeOffset.UtcNow.AddDays(-1) }).ShouldBe(400);
+        await _cashier.Put($"{Vouchers}/{id}", new { discountType = "Percentage", value = 20, expiresAt = later }).ShouldBe(403);
+
+        await _admin.Post($"{Vouchers}/{id}/reactivate", new { }).ShouldBe(422, "voucher.invalid_status");   // it is on
+        await _admin.Post($"{Vouchers}/{id}/revoke", new { reason = "Pause" }).ShouldBe(200);
+        (await _admin.PostOk($"{Vouchers}/{id}/reactivate", new { })).GetProperty("status").GetString().Should().Be("Active");
+
+        await _admin.Post($"{Vouchers}/validate", new { code = "EDIT1", orderAmount = 60_000, branchId = _b2 }).ShouldBe(422, "voucher.wrong_branch");
+        (await _admin.PutOk($"{Vouchers}/{id}/branch", new { branchId = _b2 })).GetProperty("branchId").GetGuid().Should().Be(_b2);
+        (await _admin.PostOk($"{Vouchers}/validate", new { code = "EDIT1", orderAmount = 60_000, branchId = _b2 })).GetProperty("discount").GetDecimal().Should().Be(12_000m);
+
+        (await _admin.PostOk($"{Vouchers}/all-branches", new { })).GetProperty("changed").GetInt32().Should().BeGreaterThanOrEqualTo(1);
+        (await _admin.GetFromJsonAsync<JsonElement>($"{Vouchers}/{id}")).GetProperty("branchId").ValueKind.Should().Be(JsonValueKind.Null);
+        (await _admin.PostOk($"{Vouchers}/validate", new { code = "EDIT1", orderAmount = 60_000, branchId = _b1 })).GetProperty("discount").GetDecimal().Should().Be(12_000m);
     }
 }

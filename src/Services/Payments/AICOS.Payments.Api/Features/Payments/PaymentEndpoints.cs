@@ -56,6 +56,7 @@ public static class PaymentEndpoints
         ICurrentUser user,
         IBranchDirectory directory,
         IOrderDirectory orders,
+        IOptions<PayOsOptions> payOs,
         CancellationToken ct)
     {
         var errors = new ValidationErrors();
@@ -72,7 +73,7 @@ public static class PaymentEndpoints
 
         errors.ThrowIfAny();
 
-        return await OnlinePaymentCreation.CreateAsync(r, code!, db, processor, gateways, protector, user, directory, orders, ct);
+        return await OnlinePaymentCreation.CreateAsync(r, code!, db, processor, gateways, protector, user, directory, orders, ct, payOs: payOs.Value);
     }
 
     /// <summary>POST /transactions/transfer: the cashier checked the bank app and confirms a transfer for an order; only where the fixed transfer QR exists.</summary>

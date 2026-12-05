@@ -53,6 +53,7 @@ internal sealed class HttpBillOrderingClient(HttpClient http, IConfiguration con
                         "qr.session_closed" => new ConflictException("The table session is closed.", "qr.session_closed"),
                         "discount.review_required" => new ConflictException("Review and save the discount before collecting.", "discount.review_required"),
                         "order.cancel_pending" => new ConflictException("Wait for the order cancellation result before collecting.", "order.cancel_pending"),
+                        "billing.not_served" => new ConflictException("Bring every order to the table before collecting the bill.", "billing.not_served"),
                         _ => null
                     };
                     if (conflict is not null) throw conflict;

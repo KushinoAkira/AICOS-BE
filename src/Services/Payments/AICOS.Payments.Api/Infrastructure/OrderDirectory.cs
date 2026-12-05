@@ -14,7 +14,7 @@ namespace AICOS.Payments.Api.Infrastructure;
 /// <summary>What Payment needs to know about an order before taking money for it.</summary>
 /// <summary><c>CustomerId</c>: the account of the member who placed the order, null for a walk-in.</summary>
 /// <summary><c>PaymentDueAtUtc</c>: for a pickup order, when the held slot is released if nobody paid; null for every other order.</summary>
-public sealed record OrderInfo(Guid Id, Guid BranchId, decimal FinalAmount, string Status, string PaymentStatus, bool IsTableSession = false, Guid? CustomerId = null, DateTime? PaymentDueAtUtc = null);
+public sealed record OrderInfo(Guid Id, Guid BranchId, decimal FinalAmount, string Status, string PaymentStatus, bool IsTableSession = false, Guid? CustomerId = null, DateTime? PaymentDueAtUtc = null, Guid? TableSessionId = null);
 
 /// <summary>
 /// Asks the Order service about orders, with the token of the caller (so the Order service applies its own brand, branch and customer rules).
@@ -54,7 +54,8 @@ internal sealed class HttpOrderDirectory(HttpClient http) : IOrderDirectory
             body.GetProperty("status").GetString() ?? string.Empty, body.GetProperty("paymentStatus").GetString() ?? string.Empty,
             body.TryGetProperty("type", out var type) && type.GetString() == "DineIn",
             body.TryGetProperty("customerId", out var customer) && customer.ValueKind == JsonValueKind.String ? customer.GetGuid() : null,
-            body.TryGetProperty("paymentDueAtUtc", out var due) && due.ValueKind == JsonValueKind.String ? due.GetDateTime().ToUniversalTime() : null);
+            body.TryGetProperty("paymentDueAtUtc", out var due) && due.ValueKind == JsonValueKind.String ? due.GetDateTime().ToUniversalTime() : null,
+            body.TryGetProperty("tableSessionId", out var session) && session.ValueKind == JsonValueKind.String ? session.GetGuid() : null);
     }
 
     public async Task<IReadOnlyList<OrderForReconciliation>> ListForReconciliationAsync(Guid? branchId, DateOnly from, DateOnly to, CancellationToken ct)
@@ -108,10 +109,15 @@ internal sealed class HttpOrderDirectory(HttpClient http) : IOrderDirectory
 internal static class OrderChecks
 {
     /// <summary>The order exists for this caller, is open, is not paid yet, belongs to the branch, and the amount is what is due.</summary>
-    public static async Task<OrderInfo> EnsurePayableAsync(IOrderDirectory orders, Guid orderId, Guid branchId, decimal amount, CancellationToken ct, bool billEnabled = false)
+    public static async Task<OrderInfo> EnsurePayableAsync(IOrderDirectory orders, Guid orderId, Guid branchId, decimal amount, CancellationToken ct, bool billEnabled = false,
+        Guid? tablePayer = null)
     {
         var order = await orders.GetAsync(orderId, ct);
-        if (billEnabled && order.IsTableSession) throw new ConflictException("Use the aggregate session bill, not an individual order.", "billing.session_required");
+        // Only an order that belongs to a QR table session is paid through the session bill. A dine-in order the cashier rang up at the counter
+        // has no session, so it is collected on its own; otherwise nothing could ever take its money.
+        // The guests of the table may still pay their own rounds online with the table's payment token (its subject is the session).
+        if (billEnabled && order.TableSessionId is not null && order.TableSessionId != tablePayer)
+            throw new ConflictException("Use the aggregate session bill, not an individual order.", "billing.session_required");
         if (order.Status is "Cancelled" or "NoShow" or "Unfulfillable")
         {
             throw new BusinessRuleException("payment.order_cancelled", "This order was closed without fulfilment and cannot accept payment.");

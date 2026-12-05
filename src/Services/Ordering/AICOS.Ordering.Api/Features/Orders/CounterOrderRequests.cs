@@ -76,6 +76,10 @@ internal static class CounterOrderRequests
             return expected;
         }
         var session = await db.TableSessions.FirstOrDefaultAsync(s => s.TenantId == tenantId && s.TableId == table.TableId && s.Status == TableSessionStatus.Open, ct);
+        if (session is not null && await Qr.TableSessions.CloseIfFinishedAsync(db, session, now, ct))
+        {
+            session = null;   // the last guests are done: this round starts a new sitting
+        }
         if (session is not null)
         {
             await Qr.TableSessions.EnsureCanAddRoundAsync(db, session.Id, ct);

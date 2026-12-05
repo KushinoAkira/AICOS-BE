@@ -13,7 +13,7 @@ internal static class OnlinePaymentCreation
 {
     public static async Task<IResult> CreateAsync(CreatePaymentRequest r, string code, PaymentsDbContext db,
         PaymentProcessor processor, GatewayRegistry gateways, SecretProtector protector, ICurrentUser user,
-        IBranchDirectory directory, IOrderDirectory orders, CancellationToken ct, bool singleAttempt = false)
+        IBranchDirectory directory, IOrderDirectory orders, CancellationToken ct, bool singleAttempt = false, PayOsOptions? payOs = null)
     {
         var tenantId = TenantScope.Require(user);
         var outcome = await PaymentOrderLock.RunAsync(db, tenantId, r.OrderId!.Value, async () =>
@@ -30,7 +30,17 @@ internal static class OnlinePaymentCreation
                     return (Payment: prior[0], Created: false, Merchant: (await MerchantResolver.ResolveAsync(db, tenantId, branchId, code, ct))!);
                 }
             }
-            var order = await OrderChecks.EnsurePayableAsync(orders, r.OrderId!.Value, branchId, r.Amount!.Value, ct, db.BillEnabled || singleAttempt);
+            var tablePayer = user.IsInRole(AicosRoles.Guest) ? user.UserId : null;
+            // Where the counter has no verified bill QR (payOS calls back only to a public https address), the cashier takes the table's rounds
+            // with one payOS code each, the same way the guests of the table pay them; the table bill is then settled round by round.
+            if (tablePayer is null && payOs is not null && code == PaymentProvider.PayOsCode && PaymentAccess.CounterRoles.Any(user.IsInRole)
+                && !await PayOsStaffPolicy.AvailableAsync(db, protector, payOs, tenantId, branchId, ct))
+                tablePayer = (await orders.GetAsync(r.OrderId!.Value, ct)).TableSessionId;
+            var order = await OrderChecks.EnsurePayableAsync(orders, r.OrderId!.Value, branchId, r.Amount!.Value, ct, db.BillEnabled || singleAttempt, tablePayer);
+            // Once the cashier has opened the table bill, the guests pay that bill and no longer their rounds one by one.
+            if (order.TableSessionId is { } session && session == tablePayer
+                && await db.SessionBills.AnyAsync(b => b.TenantId == tenantId && b.SessionId == session && b.Status == "UNPAID", ct))
+                throw new ConflictException("The cashier is already collecting this table's bill.", "billing.collecting");
             var merchant = await MerchantResolver.ResolveAsync(db, tenantId, branchId, code!, ct)
                 ?? throw new BusinessRuleException("payment.method_unavailable", $"{code} is not available at this branch.");
 
@@ -85,6 +95,22 @@ internal static class OnlinePaymentCreation
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             throw new DependencyUnavailableException("payment-provider");
+        }
+        catch (BusinessRuleException refused) when (refused.Data.Contains(PayOs.RefusedMarker))
+        {
+            // payOS made no link for this attempt: close it, so it blocks neither a new code nor the cashier.
+            await PaymentOrderLock.RunAsync(db, tenantId, outcome.Payment.OrderId, async () =>
+            {
+                if (db.Database.IsRelational()) await db.Entry(outcome.Payment).ReloadAsync(ct);
+                if (outcome.Payment.Status == PaymentStatus.Pending)
+                {
+                    outcome.Payment.SetProviderState(ProviderState.Failed);
+                    outcome.Payment.MarkFailed("payOS refused to create the payment link.");
+                    await db.SaveChangesAsync(ct);
+                }
+                return true;
+            }, ct);
+            throw;
         }
 
         await PaymentOrderLock.RunAsync(db, tenantId, outcome.Payment.OrderId, async () =>
