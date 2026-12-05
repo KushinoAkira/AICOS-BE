@@ -44,6 +44,7 @@ public sealed class SessionBillHarness : IDisposable
     public bool EnableNoChargeClose;
     public bool EnableLineCancellation;
     public bool EnableSeatingLink;
+    public bool RequireServedBeforeCollect;
     public AICOS.Ordering.Api.Features.OrderCancellation.IKitchenCancellationClient? CancellationClient;
     public IDiscountActorVerifier? DiscountActor;
     public string AddTransferTarget(string code) => _tables.Add(Tenant,Branch,code);
@@ -64,6 +65,7 @@ public sealed class SessionBillHarness : IDisposable
         ["TableTransfer:MachineKey"] = MachineKey,
         ["TableTransfer:DispatcherEnabled"] = "false",
         ["SessionBilling:Enabled"] = "true",
+        ["SessionBilling:RequireServedBeforeCollect"] = RequireServedBeforeCollect.ToString(),
         ["SessionDiscount:Enabled"] = EnableSessionDiscount.ToString(),
         ["SessionDiscount:GuardEnabled"] = EnableSessionDiscount.ToString(),
         ["OrderCancellation:Enabled"] = EnableSafeCancellation.ToString(),
