@@ -29,3 +29,5 @@ Thumbs.db
 .codegraph/
 .cursor/
 tmp-chat*.json
+
+docker-compose.cashier-local.yml

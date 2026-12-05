@@ -1,14 +1,18 @@
 ﻿# Seed CapheNha sample accounts + branches on the Railway gateway.
 # Usage (from Backend/):  pwsh ./scripts/seed-railway-caphenha.ps1
+# Requires Backend/.deploy-secrets.local with SEED_ADMIN_* and CAPHENHA_BRAND_PASSWORD.
 $ErrorActionPreference = "Stop"
 $base = "https://gateway-production-1cc8bc43.up.railway.app/api/v1"
-$brandPassword = "Brand@12345"
 $secrets = @{}
 Get-Content (Join-Path $PSScriptRoot "..\.deploy-secrets.local") | ForEach-Object {
   if ($_ -match "^(.*?)=(.*)$") { $secrets[$Matches[1]] = $Matches[2] }
 }
 if (-not $secrets.SEED_ADMIN_EMAIL -or -not $secrets.SEED_ADMIN_PASSWORD) {
   throw "Missing SEED_ADMIN_* in Backend/.deploy-secrets.local"
+}
+$brandPassword = $secrets.CAPHENHA_BRAND_PASSWORD
+if (-not $brandPassword) {
+  throw "Missing CAPHENHA_BRAND_PASSWORD in Backend/.deploy-secrets.local"
 }
 
 function Invoke-Json {
@@ -271,4 +275,4 @@ Write-Host "[verify logins]"
   Write-Host ("  OK {0} mustChange={1} role={2}" -f $_, $r.user.mustChangePassword, $r.user.role)
 }
 
-Write-Host "Done. Password for CapheNha staff: $brandPassword"
+Write-Host "Done. CapheNha staff use CAPHENHA_BRAND_PASSWORD from .deploy-secrets.local."
