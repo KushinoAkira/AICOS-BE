@@ -118,6 +118,33 @@ public sealed class PayOsTests : PaymentTestBase
     }
 
     [Fact]
+    public async Task A_link_payOS_refused_is_closed_and_does_not_block_the_next_try()
+    {
+        var order = Guid.NewGuid();
+        Api.Answer = _ => new { code = "423", desc = "Tạo link thanh toán từ VietQR Pro thất bại." };
+
+        await Customer.Post(Tx, new { orderId = order, branchId = B1, amount = 74_000, providerCode = "PayOS" }).ShouldBe(422, "payment.payos_failed");
+
+        Api.Answer = call => new { code = "00", desc = "success", data = new { checkoutUrl = $"https://pay.payos.vn/web/link{call.Body!.Value.GetProperty("orderCode").GetInt64()}", status = "PENDING" } };
+        var payment = await StartAsync(order, 74_000);
+        payment.GetProperty("status").GetString().Should().Be("Pending");
+        Api.Calls.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task An_order_code_payOS_already_holds_is_not_closed()
+    {
+        var order = Guid.NewGuid();
+        Api.Answer = _ => new { code = "231", desc = "Đơn thanh toán đã tồn tại" };
+
+        await Customer.Post(Tx, new { orderId = order, branchId = B1, amount = 74_000, providerCode = "PayOS" }).ShouldBe(422, "payment.payos_failed");
+
+        var again = await StartAsync(order, 74_000);
+        again.GetProperty("status").GetString().Should().Be("Pending");
+        Api.Calls.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task The_webhook_marks_the_payment_paid_once()
     {
         var order = Guid.NewGuid();

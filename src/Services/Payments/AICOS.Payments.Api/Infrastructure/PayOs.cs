@@ -64,6 +64,9 @@ public static class PayOs
 {
     private const string Prefix = "AICOS";
     private const int Digits = 13;
+
+    /// <summary>Marks (in Exception.Data) a refusal where payOS answered and made no link, so the attempt holds no money and is closed as failed.</summary>
+    public const string RefusedMarker = "payos.refused";
     private const long MaxOrderCode = (1L << (Digits * 4)) - 1;
 
     public static long OrderCodeOf(string transactionRef) =>
@@ -241,8 +244,12 @@ public sealed class PayOsGateway(
         if (answer is null && options.Value.StaffPaymentsEnabled) throw new DependencyUnavailableException("payos-checkout");
         if (answer is not { } json || Text(json, "code") != "00" || !json.TryGetProperty("data", out var data) || Text(data, "checkoutUrl") is not { Length: > 0 } checkoutUrl)
         {
-            if (options.Value.StaffPaymentsEnabled) throw new DependencyUnavailableException("payos-checkout");
             var reason = answer is { } failed ? $"{Text(failed, "code")} {Text(failed, "desc")}".Trim() : "no answer";
+            logger.LogWarning("payOS did not create the payment link: {Reason}.", reason);
+            // payOS answered and refused (any code but 231 "this order code already exists"): no link exists, so no money can come in on it.
+            if (answer is { } refused && Text(refused, "code") is { Length: > 0 } refusal && refusal != "00" && refusal != "231")
+                throw new BusinessRuleException("payment.payos_failed", $"payOS did not create the payment link ({reason}).") { Data = { [PayOs.RefusedMarker] = true } };
+            if (options.Value.StaffPaymentsEnabled) throw new DependencyUnavailableException("payos-checkout");
             throw new BusinessRuleException("payment.payos_failed", $"payOS did not create the payment link ({reason}).");
         }
 
