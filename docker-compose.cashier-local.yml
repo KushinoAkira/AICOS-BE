@@ -1,0 +1,29 @@
+﻿services:
+  payment:
+    environment:
+      CashierShifts__Enabled: "true"
+      CashierShifts__DispatcherEnabled: "false"
+      CashierShifts__RequireOpenForCash: "false"
+      SessionBilling__Enabled: "true"
+      SessionBilling__DispatcherEnabled: "false"
+      SessionBilling__AllowTestProviders: "true"
+      SessionBilling__MachineKey: "kzQdYG7st6Ypo4OIMJxgBtt9CFrINImEDWPMDoKDkvMx"
+  reporting:
+    environment:
+      CashierShifts__Enabled: "true"
+  order:
+    environment:
+      SessionBilling__Enabled: "true"
+      SessionBilling__DispatcherEnabled: "false"
+      SessionBilling__MachineKey: "kzQdYG7st6Ypo4OIMJxgBtt9CFrINImEDWPMDoKDkvMx"
+  kitchen:
+    environment:
+      SessionBilling__Enabled: "true"
+      SessionBilling__MachineKey: "kzQdYG7st6Ypo4OIMJxgBtt9CFrINImEDWPMDoKDkvMx"
+      # The barista queue needs the workflow flag; without it the endpoints answer 503.
+      BaristaWorkflow__Enabled: "true"
+      BaristaWorkflow__WorkerEnabled: "false"
+  table:
+    environment:
+      SessionBilling__Enabled: "true"
+      SessionBilling__MachineKey: "kzQdYG7st6Ypo4OIMJxgBtt9CFrINImEDWPMDoKDkvMx"

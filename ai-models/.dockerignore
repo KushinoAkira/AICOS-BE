@@ -12,4 +12,3 @@ data/
 tests/
 README.md
 compose*.yml
-Dockerfile

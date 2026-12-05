@@ -19,6 +19,10 @@ public sealed class WorkforceSchedulingDbContext(DbContextOptions<WorkforceSched
 
     public DbSet<ReplacementApplication> ReplacementApplications => Set<ReplacementApplication>();
 
+    public DbSet<StaffSupportRequest> StaffSupportRequests => Set<StaffSupportRequest>();
+
+    public DbSet<StaffSupportAssignment> StaffSupportAssignments => Set<StaffSupportAssignment>();
+
     public DbSet<PayRule> PayRules => Set<PayRule>();
 
     public DbSet<CashClosing> CashClosings => Set<CashClosing>();
@@ -119,6 +123,39 @@ internal sealed class ReplacementApplicationConfiguration : IEntityTypeConfigura
         builder.HasOne<ReplacementShift>().WithMany().HasForeignKey(a => a.ReplacementShiftId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Employee>().WithMany().HasForeignKey(a => a.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(a => new { a.ReplacementShiftId, a.EmployeeId });
+    }
+}
+
+internal sealed class StaffSupportRequestConfiguration : IEntityTypeConfiguration<StaffSupportRequest>
+{
+    public void Configure(EntityTypeBuilder<StaffSupportRequest> builder)
+    {
+        builder.ToTable("staff_support_requests", t =>
+        {
+            t.HasCheckConstraint("ck_staff_support_requests_headcount", "headcount BETWEEN 1 AND 20");
+        });
+        builder.Property(r => r.Id).ValueGeneratedNever();
+        builder.Property(r => r.Reason).HasMaxLength(StaffSupportRequest.ReasonMaxLength).IsRequired();
+        builder.Property(r => r.ShiftName).HasMaxLength(50).IsRequired();
+        builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
+        builder.HasOne<WorkShift>().WithMany().HasForeignKey(r => r.WorkShiftId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(r => new { r.TenantId, r.BranchId, r.Status });
+        builder.HasIndex(r => new { r.BranchId, r.WorkDate });
+    }
+}
+
+internal sealed class StaffSupportAssignmentConfiguration : IEntityTypeConfiguration<StaffSupportAssignment>
+{
+    public void Configure(EntityTypeBuilder<StaffSupportAssignment> builder)
+    {
+        builder.ToTable("staff_support_assignments");
+        builder.Property(a => a.Id).ValueGeneratedNever();
+        builder.Property(a => a.Status).HasConversion<string>().HasMaxLength(20);
+        builder.HasOne<StaffSupportRequest>().WithMany().HasForeignKey(a => a.RequestId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Employee>().WithMany().HasForeignKey(a => a.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ShiftAssignment>().WithMany().HasForeignKey(a => a.ShiftAssignmentId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(a => new { a.RequestId, a.EmployeeId }).IsUnique().HasFilter("status = 'Assigned'");
+        builder.HasIndex(a => a.OfferingBranchId);
     }
 }
 

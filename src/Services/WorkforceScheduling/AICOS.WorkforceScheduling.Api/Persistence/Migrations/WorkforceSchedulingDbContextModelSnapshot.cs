@@ -902,6 +902,160 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                     b.ToTable("employee_shifts", "workforce");
                 });
 
+            modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.StaffSupportAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssignedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<Guid>("OfferingBranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("offering_branch_id");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<Guid?>("ShiftAssignmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shift_assignment_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_support_assignments");
+
+                    b.HasIndex("EmployeeId")
+                        .HasDatabaseName("ix_staff_support_assignments_employee_id");
+
+                    b.HasIndex("OfferingBranchId")
+                        .HasDatabaseName("ix_staff_support_assignments_offering_branch_id");
+
+                    b.HasIndex("ShiftAssignmentId")
+                        .HasDatabaseName("ix_staff_support_assignments_shift_assignment_id");
+
+                    b.HasIndex("RequestId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_staff_support_assignments_request_id_employee_id")
+                        .HasFilter("status = 'Assigned'");
+
+                    b.ToTable("staff_support_assignments", "workforce");
+                });
+
+            modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.StaffSupportRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("end_time");
+
+                    b.Property<int>("Headcount")
+                        .HasColumnType("integer")
+                        .HasColumnName("headcount");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ShiftName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("shift_name");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("start_time");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateOnly>("WorkDate")
+                        .HasColumnType("date")
+                        .HasColumnName("work_date");
+
+                    b.Property<Guid>("WorkShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_shift_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_support_requests");
+
+                    b.HasIndex("WorkShiftId")
+                        .HasDatabaseName("ix_staff_support_requests_work_shift_id");
+
+                    b.HasIndex("BranchId", "WorkDate")
+                        .HasDatabaseName("ix_staff_support_requests_branch_id_work_date");
+
+                    b.HasIndex("TenantId", "BranchId", "Status")
+                        .HasDatabaseName("ix_staff_support_requests_tenant_id_branch_id_status");
+
+                    b.ToTable("staff_support_requests", "workforce", t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_support_requests_headcount", "headcount BETWEEN 1 AND 20");
+                        });
+                });
+
             modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.WorkShift", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1019,6 +1173,39 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasForeignKey("WorkShiftId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_employee_shifts_work_shifts_work_shift_id");
+                });
+
+            modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.StaffSupportAssignment", b =>
+                {
+                    b.HasOne("AICOS.WorkforceScheduling.Api.Domain.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_support_assignments_employees_employee_id");
+
+                    b.HasOne("AICOS.WorkforceScheduling.Api.Domain.StaffSupportRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_support_assignments_staff_support_requests_request_id");
+
+                    b.HasOne("AICOS.WorkforceScheduling.Api.Domain.ShiftAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("ShiftAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_staff_support_assignments_employee_shifts_shift_assignment_");
+                });
+
+            modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.StaffSupportRequest", b =>
+                {
+                    b.HasOne("AICOS.WorkforceScheduling.Api.Domain.WorkShift", null)
+                        .WithMany()
+                        .HasForeignKey("WorkShiftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_support_requests_work_shifts_work_shift_id");
                 });
 
             modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.PayrollPeriod", b =>

@@ -11,6 +11,7 @@ publish/
 
 ## Secrets / local config
 .env
+.deploy-secrets.local
 appsettings.Local.json
 docker-compose.override.yml
 
