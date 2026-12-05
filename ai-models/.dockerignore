@@ -12,4 +12,5 @@ data/
 tests/
 README.md
 compose*.yml
-Dockerfile
+# Keep Dockerfile in the upload context so `railway up` / image builds can use it
+# (Railpack otherwise fails with "No start command detected").
