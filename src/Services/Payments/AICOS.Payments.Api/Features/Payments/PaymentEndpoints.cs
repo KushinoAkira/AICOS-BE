@@ -153,17 +153,34 @@ public static class PaymentEndpoints
         return PaymentResponse.From(payment, refunds.Select(RefundResponse.From).ToList());
     }
 
-    private static async Task<PaymentResponse> CancelAsync(Guid id, PaymentsDbContext db, PaymentProcessor processor, ICurrentUser user, CancellationToken ct)
+    private static async Task<PaymentResponse> CancelAsync(Guid id, PaymentsDbContext db, PaymentProcessor processor, GatewayRegistry gateways,
+        PayOsGateway payos, ICurrentUser user, CancellationToken ct)
     {
         var payment = await PaymentAccess.LoadAsync(db, user, id, ct);
         if (await processor.ExpireIfDueAsync(payment, ct))
             throw new BusinessRuleException("payment.not_pending", "Expired payment cannot be cancelled.");
+        // A payOS QR is cancelled at payOS first. Only when payOS itself confirms nothing was paid is the attempt released, so the counter can
+        // take cash for the order afterwards; money that already arrived is recorded and the cancel is refused.
+        var released = false;
+        if (payment.Method == PaymentProvider.PayOsCode && payment.Status == PaymentStatus.Pending)
+        {
+            var outcome = await payos.CancelUnpaidAsync(payment.TransactionRef, payment.Amount, ct);
+            if (outcome == PayOsCancelOutcome.Paid)
+            {
+                await QueryAsync(id, db, processor, gateways, user, ct);
+                throw new ConflictException("payOS reports money for this QR; it was not cancelled.", "payment.payos_paid");
+            }
+            if (outcome != PayOsCancelOutcome.Cancelled)
+                throw new ConflictException("payOS did not confirm the cancellation; the QR is kept.", "payment.payos_cancel_unconfirmed");
+            released = true;
+        }
         var response = await PaymentOrderLock.RunAsync(db, payment.TenantId, payment.OrderId, async () =>
         {
             if (db.Database.IsRelational()) await db.Entry(payment).ReloadAsync(ct);
             if (payment.Status != PaymentStatus.Pending)
                 throw new BusinessRuleException("payment.not_pending", $"The payment is {payment.Status} and can no longer be cancelled.");
-            payment.Cancel("Cancelled by the customer or staff.");
+            if (released) payment.ReleaseAfterVerifiedProviderCancel();
+            else payment.Cancel("Cancelled by the customer or staff.");
             await db.SaveChangesAsync(ct);
             return PaymentResponse.From(payment);
         }, ct);
