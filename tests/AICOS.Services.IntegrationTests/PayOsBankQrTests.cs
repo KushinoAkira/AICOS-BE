@@ -334,7 +334,7 @@ public sealed class TakeawayPayOsCancelTests : PaymentTestBase
 {
     private readonly FakePayOsApi _api;
     private string _status = "PENDING";
-    private long _paid;
+    private long _paid, _amount = 100000;
     private bool _cancelAccepted = true, _cancelTakesEffect = true;
     public TakeawayPayOsCancelTests() : this(new FakePayOsApi()) { }
     private TakeawayPayOsCancelTests(FakePayOsApi api) : base(s =>
@@ -357,7 +357,7 @@ public sealed class TakeawayPayOsCancelTests : PaymentTestBase
                 return PayOsBillFixture.Signed(new Dictionary<string, object> { ["orderCode"] = call.Body!.Value.GetProperty("orderCode").GetInt64(),
                     ["amount"] = call.Body.Value.GetProperty("amount").GetInt64(), ["currency"] = "VND", ["accountNumber"] = PayOsBillFixture.Account,
                     ["checkoutUrl"] = "https://pay.payos.vn/web/cancel-test", ["status"] = "PENDING" });
-            return new { code = "00", data = new { orderCode = long.Parse(call.Path.Split('/').Last()), amount = 100000, amountPaid = _paid, status = _status, id = "link-cancel" } };
+            return new { code = "00", data = new { orderCode = long.Parse(call.Path.Split('/').Last()), amount = _amount, amountPaid = _paid, status = _status, id = "link-cancel" } };
         };
         Super.PostOk(Providers, new { code = "PayOS", displayName = "Isolated payOS", mode = "Sandbox", merchantId = "isolated-client",
             apiKey = "isolated-api-key", secretKey = PayOsBillFixture.Key,
@@ -376,19 +376,88 @@ public sealed class TakeawayPayOsCancelTests : PaymentTestBase
     private int CancelCalls => _api.Calls.Count(c => c.Method == HttpMethod.Post && c.Path.EndsWith("/cancel"));
 
     [Fact]
-    public async Task Verified_unpaid_qr_is_cancelled_and_cash_is_then_allowed_without_a_second_qr()
+    public async Task Verified_unpaid_qr_is_cancelled_and_cash_is_then_allowed()
     {
         var (order, path, payment) = await StartAsync("takeaway-cancel-ok-key");
         await Cashier1.Post(Tx + "/cash", new { branchId = B1, orderId = order, amount = 100000 }).ShouldBe(409, "payment.online_pending");
         var released = await Cashier1.PostOk(path + $"/{payment}/cancel?branchId={B1}", new { });
         released.GetProperty("state").GetString().Should().Be("Released");
-        released.GetProperty("canCreate").GetBoolean().Should().BeFalse();
+        released.GetProperty("canCreate").GetBoolean().Should().BeTrue();   // nothing holds the order now: a new QR may be made
         released.GetProperty("bankQrPayload").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
         released.GetProperty("qrPayload").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
         CancelCalls.Should().Be(1);
-        (await Cashier1.PostOk(path, new { branchId = B1, amount = 100000 })).GetProperty("state").GetString().Should().Be("Released");   // no second QR for this order
-        _api.Calls.Count(c => c.Method == HttpMethod.Post && c.Path.EndsWith("/payment-requests")).Should().Be(1);
         await Cashier1.Post(Tx + "/cash", new { branchId = B1, orderId = order, amount = 100000 }).ShouldBe(201);   // cash now works
+        // Once the order is paid no QR is offered again.
+        (await Cashier1.GetFromJsonAsync<System.Text.Json.JsonElement>(path + $"?branchId={B1}")).GetProperty("canCreate").GetBoolean().Should().BeFalse();
+    }
+
+    private int PaymentRequestCalls => _api.Calls.Count(c => c.Method == HttpMethod.Post && c.Path.EndsWith("/payment-requests"));
+
+    [Fact]
+    public async Task A_cancelled_qr_can_be_replaced_by_a_new_one_with_its_own_payos_order_code()
+    {
+        var (order, path, first) = await StartAsync("takeaway-recreate-key");
+        await Cashier1.PostOk(path + $"/{first}/cancel?branchId={B1}", new { });
+        _status = "PENDING";   // payOS makes a fresh, unpaid link
+        var second = await Cashier1.PostOk(path, new { branchId = B1, amount = 100000 });
+        second.GetProperty("state").GetString().Should().Be("Pending");
+        second.GetProperty("canCreate").GetBoolean().Should().BeFalse();
+        var secondId = second.GetProperty("attempt").GetProperty("id").GetGuid();
+        secondId.Should().NotBe(first);
+        second.GetProperty("qrPayload").GetString().Should().Be("https://pay.payos.vn/web/cancel-test");
+        PaymentRequestCalls.Should().Be(2);
+        var codes = _api.Calls.Where(c => c.Method == HttpMethod.Post && c.Path.EndsWith("/payment-requests"))
+            .Select(c => c.Body!.Value.GetProperty("orderCode").GetInt64()).ToList();
+        codes.Distinct().Should().HaveCount(2);   // payOS refuses an order code it has seen
+        // Asking again (a lost answer) finds the same QR and calls payOS no more; cash stays held back for it.
+        var again = await Cashier1.PostOk(path, new { branchId = B1, amount = 100000 });
+        again.GetProperty("attempt").GetProperty("id").GetGuid().Should().Be(secondId);
+        PaymentRequestCalls.Should().Be(2);
+        await Cashier1.Post(Tx + "/cash", new { branchId = B1, orderId = order, amount = 100000 }).ShouldBe(409, "payment.online_pending");
+        (await Cashier1.GetFromJsonAsync<System.Text.Json.JsonElement>(path + $"?branchId={B1}")).GetProperty("attempt").GetProperty("id").GetGuid().Should().Be(secondId);
+    }
+
+    [Fact]
+    public async Task The_replacement_qr_can_be_cancelled_too_and_then_cash_works()
+    {
+        var (order, path, first) = await StartAsync("takeaway-recreate-twice-key");
+        await Cashier1.PostOk(path + $"/{first}/cancel?branchId={B1}", new { });
+        _status = "PENDING";
+        var secondId = (await Cashier1.PostOk(path, new { branchId = B1, amount = 100000 })).GetProperty("attempt").GetProperty("id").GetGuid();
+        var released = await Cashier1.PostOk(path + $"/{secondId}/cancel?branchId={B1}", new { });
+        released.GetProperty("state").GetString().Should().Be("Released");
+        released.GetProperty("canCreate").GetBoolean().Should().BeTrue();
+        CancelCalls.Should().Be(2);
+        await Cashier1.Post(Tx + "/cash", new { branchId = B1, orderId = order, amount = 100000 }).ShouldBe(201);
+    }
+
+    [Fact]
+    public async Task A_new_qr_follows_the_amount_the_order_has_now_and_the_old_amount_is_refused()
+    {
+        var (order, path, first) = await StartAsync("takeaway-recreate-amount-key");
+        await Cashier1.PostOk(path + $"/{first}/cancel?branchId={B1}", new { });
+        _status = "PENDING"; _amount = 90000;
+        Orders.Set(order, B1, 90000);   // a discount was given after the first QR was cancelled
+        await Cashier1.Post(path, new { branchId = B1, amount = 100000 }).ShouldBe(400);
+        PaymentRequestCalls.Should().Be(1);
+        var second = await Cashier1.PostOk(path, new { branchId = B1, amount = 90000 });
+        second.GetProperty("state").GetString().Should().Be("Pending");
+        second.GetProperty("attempt").GetProperty("amount").GetDecimal().Should().Be(90000);
+        PaymentRequestCalls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_second_qr_is_refused_while_the_first_is_still_live_and_when_the_order_is_paid()
+    {
+        var (order, path, first) = await StartAsync("takeaway-recreate-live-key");
+        Orders.Set(order, B1, 90000);
+        await Cashier1.Post(path, new { branchId = B1, amount = 90000 }).ShouldBe(409, "payment.online_pending");   // the live QR is for another amount
+        PaymentRequestCalls.Should().Be(1);
+        Orders.Set(order, B1, 100000);
+        await Cashier1.PostOk(path + $"/{first}/cancel?branchId={B1}", new { });
+        await Cashier1.Post(Tx + "/cash", new { branchId = B1, orderId = order, amount = 100000 }).ShouldBe(201);
+        (await Cashier1.Post(path, new { branchId = B1, amount = 100000 })).IsSuccessStatusCode.Should().BeFalse();   // paid: no QR
+        PaymentRequestCalls.Should().Be(1);
     }
 
     [Fact]

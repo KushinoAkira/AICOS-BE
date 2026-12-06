@@ -37,7 +37,8 @@ public static class TakeawayPayOsEndpoints
             ? attempt.BankQrPayload : null;
         return new { Version = 3, OrderId = orderId, BranchId = branchId, Amount = order.FinalAmount,
             ProviderCode = PaymentProvider.PayOsCode, ProviderIsTest = false, Available = available, State = state,
-            CanCreate = available && rows.Count == 0 && order.PaymentStatus == "Unpaid" && order.Status is not ("Cancelled" or "NoShow" or "Unfulfillable" or "Completed"),
+            // A QR the cashier cancelled does not count: another one can be made (for the same or a new amount) while nothing else holds the order.
+            CanCreate = available && live.Count == 0 && order.PaymentStatus == "Unpaid" && order.Status is not ("Cancelled" or "NoShow" or "Unfulfillable" or "Completed"),
             Attempt = attempt is null ? null : PaymentResponse.From(attempt),
             // Legacy field, unchanged meaning: the checkout link. Old clients keep working exactly as before.
             QrPayload = valid && state == "Pending" && PayOs.IsCheckoutUrl(attempt!.CheckoutUrl) ? attempt.CheckoutUrl : null,

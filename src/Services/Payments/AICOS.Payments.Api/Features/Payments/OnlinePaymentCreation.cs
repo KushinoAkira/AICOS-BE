@@ -22,7 +22,10 @@ internal static class OnlinePaymentCreation
             var branchId = await PaymentEndpoints.ResolveBranchAsync(user, directory, r.BranchId, ct);
             if (singleAttempt)
             {
-                var prior = await db.Payments.Where(p => p.TenantId == tenantId && p.OrderId == r.OrderId).ToListAsync(ct);
+                // A link staff cancelled (payOS confirmed it unpaid) holds no money and is no obligation any more, so it does not stop
+                // the cashier from making a new one; every attempt has its own transaction reference and so its own payOS order code.
+                var prior = (await db.Payments.Where(p => p.TenantId == tenantId && p.OrderId == r.OrderId).ToListAsync(ct))
+                    .Where(p => !p.IsReleased).ToList();
                 if (prior.Count != 0)
                 {
                     if (prior.Count != 1 || prior[0].BranchId != branchId || prior[0].Amount != r.Amount || prior[0].Method != code || prior[0].RefundedAmount != 0)
