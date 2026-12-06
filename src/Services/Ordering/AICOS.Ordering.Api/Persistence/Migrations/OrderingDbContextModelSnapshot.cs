@@ -1236,6 +1236,90 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AICOS.Ordering.Api.Features.Orders.OrderDiscountEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<decimal>("AfterAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("after_amount");
+
+                    b.Property<decimal>("BeforeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("before_amount");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("mode");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("result_json");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id")
+                        .HasName("pk_order_discount_events");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_order_discount_events_order_id");
+
+                    b.HasIndex("TenantId", "OrderId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("ix_order_discount_events_tenant_id_order_id_revision");
+
+                    b.ToTable("order_discount_events", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_order_discount_input", "mode IN ('AMOUNT','PERCENT') AND value >= 0 AND revision > 0 AND before_amount >= 0 AND after_amount >= 0");
+                        });
+                });
+
             modelBuilder.Entity("AICOS.Ordering.Api.Features.Qr.TableTransferOperation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1512,6 +1596,16 @@ namespace AICOS.Ordering.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_order_cancellation_operations_table_sessions_session_id");
+                });
+
+            modelBuilder.Entity("AICOS.Ordering.Api.Features.Orders.OrderDiscountEvent", b =>
+                {
+                    b.HasOne("AICOS.Ordering.Api.Domain.Entities.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_discount_events_orders_order_id");
                 });
 
             modelBuilder.Entity("AICOS.Ordering.Api.Features.Qr.TableTransferOperation", b =>
