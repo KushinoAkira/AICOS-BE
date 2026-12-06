@@ -6,8 +6,10 @@ using System.Text;
 using System.Text.Json;
 using AICOS.Contracts.Events;
 using AICOS.Payments.Api.Infrastructure;
+using AICOS.Payments.Api.Persistence;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AICOS.Services.IntegrationTests;
@@ -115,6 +117,83 @@ public sealed class PayOsTests : PaymentTestBase
         Api.Answer = _ => new { code = "231", desc = "Đơn thanh toán đã tồn tại" };
 
         await Customer.Post(Tx, new { orderId = Guid.NewGuid(), branchId = B1, amount = 74_000, providerCode = "PayOS" }).ShouldBe(422, "payment.payos_failed");
+    }
+
+    [Fact]
+    public async Task A_link_payOS_refused_is_closed_and_does_not_block_the_next_try()
+    {
+        var order = Guid.NewGuid();
+        Api.Answer = _ => new { code = "423", desc = "Tạo link thanh toán từ VietQR Pro thất bại." };
+
+        await Customer.Post(Tx, new { orderId = order, branchId = B1, amount = 74_000, providerCode = "PayOS" }).ShouldBe(422, "payment.payos_failed");
+
+        Api.Answer = call => new { code = "00", desc = "success", data = new { checkoutUrl = $"https://pay.payos.vn/web/link{call.Body!.Value.GetProperty("orderCode").GetInt64()}", status = "PENDING" } };
+        var payment = await StartAsync(order, 74_000);
+        payment.GetProperty("status").GetString().Should().Be("Pending");
+        Api.Calls.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task An_order_code_payOS_already_holds_is_not_closed()
+    {
+        var order = Guid.NewGuid();
+        Api.Answer = _ => new { code = "231", desc = "Đơn thanh toán đã tồn tại" };
+
+        await Customer.Post(Tx, new { orderId = order, branchId = B1, amount = 74_000, providerCode = "PayOS" }).ShouldBe(422, "payment.payos_failed");
+
+        var again = await StartAsync(order, 74_000);
+        again.GetProperty("status").GetString().Should().Be("Pending");
+        Api.Calls.Should().HaveCount(1);
+    }
+
+    private void PayOsLinkIs(string status, long amountPaid = 0, bool cancelAccepted = true)
+    {
+        var current = status;
+        Api.Answer = call =>
+        {
+            if (call.Method == HttpMethod.Post && call.Path.EndsWith("/cancel"))
+            {
+                if (cancelAccepted) current = "CANCELLED";
+                return new { code = cancelAccepted ? "00" : "99", desc = "x", data = new { status = current } };
+            }
+            return new { code = "00", desc = "success", data = new { orderCode = long.Parse(call.Path.Split('/').Last()), amount = 74_000, amountPaid, status = current } };
+        };
+    }
+
+    [Fact]
+    public async Task Cancelling_a_payOS_QR_cancels_it_at_payOS_and_frees_the_order_for_cash()
+    {
+        var payment = await StartAsync(amount: 74_000);
+        PayOsLinkIs("PENDING");
+
+        var cancelled = await Customer.PostOk($"{Tx}/{payment.Id()}/cancel", new { });
+
+        cancelled.GetProperty("status").GetString().Should().Be("Cancelled");
+        Api.Calls.Should().Contain(c => c.Method == HttpMethod.Post && c.Path.EndsWith("/cancel"));
+        await using var scope = F.Services.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<PaymentsDbContext>().Payments.AsNoTracking().SingleAsync(x => x.Id == payment.Id());
+        row.IsReleased.Should().BeTrue();
+        row.RequiresReconciliation.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_payOS_QR_that_payOS_will_not_confirm_cancelled_stays_pending()
+    {
+        var payment = await StartAsync(amount: 74_000);
+        PayOsLinkIs("PENDING", cancelAccepted: false);
+
+        await Customer.Post($"{Tx}/{payment.Id()}/cancel", new { }).ShouldBe(409, "payment.payos_cancel_unconfirmed");
+
+        (await ReadAsync(payment)).GetProperty("status").GetString().Should().Be("Pending");
+    }
+
+    [Fact]
+    public async Task Money_already_at_payOS_blocks_the_cancel_and_is_recorded()
+    {
+        var payment = await StartAsync(amount: 74_000);
+        PayOsLinkIs("PAID", amountPaid: 74_000);
+
+        await Customer.Post($"{Tx}/{payment.Id()}/cancel", new { }).ShouldBe(409, "payment.payos_paid");
     }
 
     [Fact]

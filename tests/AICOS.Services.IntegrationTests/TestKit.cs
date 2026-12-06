@@ -184,6 +184,15 @@ public static class Http
         return JsonDocument.Parse(text).RootElement.Clone();
     }
 
+    /// <summary>PUT that must succeed; returns the parsed body.</summary>
+    public static async Task<JsonElement> PutOk(this HttpClient client, string url, object body)
+    {
+        var response = await client.Put(url, body);
+        var text = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue($"PUT {url} returned {(int)response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
     public static Guid Id(this JsonElement element) => element.GetProperty("id").GetGuid();
 
     public static async Task ShouldBe(this Task<HttpResponseMessage> request, int status, string? errorCode = null)

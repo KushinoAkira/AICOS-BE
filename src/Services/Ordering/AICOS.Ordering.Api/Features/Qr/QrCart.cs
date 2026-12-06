@@ -15,30 +15,52 @@ public sealed class GuestSessionTokens(IConfiguration configuration)
         "aicos-qr-session|" + (configuration["Ordering:Qr:SessionSecret"] ?? configuration["Jwt:SigningKey"]
             ?? throw new InvalidOperationException("Set Ordering:Qr:SessionSecret or Jwt:SigningKey."))));
 
+    /// <summary>A token for the whole table (no guest phone): it sees every order of the session. Kept for older callers.</summary>
     public string Create(Guid sessionId)
     {
         var id = sessionId.ToString("N");
-        return $"{id}.{Convert.ToBase64String(Sign(id)).TrimEnd('=').Replace('+', '-').Replace('/', '_')}";
+        return $"{id}.{Encode(Sign(id))}";
     }
 
-    public bool TryRead(string? token, out Guid sessionId)
+    /// <summary>A token for one guest phone at the table: <paramref name="guestId"/> is that phone, and it sees only its own orders and cart.</summary>
+    public string Create(Guid sessionId, Guid guestId)
+    {
+        var payload = $"{sessionId:N}.{guestId:N}";
+        return $"{payload}.{Encode(Sign(payload))}";
+    }
+
+    public bool TryRead(string? token, out Guid sessionId) => TryRead(token, out sessionId, out _);
+
+    /// <summary>Reads a token; <paramref name="guestId"/> is null for a whole-table token.</summary>
+    public bool TryRead(string? token, out Guid sessionId, out Guid? guestId)
     {
         sessionId = Guid.Empty;
+        guestId = null;
         var parts = (token ?? string.Empty).Split('.');
-        if (parts.Length != 2 || !Guid.TryParseExact(parts[0], "N", out var id))
+        if (parts.Length is not (2 or 3) || !Guid.TryParseExact(parts[0], "N", out var id))
         {
             return false;
         }
 
-        var expected = Convert.ToBase64String(Sign(parts[0])).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(parts[1])))
+        Guid guest = Guid.Empty;
+        if (parts.Length == 3 && !Guid.TryParseExact(parts[1], "N", out guest))
+        {
+            return false;
+        }
+
+        var payload = parts.Length == 3 ? $"{parts[0]}.{parts[1]}" : parts[0];
+        var expected = Encode(Sign(payload));
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(parts[^1])))
         {
             return false;
         }
 
         sessionId = id;
+        guestId = parts.Length == 3 ? guest : null;
         return true;
     }
+
+    private static string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private byte[] Sign(string id) => HMACSHA256.HashData(_key, Encoding.ASCII.GetBytes(id));
 }
@@ -60,6 +82,17 @@ public sealed class QrCartStore(IHashStore store)
     private sealed record Meta(Guid ProductId, string? Note, List<Guid> OptionIds);
 
     private static string Key(Guid tenantId, Guid sessionId) => $"t:{tenantId:N}:qrcart:{sessionId:N}";
+
+    /// <summary>
+    /// The id the cart of one person at the table is kept under: a member's or a guest phone's own cart. With neither (a whole-table token from
+    /// before guest phones existed) it is the session id, the one cart the table shared then.
+    /// </summary>
+    public static Guid CartId(Guid sessionId, Guid? memberId, Guid? guestId)
+    {
+        if (memberId is null && guestId is null) return sessionId;
+        var owner = memberId is { } m ? $"m:{m:N}" : $"g:{guestId:N}";
+        return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{sessionId:N}|{owner}"))[..16]);
+    }
 
     public static Guid LineIdOf(Guid productId, string? note, IEnumerable<Guid> optionIds)
     {

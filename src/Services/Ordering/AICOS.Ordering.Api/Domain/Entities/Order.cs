@@ -113,6 +113,20 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
         GuestBillLater = true;
     }
 
+    /// <summary>
+    /// The phone of the guest (no account) who placed this table-QR order. A guest sees only the orders of their own phone; a member sees the
+    /// orders linked to them (<see cref="CustomerId"/>). Staff see every order of the table. Null for member, counter and older orders.
+    /// </summary>
+    public Guid? GuestOwnerId { get; private set; }
+
+    /// <summary>Records which guest phone placed this table-QR order. Called once, when the order is created.</summary>
+    public void MarkGuestOwner(Guid guestId)
+    {
+        if (TableSessionId is null || CustomerId is not null)
+            throw new ConflictException("Only a guest order placed in a table session has a guest owner.", "order.not_guest_table_order");
+        GuestOwnerId = guestId;
+    }
+
     public bool IsPrinted { get; private set; }
 
     public int PrintedCount { get; private set; }

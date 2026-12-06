@@ -119,11 +119,12 @@ public sealed record OrderSummary(
     Guid? CashierId = null,
     Guid? TableId = null,
     DateTime? DeliveredAtUtc = null,
-    string FulfillmentMode = AICOS.Contracts.Serving.FulfillmentModes.WholeOrder)
+    string FulfillmentMode = AICOS.Contracts.Serving.FulfillmentModes.WholeOrder,
+    Guid? TableSessionId = null)
 {
     public static OrderSummary From(Order o) => new OrderSummary(
         o.Id, o.OrderCode, o.BranchId, o.Type, o.Status, o.PaymentStatus, o.PaymentProvider, o.TableNumber, o.OriginalAmount, o.DiscountAmount, o.FinalAmount,
-        o.RefundedAmount, o.EffectiveRefundStatus, o.Items.Count, o.PaidAtUtc, o.CancelledAtUtc, o.CreatedAtUtc, o.PickupSlotStartUtc) with { Items = o.Items.Select(OrderItemResponse.From).ToList(), CustomerId = o.CustomerId, CompletedAtUtc = o.CompletedAtUtc, CashierId = o.CashierId, TableId = o.TableId, DeliveredAtUtc = o.DeliveredAtUtc, FulfillmentMode = o.FulfillmentMode };
+        o.RefundedAmount, o.EffectiveRefundStatus, o.Items.Count, o.PaidAtUtc, o.CancelledAtUtc, o.CreatedAtUtc, o.PickupSlotStartUtc) with { Items = o.Items.Select(OrderItemResponse.From).ToList(), CustomerId = o.CustomerId, CompletedAtUtc = o.CompletedAtUtc, CashierId = o.CashierId, TableId = o.TableId, DeliveredAtUtc = o.DeliveredAtUtc, FulfillmentMode = o.FulfillmentMode, TableSessionId = o.TableSessionId };
 }
 
 /// <summary>The result of checking an order's payment (SCRUM-60): what Payment reported, in one small answer.</summary>

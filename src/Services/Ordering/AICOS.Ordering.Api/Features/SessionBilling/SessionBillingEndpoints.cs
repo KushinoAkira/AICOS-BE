@@ -34,7 +34,7 @@ public static class SessionBillingEndpoints
         BranchAccess.EnsureCanAccess(user, session.BranchId);
         return await SessionBillQuotes.ReadAsync(db, session, ct);
     }
-    private static async Task<SessionBillQuote> FreezeAsync(Guid id, FreezeBillRequest request, OrderingDbContext db, TimeProvider time, CancellationToken ct)
+    private static async Task<SessionBillQuote> FreezeAsync(Guid id, FreezeBillRequest request, OrderingDbContext db, TimeProvider time, IConfiguration config, CancellationToken ct)
     {
         if (request.BillId != BillIdentity.For(request.TenantId, id)) throw new ConflictException("Bill identity differs.", "billing.scope");
         var session = await db.TableSessions.FirstOrDefaultAsync(s => s.Id == id && s.TenantId == request.TenantId && s.BranchId == request.BranchId, ct)
@@ -46,6 +46,14 @@ public static class SessionBillingEndpoints
             if (!session.IsOpen || session.TableId != table) throw new ConflictException("Session changed.", "qr.session_changed");
             if (await Features.OrderCancellation.OrderCancellationRules.PendingSession(db, id, ct))
                 throw new ConflictException("Wait for the Kitchen cancellation result before collecting.", "order.cancel_pending");
+            // A table pays once its drinks are on the table: a round still being made or waiting to be brought out holds the bill.
+            // Rounds a guest pays before they are made (pay-first QR orders) are not held.
+            if (config.GetValue("SessionBilling:RequireServedBeforeCollect", false)
+                && await db.Orders.AnyAsync(o => o.TableSessionId == id && o.PaymentStatus == PaymentStatus.Unpaid
+                    && o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.NoShow && o.Status != OrderStatus.Unfulfillable
+                    && o.Status != OrderStatus.Completed && o.DeliveredAtUtc == null
+                    && (o.CashierId != null || o.GuestBillLater), ct))
+                throw new ConflictException("Bring every order to the table before collecting the bill.", "billing.not_served");
             var quote = await SessionBillQuotes.ReadAsync(db, session, ct);
             if (quote.Fingerprint != request.Fingerprint) throw new ConflictException("Bill contents changed. Reload before collecting.", "billing.stale");
             if (quote.ManualDiscountReviewRequired)
