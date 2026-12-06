@@ -34,6 +34,7 @@ builder.Services.AddHostedService<OrderCancellationWorker>();
 builder.Services.AddAicosServiceClient<IMenuCatalogClient, HttpMenuCatalogClient>(builder.Configuration, "Menu");
 builder.Services.AddAicosServiceClient<IVoucherClient, HttpVoucherClient>(builder.Configuration, "Customer");
 builder.Services.AddAicosServiceClient<IPaymentClient, HttpPaymentClient>(builder.Configuration, "Payment");
+builder.Services.AddAicosServiceClient<IOrderPaymentProbe, HttpOrderPaymentProbe>(builder.Configuration, "Payment");
 
 builder.Services.AddSingleton<ShopTime>();
 builder.Services.AddScoped<SessionBillCloser>();
@@ -89,6 +90,7 @@ api.MapQrOrderEndpoints();
 api.MapAprioriEndpoints();
 app.MapSessionBilling(api);
 api.MapSessionDiscounts();
+api.MapOrderDiscounts();
 api.MapOrderCancellations();
 api.MapLineCancellations();
 api.MapSessionNoCharge();

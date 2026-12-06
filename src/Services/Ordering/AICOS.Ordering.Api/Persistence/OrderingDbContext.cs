@@ -20,6 +20,7 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     public DbSet<AICOS.Ordering.Api.Features.OrderCancellation.OrderCancellationOperation> Cancellations => Set<AICOS.Ordering.Api.Features.OrderCancellation.OrderCancellationOperation>();
     public DbSet<SessionCheckout> SessionCheckouts => Set<SessionCheckout>();
     public DbSet<SessionDiscountEvent> SessionDiscountEvents => Set<SessionDiscountEvent>();
+    public DbSet<AICOS.Ordering.Api.Features.Orders.OrderDiscountEvent> OrderDiscountEvents => Set<AICOS.Ordering.Api.Features.Orders.OrderDiscountEvent>();
     public DbSet<AdmissionOutbox> AdmissionOutbox => Set<AdmissionOutbox>();
     public DbSet<AdmissionReconcileState> AdmissionReconcile => Set<AdmissionReconcileState>();
     public DbSet<OrderFulfillmentProjection> FulfillmentProjection => Set<OrderFulfillmentProjection>();

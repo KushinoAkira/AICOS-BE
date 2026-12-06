@@ -251,6 +251,19 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
         DiscountAmount = amount;
     }
 
+    /// <summary>The cashier's manual discount of a takeaway or counter order (percent or whole VND, already turned into VND). 0 removes it.</summary>
+    public void SetManualDiscount(decimal amount)
+    {
+        if (PaymentStatus != PaymentStatus.Unpaid || IsVoided || RefundedAmount > 0
+            || Type != OrderType.Takeaway || TableSessionId is not null || PickupSlotStartUtc is not null)
+            throw new ConflictException("Only unpaid takeaway and counter orders can be discounted.", "discount.order_locked");
+        if (!string.IsNullOrWhiteSpace(PromotionCode))
+            throw new ConflictException("Manual discount cannot stack with promotions.", "discount.promotion_exists");
+        if (amount < 0 || amount >= OriginalAmount || decimal.Truncate(amount) != amount)
+            throw new ValidationFailedException("amount", "Discount must be whole VND and leave a positive amount to pay.");
+        DiscountAmount = amount;
+    }
+
     public void SwitchServiceType(OrderType newType, Guid? tableId = null, string? tableNumber = null, string? deliveryAddress = null)
     {
         RequireWholeOrderOperation();
