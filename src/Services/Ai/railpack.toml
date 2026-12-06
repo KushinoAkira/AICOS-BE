@@ -1,0 +1,3 @@
+[deploy]
+# Shell form: Railway passes startCommand as argv; ${PORT} must expand via sh.
+startCommand = "sh -c 'uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}'"
