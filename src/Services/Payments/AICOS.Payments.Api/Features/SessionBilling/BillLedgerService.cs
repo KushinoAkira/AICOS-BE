@@ -100,8 +100,11 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
                 throw new ConflictException("Bill is paid or requires reconciliation.", "billing.not_collectible");
             if (await db.BillAttempts.AnyAsync(a => a.BillId == id && a.Status == "PENDING", ct))
                 throw new ConflictException("Resolve the existing QR first.", "payment.online_pending");
+            // A failed payOS attempt keeps the bill until it is reconciled or released, except one that never got a payment link or QR (payOS was
+            // unreachable when it was created): nobody was ever shown a way to pay it, so no money can be on its way.
             if (await db.BillAttempts.AnyAsync(a => a.BillId == id && a.Provider == PaymentProvider.PayOsCode
-                && !(a.Status == "FAILED" && a.ProviderReference == BillAttempt.ReleasedMarker), ct))
+                && !(a.Status == "FAILED" && (a.ProviderReference == BillAttempt.ReleasedMarker
+                    || (a.CheckoutUrl == null && a.BankQrPayload == null))), ct))
                 throw new ConflictException("Reconcile the existing bank attempt before another collection.", "payment.online_pending");
             var orderIds = quote.Orders.Select(o => o.OrderId).ToArray();
             var legacy = await db.Payments.AsNoTracking().Where(p => p.TenantId == tenant && orderIds.Contains(p.OrderId)).ToListAsync(ct);
