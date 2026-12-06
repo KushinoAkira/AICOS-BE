@@ -7,9 +7,17 @@ __pycache__/
 *.log
 *.err
 .pytest_cache/
-models/
 data/
 tests/
 README.md
 compose*.yml
-Dockerfile
+docker-build.log
+# Keep intent/reco out of the upload — they are trained in the Dockerfile trainer stage.
+models/intent/
+models/reco/
+models/*.json
+# Training-only feedback artifacts (fp32 ONNX + PyTorch checkpoint ≈ 1GB).
+models/feedback/feedback.onnx
+models/feedback/model.pt
+models/feedback/comparison*.json
+models/feedback/metrics.json

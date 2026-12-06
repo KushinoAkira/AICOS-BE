@@ -5,6 +5,8 @@ pip.log
 pip.err
 models/**/*.pt
 models/**/*.onnx
+# Allow local `railway up` to pick up int8 weights; do not `git add` this ~135MB file.
+!models/feedback/feedback.int8.onnx
 models/**/*.joblib
 models/reco/reco.npz
 .pytest_cache/

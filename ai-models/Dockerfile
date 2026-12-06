@@ -1,9 +1,9 @@
 # AICOS AI models service (FastAPI, CPU only).
 #   docker build -t aicos/ai-models ./ai-models
 #
-# The image trains the lightweight models (intent router, recommender) at build time so it works out of the box.
-# The PhoBERT ONNX model is large and is NOT baked in: mount it at /app/models/feedback (see compose.yml).
-# Without it /feedback/analyze answers available=false and everything else keeps working.
+# Intent + recommender are trained at build time. PhoBERT int8 ONNX (~135MB) + tokenizer are
+# copied from models/feedback/ when present in the build context (local railway up / docker build).
+# fp32 ONNX and model.pt stay dockerignored. Without int8, /feedback/analyze falls back to rules-vi-v1.
 
 # ---- builder: resolve wheels into a venv -------------------------------------------------------
 FROM python:3.11-slim AS builder
@@ -38,9 +38,11 @@ COPY --chown=app:app feedback ./feedback
 COPY --chown=app:app apriori ./apriori
 COPY --chown=app:app service ./service
 COPY --from=trainer --chown=app:app /app/models ./models
+# Serving weights: feedback.int8.onnx + tokenizer files (see .dockerignore).
+COPY --chown=app:app models/feedback ./models/feedback
 USER 10001:10001
 EXPOSE 8000
-HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=5 \
+HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=5 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).status==200 else 1)"
 CMD ["uvicorn", "service.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--no-server-header"]
 
