@@ -17,7 +17,8 @@ ASPECT_LABEL = {"drink": "Đồ uống", "service": "Phục vụ", "price": "Gi�
 
 class FeedbackAnalyzer:
     def __init__(self, model_dir: Path = MODEL_DIR, file: str = "feedback.int8.onnx"):
-        self.tok = AutoTokenizer.from_pretrained(model_dir)
+        # Weights + tokenizer ship in the image; never hit Hugging Face at boot on Railway.
+        self.tok = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 4
         self.session = ort.InferenceSession(str(model_dir / file), opts, providers=["CPUExecutionProvider"])

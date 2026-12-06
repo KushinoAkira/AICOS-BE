@@ -38,11 +38,15 @@ async def lifespan(_: FastAPI):
     feedback_dir = ROOT / "models/feedback"
     onnx = feedback_dir / "feedback.int8.onnx"
     if onnx.exists():
-        state["feedback"] = FeedbackAnalyzer()
-        state["feedback_model"] = "phobert-base-v2 int8"
+        try:
+            state["feedback"] = FeedbackAnalyzer(model_dir=feedback_dir)
+            state["feedback_model"] = "phobert-base-v2 int8"
+        except Exception as exc:  # noqa: BLE001 — keep service up with rules if ONNX fails to load
+            print(f"feedback PhoBERT load failed ({exc!r}); using rules-vi-v1", flush=True)
+            state["feedback"] = RulesFeedbackAnalyzer()
+            state["feedback_model"] = RulesFeedbackAnalyzer.model_name
     else:
-        # Railway / slim image: ONNX is gitignored and not baked into the image.
-        # Still label Vietnamese comments so manager briefs are not stars-only.
+        # No int8 in the image/volume: keyword labels so manager briefs are not stars-only.
         state["feedback"] = RulesFeedbackAnalyzer()
         state["feedback_model"] = RulesFeedbackAnalyzer.model_name
     yield
