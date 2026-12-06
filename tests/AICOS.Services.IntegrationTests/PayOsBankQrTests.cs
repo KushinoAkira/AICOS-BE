@@ -506,6 +506,22 @@ public sealed class PayOsBillCancelTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_failed_payos_attempt_that_never_got_a_link_does_not_block_cash()
+    {
+        // payOS could not be reached when the QR was created: the attempt has no checkout URL and no bank QR, so nobody can have paid it.
+        _f.LoseCreateAck = true; var draft = await _f.H.BillAsync(); await _f.CreateAsync(draft).ShouldBe(503);
+        var pending = await _f.H.BillAsync(); pending.Payment!.CheckoutUrl.Should().BeNull(); pending.Payment.BankQrPayload.Should().BeNull();
+        _f.QueryState = "CANCELLED"; (await _f.QueryAsync(pending)).EnsureSuccessStatusCode();
+        var failed = await _f.H.BillAsync(); failed.Payment!.Status.Should().Be("FAILED"); failed.Payment.Released.Should().BeFalse();
+        using (var open = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments/cashier-shifts") { Content = JsonContent.Create(new { branchId = _f.H.Branch, openingCash = 100000, note = "Test drawer" }) })
+        {
+            open.Headers.Add("Idempotency-Key", "open-cashier-no-link-01"); (await _f.H.Cashier.SendAsync(open)).EnsureSuccessStatusCode();
+        }
+        var paid = await _f.H.CashAsync(await _f.H.BillAsync());
+        paid.Status.Should().Be("PAID"); paid.NeedsReconciliation.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Barista_and_other_branch_cannot_cancel_and_payos_is_not_called()
     {
         var bill = await StartAsync(); var calls = _f.Api.Calls.Count;
