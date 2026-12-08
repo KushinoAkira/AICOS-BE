@@ -31,3 +31,6 @@ Thumbs.db
 tmp-chat*.json
 
 docker-compose.cashier-local.yml
+
+# Isolated test stack secrets (scripts/init-test-env.ps1)
+.env.test

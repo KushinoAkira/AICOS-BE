@@ -61,7 +61,7 @@ jobs:
         run: dotnet build AICOS.sln --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test AICOS.sln --no-build --configuration Release --logger "trx;LogFileName=results.trx"
+        run: dotnet test AICOS.sln --no-build --configuration Release --logger "trx;LogFileName=results.trx" --collect:"XPlat Code Coverage"
 
       - name: Upload test results
         if: always()
@@ -69,3 +69,68 @@ jobs:
         with:
           name: test-results
           path: "**/TestResults/*.trx"
+
+      - name: Upload .NET coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-dotnet-coverage
+          path: "**/TestResults/**/coverage.cobertura.xml"
+          if-no-files-found: warn
+          retention-days: 7
+
+  ai-model-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GROQ_API_KEY: ""
+      DEEPSEEK_API_KEY: ""
+      OLLAMA_URL: ""
+      MENU_API_BASE_URL: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9.21"
+          cache: pip
+          cache-dependency-path: ai-models/requirements-test.txt
+      - name: Install isolated AI test dependencies
+        run: python -m pip install -r ai-models/requirements-test.txt
+      - name: Run AI model unit tests with coverage
+        working-directory: ai-models
+        run: python -m pytest --cov=. --cov-report=term --cov-report=xml:coverage.xml
+      - name: Upload AI coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-ai-coverage
+          path: ai-models/coverage.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  ai-service-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JWT_SIGNING_KEY: "unit-test-only-signing-key-0123456789abcdef"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: src/Services/Ai/requirements-dev.txt
+      - name: Install AI service test dependencies
+        working-directory: src/Services/Ai
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run AI service tests with coverage
+        working-directory: src/Services/Ai
+        run: python -m pytest --cov=app --cov-report=term --cov-report=xml:coverage.xml
+      - name: Upload AI service coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-ai-service-coverage
+          path: src/Services/Ai/coverage.xml
+          if-no-files-found: warn
+          retention-days: 7
