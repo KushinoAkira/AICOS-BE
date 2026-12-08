@@ -59,6 +59,18 @@ public sealed class CashierShiftTests
         using var scope=f.Services.CreateScope();(await scope.ServiceProvider.GetRequiredService<ReportingAnalyticsDbContext>().OrderFacts.CountAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task Report_counts_a_payos_collection_as_qr_and_keeps_cash_and_other_apart()
+    {
+        var key=new string('k',40);using var f=new ServiceFactory<ReportingAnalyticsService,ReportingAnalyticsDbContext>(settings:new Dictionary<string,string?>{{"CashierShifts:Enabled","true"},{"CashierShifts:MachineKey",key}});
+        var tenant=ServiceFactory<ReportingAnalyticsService,ReportingAnalyticsDbContext>.DefaultTenantId;var branch=f.Branches.Add(tenant);
+        using var internalClient=f.CreateClient();internalClient.DefaultRequestHeaders.Add(CollectionMachineAuth.Header,key);
+        foreach(var (method,amount) in new[]{("Cash",100000m),("PayOS",35000m),("QR",20000m),("Transfer",7000m)})
+            (await internalClient.PostAsJsonAsync("/internal/collections",new CollectionReceipt(Guid.NewGuid(),tenant,branch,Guid.NewGuid(),null,Guid.NewGuid(),null,method,amount,DateTime.UtcNow,"T-"+method))).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var manager=f.As(AicosRoles.BranchManager,branch);var report=await manager.GetFromJsonAsync<JsonElement>("/api/v1/reporting/collections?branchId="+branch);
+        report.GetProperty("cashCollected").GetDecimal().Should().Be(100000);report.GetProperty("qrCollected").GetDecimal().Should().Be(55000);report.GetProperty("otherCollected").GetDecimal().Should().Be(7000);report.GetProperty("confirmedCollected").GetDecimal().Should().Be(162000);
+    }
+
     [Fact] public async Task Reconciliation_recovers_old_receipt_without_changing_closed_drawer()
     {
         using var h=new SessionBillHarness{EnableCashierShifts=true};await h.InitializeAsync();var shift=await Open(h);await h.RoundAsync();await h.CashAsync(await h.BillAsync());

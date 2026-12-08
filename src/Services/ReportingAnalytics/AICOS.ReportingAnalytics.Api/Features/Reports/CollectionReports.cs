@@ -30,6 +30,8 @@ public static class CollectionReports
         api.MapGet("/collections",ReadAsync).RequireAuthorization(b=>b.RequireRole(AicosRoles.Cashier,AicosRoles.BranchManager,AicosRoles.BrandAdmin))
             .AddEndpointFilter(async(c,next)=>c.HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("CashierShifts:Enabled")?await next(c):Results.StatusCode(503));
     }
+    /// <summary>A collection paid by scanning a code or through an online gateway. A pickup order paid on payOS is recorded under the provider's name ("PayOS"), a table bill under "QR".</summary>
+    internal static bool IsQr(string method)=>method is "QR" or "VietQR" or "Mock" or "PayOS" or "Momo" or "ZaloPay";
     static async Task<IResult> ReceiveAsync(CollectionReceipt r,HttpContext http,IConfiguration config,ReportingAnalyticsDbContext db,CancellationToken ct)
     {
         if(!CollectionMachineAuth.Valid(http,config))return Results.Unauthorized();
@@ -51,6 +53,6 @@ public static class CollectionReports
         var q=db.CollectionFacts.AsNoTracking().Where(x=>x.TenantId==tenant&&x.BranchId==branch&&x.PaidAtUtc>=start&&x.PaidAtUtc<end);
         var totals=await q.GroupBy(x=>x.Method).Select(g=>new{Method=g.Key,Amount=g.Sum(x=>x.Amount),Count=g.Count()}).ToListAsync(ct);
         var rows=await q.OrderByDescending(x=>x.PaidAtUtc).Take(100).ToListAsync(ct);
-        return Results.Ok(new{BranchId=branch,From=start,To=end,ConfirmedCollected=totals.Sum(x=>x.Amount),CashCollected=totals.Where(x=>x.Method=="Cash").Sum(x=>x.Amount),QrCollected=totals.Where(x=>x.Method=="QR"||x.Method=="VietQR"||x.Method=="Mock").Sum(x=>x.Amount),OtherCollected=totals.Where(x=>x.Method!="Cash"&&x.Method!="QR"&&x.Method!="VietQR"&&x.Method!="Mock").Sum(x=>x.Amount),Transactions=totals.Sum(x=>x.Count),RefundedAmount=(decimal?)null,NetSales=(decimal?)null,Metric="CONFIRMED_COLLECTIONS_NOT_NET_SALES",Rows=rows.Select(x=>JsonSerializer.Deserialize<CollectionReceipt>(x.Payload)),HasMore=totals.Sum(x=>x.Count)>100});
+        return Results.Ok(new{BranchId=branch,From=start,To=end,ConfirmedCollected=totals.Sum(x=>x.Amount),CashCollected=totals.Where(x=>x.Method=="Cash").Sum(x=>x.Amount),QrCollected=totals.Where(x=>IsQr(x.Method)).Sum(x=>x.Amount),OtherCollected=totals.Where(x=>x.Method!="Cash"&&!IsQr(x.Method)).Sum(x=>x.Amount),Transactions=totals.Sum(x=>x.Count),RefundedAmount=(decimal?)null,NetSales=(decimal?)null,Metric="CONFIRMED_COLLECTIONS_NOT_NET_SALES",Rows=rows.Select(x=>JsonSerializer.Deserialize<CollectionReceipt>(x.Payload)),HasMore=totals.Sum(x=>x.Count)>100});
     }
 }
