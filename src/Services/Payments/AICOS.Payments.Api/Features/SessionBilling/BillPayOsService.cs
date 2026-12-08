@@ -57,10 +57,34 @@ public sealed class BillPayOsService(PaymentsDbContext db, BillLedgerService led
             await receiver.ApplyVerifiedPayOsAsync(new("query-paid:" + attempt.Id + ":" + BillIdentityHash(result.ProviderReference),
                 attempt.TransactionRef, "success", attempt.Amount, result.ProviderReference, null), null, ct);
         else if (result.State == ProviderState.Failed)
+        {
             await receiver.ApplyVerifiedPayOsAsync(new("query-failed:" + attempt.Id, attempt.TransactionRef,
                 "failed", attempt.Amount, null, null), null, ct);
+            // payOS itself says this link was cancelled, expired or failed, so no money can reach it any more: let the bill be collected
+            // another way instead of leaving the table stuck behind a QR nobody can pay or cancel.
+            await ReleaseFailedAsync(billId, attempt.Id, user, ct);
+        }
         return await ledger.GetByIdAsync(billId, user, false, ct);
     }
+
+    /// <summary>Marks a payOS attempt that payOS reported as failed (and that holds no money) as released, as the staff cancel does for a pending one.</summary>
+    private async Task ReleaseFailedAsync(Guid billId, Guid paymentId, ICurrentUser user, CancellationToken ct) =>
+        await BillLock.RunAsync(db, billId, async () =>
+        {
+            db.ChangeTracker.Clear();
+            var row = await db.BillAttempts.SingleAsync(x => x.Id == paymentId && x.BillId == billId, ct);
+            var current = await db.SessionBills.SingleAsync(x => x.Id == billId, ct);
+            // An attempt that never got a link or QR does not block the bill at all (see BillLedgerService), so it is left as it is.
+            var hadLink = row.CheckoutUrl is not null || row.BankQrPayload is not null;
+            if (hadLink && row.Provider == PaymentProvider.PayOsCode && row.Status == "FAILED" && !row.IsReleased && current.Status == "UNPAID" && !current.NeedsReconciliation)
+            {
+                row.ProviderReference = BillAttempt.ReleasedMarker; row.CheckoutUrl = null; row.BankQrPayload = null;
+                current.Version++;
+                ledger.AddJournal(current, "QR_RELEASED", new { row.Id, by = user.UserId, reason = "payos-reported-failed" }, DateTime.UtcNow);
+                await db.SaveChangesAsync(ct);
+            }
+            return true;
+        }, ct);
 
     /// <summary>
     /// Staff cancel an unpaid payOS QR so the bill can be collected another way. Only when payOS itself confirms the link is cancelled with nothing
