@@ -565,13 +565,41 @@ public sealed class PayOsBillCancelTests : IAsyncLifetime
         await _f.H.CollectAsync(current, "cash").ShouldBe(409, "payment.online_pending");
     }
 
+    [Theory]
+    [InlineData("CANCELLED")]
+    [InlineData("EXPIRED")]
+    [InlineData("FAILED")]
+    public async Task A_payos_qr_that_payos_reports_failed_is_released_and_cash_can_be_collected(string payosState)
+    {
+        // The QR had a link, nobody paid it, and payOS itself now says it is cancelled, expired or failed: the table must not stay stuck.
+        var bill = await StartAsync(); _f.QueryState = payosState;
+        (await _f.QueryAsync(bill)).EnsureSuccessStatusCode();
+        var failed = await _f.H.BillAsync(); failed.Payment!.Status.Should().Be("FAILED"); failed.Payment.Released.Should().BeTrue();
+        failed.Payment.CheckoutUrl.Should().BeNull(); failed.Payment.BankQrPayload.Should().BeNull();
+        using (var open = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments/cashier-shifts") { Content = JsonContent.Create(new { branchId = _f.H.Branch, openingCash = 100000, note = "Test drawer" }) })
+        {
+            open.Headers.Add("Idempotency-Key", "open-cashier-released-" + payosState); (await _f.H.Cashier.SendAsync(open)).EnsureSuccessStatusCode();
+        }
+        var paid = await _f.H.CashAsync(await _f.H.BillAsync());
+        paid.Status.Should().Be("PAID"); paid.NeedsReconciliation.Should().BeFalse();
+    }
+
     [Fact]
-    public async Task A_failed_payos_attempt_that_was_not_released_still_blocks_cash()
+    public async Task A_payos_qr_that_is_still_pending_at_payos_is_not_released_by_a_query()
+    {
+        var bill = await StartAsync(); _f.QueryState = "PENDING";
+        (await _f.QueryAsync(bill)).EnsureSuccessStatusCode();
+        var current = await _f.H.BillAsync(); current.Payment!.Status.Should().Be("PENDING"); current.Payment.Released.Should().BeFalse();
+        await _f.H.CollectAsync(current, "cash").ShouldBe(409, "payment.online_pending");
+    }
+
+    [Fact]
+    public async Task Querying_a_failed_qr_twice_releases_it_once()
     {
         var bill = await StartAsync(); _f.QueryState = "CANCELLED";
-        (await _f.QueryAsync(bill)).EnsureSuccessStatusCode();
-        var failed = await _f.H.BillAsync(); failed.Payment!.Status.Should().Be("FAILED"); failed.Payment.Released.Should().BeFalse();
-        await _f.H.CollectAsync(failed, "cash").ShouldBe(409, "payment.online_pending");
+        (await _f.QueryAsync(bill)).EnsureSuccessStatusCode(); (await _f.QueryAsync(bill)).EnsureSuccessStatusCode();
+        using var scope = _f.H.Payments.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<PaymentsDbContext>();
+        (await db.BillJournal.CountAsync(x => x.Kind == "QR_RELEASED")).Should().Be(1);
     }
 
     [Fact]

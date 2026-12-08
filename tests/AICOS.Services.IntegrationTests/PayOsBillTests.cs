@@ -168,13 +168,12 @@ public sealed class PayOsBillTests : IAsyncLifetime
         (await _f.HookAsync(_f.Receipt(bill))).EnsureSuccessStatusCode(); (await _f.H.BillAsync()).Status.Should().Be("PAID");
     }
     [Fact]
-    public async Task Failed_attempt_or_query_amount_mismatch_cannot_be_replaced_with_cash()
+    public async Task Query_amount_mismatch_requires_reconciliation_and_cannot_be_replaced_with_cash()
     {
-        var bill = await StartAsync(); _f.QueryState = "CANCELLED";
-        (await _f.QueryAsync(bill)).EnsureSuccessStatusCode(); var failed = await _f.H.BillAsync(); failed.Payment!.Status.Should().Be("FAILED");
-        await _f.H.CollectAsync(failed, "cash").ShouldBe(409, "payment.online_pending");
-        _f.QueryState = "PAID"; _f.ReceivedAmount = 120000; (await _f.QueryAsync(failed)).EnsureSuccessStatusCode();
-        (await _f.H.BillAsync()).NeedsReconciliation.Should().BeTrue();
+        var bill = await StartAsync();
+        _f.QueryState = "PAID"; _f.ReceivedAmount = 120000; (await _f.QueryAsync(bill)).EnsureSuccessStatusCode();
+        var current = await _f.H.BillAsync(); current.NeedsReconciliation.Should().BeTrue();
+        await _f.H.CollectAsync(current, "cash").ShouldBe(409);
     }
     [Fact]
     public async Task Cross_branch_and_barista_queries_are_denied_before_provider_call()
