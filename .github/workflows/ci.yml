@@ -80,7 +80,8 @@ jobs:
           retention-days: 7
 
   ai-model-tests:
-    runs-on: ubuntu-latest
+    # 24.04: setup-python has no 3.9.21 build for newer images.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       GROQ_API_KEY: ""
@@ -96,6 +97,9 @@ jobs:
           cache-dependency-path: ai-models/requirements-test.txt
       - name: Install isolated AI test dependencies
         run: python -m pip install -r ai-models/requirements-test.txt
+      - name: Train lightweight models used by the tests
+        working-directory: ai-models
+        run: python -m intent.train && python -m reco.train
       - name: Run AI model unit tests with coverage
         working-directory: ai-models
         run: python -m pytest --cov=. --cov-report=term --cov-report=xml:coverage.xml
