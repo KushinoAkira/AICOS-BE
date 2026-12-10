@@ -13,7 +13,14 @@ public sealed class GoogleAuthOptions
     /// <summary>OAuth client id of the web app (Google Cloud Console, "Web application"). A token issued for another client is refused.</summary>
     public string ClientId { get; set; } = string.Empty;
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId);
+    /// <summary>Web client id of the mobile app's Firebase project (<c>Google__MobileClientId</c>): the Android app asks Google for an ID token
+    /// issued to this client. Empty: Google sign-in from the mobile app is off.</summary>
+    public string MobileClientId { get; set; } = string.Empty;
+
+    /// <summary>Client ids whose Google ID tokens are accepted.</summary>
+    public IReadOnlyList<string> Audiences => [.. new[] { ClientId, MobileClientId }.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim())];
+
+    public bool IsConfigured => Audiences.Count > 0;
 }
 
 /// <param name="Subject">Stable Google account id (the <c>sub</c> claim).</param>
@@ -38,7 +45,7 @@ public sealed class GoogleTokenVerifier(
         var parameters = new TokenValidationParameters
         {
             ValidIssuers = Issuers,
-            ValidAudience = options.Value.ClientId,
+            ValidAudiences = options.Value.Audiences,
             IssuerSigningKeys = keys,
             ClockSkew = TimeSpan.FromMinutes(1),
         };
