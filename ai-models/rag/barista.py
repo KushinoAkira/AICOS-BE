@@ -18,7 +18,7 @@ from common.catalogs import Catalog
 from common.item import Item
 from common.menu import MENU
 from common.pairings import partners_for
-from common.policy_kb import INJECTION_REFUSE, RECIPE_REFUSE, SYSTEM_POLICY
+from common.policy_kb import INJECTION_REFUSE, OFF_TOPIC_REFUSE, RECIPE_REFUSE, SYSTEM_POLICY
 from rag.llm import LlmChain
 from rag.scope import is_off_topic, out_of_scope_reply
 from rag.retriever import Retriever
@@ -50,6 +50,36 @@ _BUDGET_RE = re.compile(
     r"(?:thôi|thoi|đổ lại|do lai|là vừa|la vua|gọi được|goi duoc)",
     re.I,
 )
+
+
+# Topics a coffee-shop assistant never answers. Checked only when the message says nothing about the shop (see _SHOP_WORDS),
+# so "đi Đà Lạt nên uống gì" still gets a drink suggestion.
+_OFF_TOPIC_ASK = re.compile(
+    r"du lịch|du lich|đi chơi|di choi|phượt|phuot|khách sạn|khach san|homestay|resort|vé máy bay|ve may bay|"
+    r"tour\b|lịch trình|lich trinh|đà lạt|da lat|vũng tàu|vung tau|nha trang|phú quốc|phu quoc|sa pa|sapa|hạ long|ha long|"
+    r"thời tiết|thoi tiet|dự báo|du bao|bóng đá|bong da|tỷ số|ty so|world cup|chứng khoán|chung khoan|cổ phiếu|co phieu|"
+    r"bitcoin|crypto|tiền ảo|tien ao|giá vàng|gia vang|tỷ giá|ty gia|chính trị|chinh tri|bầu cử|bau cu|tổng thống|tong thong|"
+    r"thủ đô|thu do|lịch sử|lich su|địa lý|dia ly|giải (bài|toán|phương trình)|giai (bai|toan)|bài tập|bai tap|"
+    r"phương trình|phuong trinh|lập trình|lap trinh|viết code|viet code|python|javascript|bài luận|bai luan|viết văn|viet van|"
+    r"dịch (sang|giúp|câu)|dich (sang|giup)|xem phim|bộ phim|bo phim|bài hát|bai hat|ca sĩ|ca si|chơi game|choi game|"
+    r"xổ số|xo so|tử vi|tu vi|cung hoàng đạo|cung hoang dao|người yêu|nguoi yeu|tán gái|tan gai|thất tình|that tinh|"
+    r"tin tức|tin tuc|thời sự|thoi su|mua (xe|nhà|điện thoại)|thuê nhà|thue nha|xin việc|xin viec",
+    re.I,
+)
+_SHOP_WORDS = re.compile(
+    r"uống|uong|đồ uống|do uong|nước (ép|ngọt|mát|uống)|nuoc (ep|ngot|uong)|\bly\b|món|menu|thực đơn|thuc don|"
+    r"cà phê|ca phe|cafe|coffee|trà|tra sua|sữa|bánh|banh|ăn kèm|an kem|ăn vặt|topping|"
+    r"giá (bao|món|ly|nhiêu)|bao nhiêu tiền|bao nhieu tien|quán|chi nhánh|chi nhanh|đơn hàng|đơn của|don hang|"
+    r"đặt (món|bàn|trước|ly|đơn)|dat (mon|ban|truoc)|voucher|ưu đãi|uu dai|khuyến mãi|khuyen mai|tích điểm|tich diem|"
+    r"điểm thưởng|thanh toán|thanh toan|nhân viên|nhan vien|wifi|mở cửa|mo cua|gợi ý|goi y|ngọt|đắng|"
+    r"giải khát|giai khat",
+    re.I,
+)
+
+
+def asks_off_topic(q: str) -> bool:
+    """A question outside the shop (travel, news, homework...) that names nothing the shop sells or offers."""
+    return bool(_OFF_TOPIC_ASK.search(q)) and not _SHOP_WORDS.search(q)
 
 
 def asks_recipe(q: str) -> bool:
@@ -451,6 +481,9 @@ class Barista:
             return done(INJECTION_REFUSE, handoff=False)
         if asks_recipe(text):
             return done(RECIPE_REFUSE, handoff=False)
+        if asks_off_topic(text):
+            route["intent"] = "off_topic"
+            return done(OFF_TOPIC_REFUSE, handoff=False)
         taste_ask = bool(
             re.search(
                 r"gợi ý|goi y|ăn kèm|an kem|ít ngọt|it ngot|combo|kết hợp|"
@@ -477,6 +510,10 @@ class Barista:
                 intent, conf = ("allergy_diet" if diet_ask and not taste_ask else "recommend"), max(conf, 0.45)
                 route["intent"], route["confidence"] = intent, round(conf, 3)
             else:
+                if not _SHOP_WORDS.search(text):
+                    # Nothing in the message points at the shop: answer as out of scope rather than guess.
+                    route["intent"] = "off_topic"
+                    return done(OFF_TOPIC_REFUSE, handoff=False)
                 return done("Mình chưa hiểu rõ ý bạn lắm. Bạn có thể hỏi về món, giá, gợi ý đồ uống, hoặc nhờ mình gọi nhân viên hỗ trợ nhé.", handoff=False)
         # Taste / diet questions must go through recommend even if the intent model said menu_info.
         if (taste_ask or diet_ask) and intent not in ("human_handoff", "shop_info", "order_status", "loyalty_promo"):

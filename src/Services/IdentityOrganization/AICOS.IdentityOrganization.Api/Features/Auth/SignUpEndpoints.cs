@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 namespace AICOS.IdentityOrganization.Api.Features.Auth;
 
 /// <summary>
-/// UC-04 Sign up of a customer, by email or with Google. One account works at every brand: the customer picks a brand after signing in
+/// UC-04 Sign up of a customer, by email, with Google or with a phone number and an SMS code. One account works at every brand: the customer picks a brand after signing in
 /// (select-brand), which also creates their profile and loyalty wallet at that brand. By email: register creates the account active and
 /// signs the customer in at once, no code is mailed (the one-time code is kept for the password reset). Verify and resend remain only for
 /// accounts created as pending before that change. With Google: one call that signs in or creates the account. Routes: /api/v1/identity/auth/register, /register/verify, /register/resend, /google (anonymous), /select-brand.
@@ -28,6 +28,7 @@ public static class SignUpEndpoints
         auth.MapPost("/register/verify", VerifyAsync).AllowAnonymous();
         auth.MapPost("/register/resend", ResendAsync).AllowAnonymous();
         auth.MapPost("/google", GoogleAsync).AllowAnonymous();
+        auth.MapPost("/phone", PhoneAsync).AllowAnonymous();
         auth.MapPost("/select-brand", SelectBrandAsync).RequireAuthorization();
         auth.MapPost("/me/delete", DeleteMyDataAsync).RequireAuthorization();
     }
@@ -200,6 +201,86 @@ public static class SignUpEndpoints
         await db.SaveChangesAsync(ct);
 
         return AuthResponse.From(issued, UserResponse.From(user));
+    }
+
+    // ---------------------------------------------------------------- Phone number + SMS code: signs in, or creates the account
+    /// <summary>
+    /// The app has the customer type their number, Firebase texts a 6-digit code and, once it is entered, hands the app an ID token that
+    /// proves the number. That token signs the customer in; a number seen for the first time gets a new customer account without email or
+    /// password (a placeholder address keeps the email column unique; nobody can sign in with it).
+    /// </summary>
+    private static async Task<AuthResponse> PhoneAsync(
+        PhoneLoginRequest request,
+        HttpContext http,
+        IdentityOrganizationDbContext db,
+        PasswordService passwords,
+        AuthTokenIssuer tokens,
+        IPhoneTokenVerifier verifier,
+        IOptions<FirebaseAuthOptions> firebaseOptions,
+        TimeProvider clock,
+        CancellationToken ct)
+    {
+        AuthRequestValidator.EnsureValid(request);
+        if (!firebaseOptions.Value.IsConfigured)
+        {
+            throw new BusinessRuleException("auth.phone_not_configured", "Sign in with a phone number is not set up on this server.");
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        var identity = await verifier.VerifyAsync(request.IdToken!, ct)
+            ?? throw new UnauthorizedException("The phone sign-in could not be verified. Try again.", "auth.phone_invalid_token");
+
+        var (local, international) = PhoneForms(identity.PhoneNumber);
+        var matches = await db.Users.IgnoreQueryFilters()
+            .Where(u => u.Phone == local || u.Phone == international)
+            .ToListAsync(ct);
+        // Staff may share a number with a customer account; only a live customer account is signed in.
+        var user = matches.FirstOrDefault(u => u.Role == AicosRoles.Customer && u.DeletedAtUtc is null);
+
+        if (user is null)
+        {
+            var name = string.IsNullOrWhiteSpace(request.FullName) ? $"Khách {local[^4..]}" : request.FullName.Trim();
+            var placeholder = $"{international.TrimStart('+')}@phone.aicos.invalid";
+            if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == placeholder, ct))
+            {
+                // The number belonged to an account that was deleted: it is not reused (same rule as an email address).
+                throw new ForbiddenException("This phone number cannot be used to sign in here.", "auth.phone_not_allowed");
+            }
+
+            user = new User(name, placeholder, username: null, phone: local, AicosRoles.Customer, branchId: null);
+            // Nobody knows this password: the account is entered with the phone number only.
+            user.SetPassword(passwords.Hash(user, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))), mustChangePassword: false);
+            db.Users.Add(user);
+        }
+        else
+        {
+            if (user.Status == UserStatus.Locked)
+            {
+                throw AuthEndpoints.AccountLocked();
+            }
+
+            // The SMS code has proven the number, so a sign-up still waiting for its email code is complete.
+            if (user.Status == UserStatus.PendingVerification)
+            {
+                user.ChangeStatus(UserStatus.Active);
+            }
+        }
+
+        user.RecordSuccessfulLogin(now);
+        var issued = tokens.StartSession(user, http);
+        await db.SaveChangesAsync(ct);
+
+        return AuthResponse.From(issued, UserResponse.From(user));
+    }
+
+    /// <summary>A Vietnamese number in both forms people store it in: 0912345678 and +84912345678. Other countries keep the E.164 form.</summary>
+    public static (string Local, string International) PhoneForms(string e164)
+    {
+        var digits = new string(e164.Where(char.IsDigit).ToArray());
+        var international = "+" + digits;
+        return digits.StartsWith("84", StringComparison.Ordinal) && digits.Length > 2
+            ? ("0" + digits[2..], international)
+            : (international, international);
     }
 
     // ---------------------------------------------------------------- Choosing a brand

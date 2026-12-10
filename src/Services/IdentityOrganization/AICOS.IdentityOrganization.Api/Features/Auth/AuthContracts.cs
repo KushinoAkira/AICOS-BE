@@ -1,4 +1,5 @@
 using AICOS.BuildingBlocks.Validation;
+using AICOS.IdentityOrganization.Api.Domain;
 using AICOS.IdentityOrganization.Api.Features.Common;
 using AICOS.IdentityOrganization.Api.Features.Users;
 using AICOS.IdentityOrganization.Api.Infrastructure;
@@ -15,6 +16,10 @@ public sealed record ResendRegistrationRequest(string? Email);
 
 /// <summary>Sign in / sign up with Google: <see cref="IdToken"/> is the credential Google Identity Services hands to the web app.</summary>
 public sealed record GoogleLoginRequest(string? IdToken);
+
+/// <summary>Sign in / sign up with a phone number: <see cref="IdToken"/> is the Firebase ID token the app gets after the SMS code is
+/// entered. <see cref="FullName"/> is used only when the number has no account yet.</summary>
+public sealed record PhoneLoginRequest(string? IdToken, string? FullName);
 
 /// <summary>A signed-in customer picks the brand to order from, by code or (from a table QR) by id. <see cref="RefreshToken"/> names the session.</summary>
 public sealed record SelectBrandRequest(string? RefreshToken, string? TenantCode, Guid? TenantId);
@@ -94,6 +99,22 @@ internal static class AuthRequestValidator
         if (string.IsNullOrWhiteSpace(r.IdToken))
         {
             errors.Add(nameof(r.IdToken), "Google credential is required.");
+        }
+
+        errors.ThrowIfAny();
+    }
+
+    public static void EnsureValid(PhoneLoginRequest r)
+    {
+        var errors = new ValidationErrors();
+        if (string.IsNullOrWhiteSpace(r.IdToken))
+        {
+            errors.Add(nameof(r.IdToken), "Phone sign-in credential is required.");
+        }
+
+        if (r.FullName is { Length: > User.FullNameMaxLength })
+        {
+            errors.Add(nameof(r.FullName), $"Full name must be at most {User.FullNameMaxLength} characters.");
         }
 
         errors.ThrowIfAny();
