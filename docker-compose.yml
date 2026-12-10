@@ -167,6 +167,8 @@ services:
       Seed__DemoPlans: ${SEED_DEMO_PLANS:-true}
       # Sign in with Google (empty: off).
       Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      # Sign in with a phone number + SMS code (Firebase project whose ID tokens are accepted; empty: off).
+      Firebase__ProjectId: ${FIREBASE_PROJECT_ID:-aicos-3028a}
     ports: ["5101:8080"]
 
   # ------------------------------------------------------------------ COMMERCE

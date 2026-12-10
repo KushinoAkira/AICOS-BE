@@ -41,9 +41,12 @@ public sealed class IdentityApiFactory : WebApplicationFactory<IdentityOrganizat
 
     public FakeGoogleVerifier Google { get; } = new();
 
+    public FakePhoneVerifier Phone { get; } = new();
+
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
         builder.UseSetting("Google:ClientId", "test-client.apps.googleusercontent.com");
+        builder.UseSetting("Firebase:ProjectId", "test-project");
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<DbContextOptions<IdentityOrganizationDbContext>>();
@@ -67,6 +70,8 @@ public sealed class IdentityApiFactory : WebApplicationFactory<IdentityOrganizat
             services.AddSingleton<IEmailSender>(Emails);
             services.RemoveAll<IGoogleTokenVerifier>();
             services.AddSingleton<IGoogleTokenVerifier>(Google);
+            services.RemoveAll<IPhoneTokenVerifier>();
+            services.AddSingleton<IPhoneTokenVerifier>(Phone);
         });
     }
 
@@ -146,6 +151,17 @@ public sealed class FakeGoogleVerifier : IGoogleTokenVerifier
     public void Accept(string idToken, GoogleIdentity identity) => _tokens[idToken] = identity;
 
     public Task<GoogleIdentity?> VerifyAsync(string idToken, CancellationToken cancellationToken) =>
+        Task.FromResult(_tokens.TryGetValue(idToken, out var identity) ? identity : null);
+}
+
+/// <summary>Stands in for Firebase: only the tokens a test registered with <see cref="Accept"/> are valid.</summary>
+public sealed class FakePhoneVerifier : IPhoneTokenVerifier
+{
+    private readonly ConcurrentDictionary<string, PhoneIdentity> _tokens = new();
+
+    public void Accept(string idToken, PhoneIdentity identity) => _tokens[idToken] = identity;
+
+    public Task<PhoneIdentity?> VerifyAsync(string idToken, CancellationToken cancellationToken) =>
         Task.FromResult(_tokens.TryGetValue(idToken, out var identity) ? identity : null);
 }
 
