@@ -168,7 +168,7 @@ services:
       # Sign in with Google (empty: off).
       Google__ClientId: ${GOOGLE_CLIENT_ID:-}
       # Sign in with a phone number + SMS code (Firebase project whose ID tokens are accepted; empty: off).
-      Firebase__ProjectId: ${FIREBASE_PROJECT_ID:-aicos-3028a}
+      Firebase__ProjectId: ${FIREBASE_PROJECT_ID:-aicos-mobile}
     ports: ["5101:8080"]
 
   # ------------------------------------------------------------------ COMMERCE
