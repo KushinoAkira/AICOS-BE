@@ -271,6 +271,7 @@ public static class ReplacementEndpoints
         {
             throw new BusinessRuleException("replacement.employee_inactive", "The employee is inactive.");
         }
+        await EnsureSameRoleAsync(db, replacement, employee, ct);
 
         // The employee may have been scheduled elsewhere since registering.
         await ScheduleEndpoints.EnsureCanWorkAsync(db, config, employee.Id, replacement.WorkDate, replacement.StartTime, replacement.EndTime, null, ct);
@@ -329,6 +330,24 @@ public static class ReplacementEndpoints
         return (await MapAsync(db, user, [replacement], ct))[0];
     }
 
+    /// <summary>A shift can only be covered by someone of the same role as the employee who asked (a barista's shift only by a barista).</summary>
+    private static async Task EnsureSameRoleAsync(WorkforceSchedulingDbContext db, ReplacementShift replacement, Employee candidate, CancellationToken ct)
+    {
+        if (replacement.OriginalAssignmentId is not { } originalId)
+        {
+            return; // an extra-staff shift has no original employee to match
+        }
+
+        var originalRole = await db.ShiftAssignments.AsNoTracking()
+            .Where(a => a.Id == originalId)
+            .Join(db.Employees.AsNoTracking(), a => a.EmployeeId, e => e.Id, (a, e) => e.Role)
+            .FirstOrDefaultAsync(ct);
+        if (originalRole is not null && !string.Equals(originalRole, candidate.Role, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BusinessRuleException("replacement.role_mismatch", $"Only a {originalRole} can cover this shift.");
+        }
+    }
+
     // ------------------------------------------------------------------ employee: register / withdraw
     private static async Task<ReplacementShiftResponse> RegisterAsync(
         Guid id, RegisterReplacementRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, IConfiguration config, IEventBus bus, CancellationToken ct)
@@ -355,6 +374,8 @@ public static class ReplacementEndpoints
         {
             throw new BusinessRuleException("replacement.own_shift", "You cannot replace your own shift.");
         }
+
+        await EnsureSameRoleAsync(db, replacement, me, ct);
 
         if (await db.ReplacementApplications.AnyAsync(a => a.ReplacementShiftId == id && a.EmployeeId == me.Id && a.Status == ApplicationStatus.Pending, ct))
         {
