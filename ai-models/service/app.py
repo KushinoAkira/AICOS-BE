@@ -88,6 +88,12 @@ class MenuItemIn(BaseModel):
     toppings: Optional[List[Dict[str, Any]]] = None
 
 
+class BestSellerIn(BaseModel):
+    productId: Optional[str] = Field(None, max_length=64)
+    name: Optional[str] = Field(None, max_length=200)
+    quantity: int = Field(0, ge=0)
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=600)
     history: List[str] = Field(default_factory=list, description="product ids the customer ordered before")
@@ -95,6 +101,7 @@ class ChatIn(BaseModel):
     branchId: Optional[str] = Field(None, max_length=64)
     branchName: Optional[str] = Field(None, max_length=120)
     menuItems: Optional[List[MenuItemIn]] = None
+    bestSellers: Optional[List[BestSellerIn]] = Field(None, max_length=20, description="branch best sellers by real sales (Ordering /orders/recommendations)")
 
 
 class AnalyzeIn(BaseModel):
@@ -128,16 +135,20 @@ async def _catalog(body: ChatIn | RecoIn):
     return cat
 
 
+def _best_sellers(body: ChatIn) -> list[dict] | None:
+    return [b.model_dump() for b in body.bestSellers] if body.bestSellers else None
+
+
 @app.post(f"{P}/chat")
 async def chat(body: ChatIn):
     catalog = await _catalog(body)
-    return await state["barista"].reply(body.message, body.history, catalog=catalog)
+    return await state["barista"].reply(body.message, body.history, catalog=catalog, best_sellers=_best_sellers(body))
 
 
 @app.post(f"{P}/chat/stream")
 async def chat_stream(body: ChatIn):
     catalog = await _catalog(body)
-    result = await state["barista"].reply(body.message, body.history, catalog=catalog)
+    result = await state["barista"].reply(body.message, body.history, catalog=catalog, best_sellers=_best_sellers(body))
 
     async def events():
         words = result["reply"].split(" ")

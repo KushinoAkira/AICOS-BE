@@ -194,32 +194,29 @@ def combo_reply(items: list[Item], c: dict[str, Any]) -> dict[str, Any] | None:
     return {"reply": reply, "suggestions": sug}
 
 
-def bestseller_reply(items: list[Item], history: list[str] | None = None) -> dict[str, Any]:
+def bestseller_reply(items: list[Item], history: list[str] | None = None, best_sellers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     from rag.barista import is_coffee_drink
+    from rag.scope import pick_best_sellers
 
-    tagged = [it for it in items if any("bán chạy" in t.lower() for t in it.tags)]
-    # Fall back to history frequency then mid-price coffee.
-    if not tagged and history:
-        from collections import Counter
-        cnt = Counter(history)
-        by_id = {it.id: it for it in items}
-        tagged = [by_id[i] for i, _ in cnt.most_common(3) if i in by_id]
-    if not tagged:
-        tagged = sorted([it for it in items if is_coffee_drink(it)], key=lambda it: it.price)[:3] or items[:3]
+    picks, source = pick_best_sellers(items, best_sellers, history)
+    if not picks:
+        picks, source = sorted([it for it in items if is_coffee_drink(it)], key=lambda it: it.price)[:3] or items[:3], "popular"
+    reasons = {
+        "sales": "Được nhiều người mua nhất tại chi nhánh này",
+        "tag": "Gắn nhãn bán chạy trên menu",
+    }
     sug = [
-        {
-            "productId": it.id,
-            "name": it.name,
-            "price": it.price,
-            "reason": "Hay được gọi / gắn nhãn bán chạy trên menu" if any("bán chạy" in t.lower() for t in it.tags) else "Gợi ý phổ biến trên menu chi nhánh này",
-        }
-        for it in tagged[:3]
+        {"productId": it.id, "name": it.name, "price": it.price, "reason": reasons.get(source, "Gợi ý phổ biến trên menu chi nhánh này")}
+        for it in picks[:3]
     ]
     names = ", ".join(f"{s['name']} ({s['price']:,}đ)".replace(",", ".") for s in sug)
-    reply = (
-        f"Mình chưa có bảng xếp hạng doanh số realtime tại chi nhánh này. "
-        f"Các món hay được gắn «bán chạy» / phổ biến trên menu: {names}."
-    )
+    if source == "sales":
+        reply = f"Các món được nhiều người mua nhất tại chi nhánh này gần đây: {names}."
+    else:
+        reply = (
+            f"Mình chưa có bảng xếp hạng doanh số realtime tại chi nhánh này. "
+            f"Các món hay được gắn «bán chạy» / phổ biến trên menu: {names}."
+        )
     return {"reply": reply, "suggestions": sug}
 
 
