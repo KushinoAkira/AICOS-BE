@@ -14,16 +14,16 @@ namespace AICOS.WorkforceScheduling.Api.Features.Payroll;
 /// <summary>PUT /pay-rules: the whole rule set of the brand. Rates are VND.</summary>
 public sealed record PayRuleRequest(
     decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate, decimal? OvertimeAfterHours, decimal? OvertimeMultiplier,
-    int? StandardWorkingDays = null, decimal? SundayOvertimeMultiplier = null, bool? InsuranceEnabled = null, decimal? InsuranceRate = null, decimal? FullTimeAllowance = null);
+    int? StandardWorkingDays = null, decimal? SundayOvertimeMultiplier = null, bool? InsuranceEnabled = null, decimal? InsuranceRate = null, decimal? FullTimeAllowance = null, bool? AllowanceProrated = null);
 
 /// <summary><see cref="IsConfigured"/> is false until the Brand Admin saves the rules for the first time.</summary>
 public sealed record PayRuleResponse(
     bool IsConfigured, decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate, decimal? OvertimeAfterHours, decimal? OvertimeMultiplier,
-    int? StandardWorkingDays = null, decimal? SundayOvertimeMultiplier = null, bool? InsuranceEnabled = null, decimal? InsuranceRate = null, decimal? FullTimeAllowance = null)
+    int? StandardWorkingDays = null, decimal? SundayOvertimeMultiplier = null, bool? InsuranceEnabled = null, decimal? InsuranceRate = null, decimal? FullTimeAllowance = null, bool? AllowanceProrated = null)
 {
     public static PayRuleResponse From(PayRule r) =>
         new(true, r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate, r.OvertimeAfterHours, r.OvertimeMultiplier,
-            r.StandardWorkingDays, r.SundayOvertimeMultiplier, r.InsuranceEnabled, r.InsuranceRate, r.FullTimeAllowance);
+            r.StandardWorkingDays, r.SundayOvertimeMultiplier, r.InsuranceEnabled, r.InsuranceRate, r.FullTimeAllowance, r.AllowanceProrated);
 }
 
 /// <summary>POST /payroll/adjustments. Amount is whole VND: positive adds to the pay, negative deducts.</summary>
@@ -146,18 +146,19 @@ public static class PayrollEndpoints
         var insuranceEnabled = r.InsuranceEnabled ?? rule?.InsuranceEnabled ?? true;
         var insuranceRate = r.InsuranceRate ?? rule?.InsuranceRate ?? PayRule.DefaultInsuranceRate;
         var allowance = r.FullTimeAllowance ?? rule?.FullTimeAllowance ?? 0;
+        var prorated = r.AllowanceProrated ?? rule?.AllowanceProrated ?? false;
         if (rule is null)
         {
             rule = new PayRule(
                 tenantId, r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value, r.OvertimeAfterHours!.Value, r.OvertimeMultiplier!.Value,
-                standardDays, sundayMultiplier, insuranceEnabled, insuranceRate, allowance);
+                standardDays, sundayMultiplier, insuranceEnabled, insuranceRate, allowance, prorated);
             db.PayRules.Add(rule);
         }
         else
         {
             rule.Update(
                 r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value, r.OvertimeAfterHours!.Value, r.OvertimeMultiplier!.Value,
-                standardDays, sundayMultiplier, insuranceEnabled, insuranceRate, allowance);
+                standardDays, sundayMultiplier, insuranceEnabled, insuranceRate, allowance, prorated);
         }
 
         await db.SaveChangesAsync(ct);
@@ -169,7 +170,7 @@ public static class PayrollEndpoints
     private static object Snapshot(PayRule r) => new
     {
         r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate, r.OvertimeAfterHours, r.OvertimeMultiplier,
-        r.StandardWorkingDays, r.SundayOvertimeMultiplier, r.InsuranceEnabled, r.InsuranceRate, r.FullTimeAllowance,
+        r.StandardWorkingDays, r.SundayOvertimeMultiplier, r.InsuranceEnabled, r.InsuranceRate, r.FullTimeAllowance, r.AllowanceProrated,
     };
 
     // ------------------------------------------------------------------ payroll

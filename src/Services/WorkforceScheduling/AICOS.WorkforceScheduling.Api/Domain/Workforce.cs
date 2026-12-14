@@ -716,13 +716,13 @@ public sealed class PayRule : AuditableEntity<Guid>
     public PayRule(
         Guid tenantId, decimal fullTimeDayRate, decimal partTimeHourRate, decimal replacementHourRate, decimal overtimeAfterHours, decimal overtimeMultiplier,
         int standardWorkingDays = DefaultStandardWorkingDays, decimal sundayOvertimeMultiplier = DefaultSundayOvertimeMultiplier,
-        bool insuranceEnabled = true, decimal insuranceRate = DefaultInsuranceRate, decimal fullTimeAllowance = 0)
+        bool insuranceEnabled = true, decimal insuranceRate = DefaultInsuranceRate, decimal fullTimeAllowance = 0, bool allowanceProrated = false)
     {
         Id = Guid.NewGuid();
         TenantId = tenantId;
         Update(
             fullTimeDayRate, partTimeHourRate, replacementHourRate, overtimeAfterHours, overtimeMultiplier,
-            standardWorkingDays, sundayOvertimeMultiplier, insuranceEnabled, insuranceRate, fullTimeAllowance);
+            standardWorkingDays, sundayOvertimeMultiplier, insuranceEnabled, insuranceRate, fullTimeAllowance, allowanceProrated);
     }
 
     public Guid TenantId { get; private set; }
@@ -751,10 +751,13 @@ public sealed class PayRule : AuditableEntity<Guid>
     /// <summary>A fixed monthly allowance of every full-time employee that has a base salary (VND).</summary>
     public decimal FullTimeAllowance { get; private set; }
 
+    /// <summary>False: the allowance is paid in full. True: it is multiplied by paid days / standard working days.</summary>
+    public bool AllowanceProrated { get; private set; }
+
     public void Update(
         decimal fullTimeDayRate, decimal partTimeHourRate, decimal replacementHourRate, decimal overtimeAfterHours, decimal overtimeMultiplier,
         int standardWorkingDays = DefaultStandardWorkingDays, decimal sundayOvertimeMultiplier = DefaultSundayOvertimeMultiplier,
-        bool insuranceEnabled = true, decimal insuranceRate = DefaultInsuranceRate, decimal fullTimeAllowance = 0)
+        bool insuranceEnabled = true, decimal insuranceRate = DefaultInsuranceRate, decimal fullTimeAllowance = 0, bool allowanceProrated = false)
     {
         FullTimeDayRate = fullTimeDayRate;
         PartTimeHourRate = partTimeHourRate;
@@ -766,6 +769,7 @@ public sealed class PayRule : AuditableEntity<Guid>
         InsuranceEnabled = insuranceEnabled;
         InsuranceRate = insuranceRate;
         FullTimeAllowance = fullTimeAllowance;
+        AllowanceProrated = allowanceProrated;
     }
 }
 

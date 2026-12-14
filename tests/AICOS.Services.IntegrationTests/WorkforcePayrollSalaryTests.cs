@@ -99,6 +99,36 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
     }
 
     [Fact]
+    public void The_allowance_is_paid_in_full_or_by_paid_days_as_the_brand_admin_chooses()
+    {
+        var binh = FullTime(7_000_000, "Bình");
+        var records = Weekdays(24).Select(d => Worked(binh, d, 7, 15)).ToList();
+        var prorated = new PayRule(Guid.NewGuid(), 300_000, 25_000, 30_000, 8, 1.5m, 26, 2.0m, true, 0.105m, 600_000, allowanceProrated: true);
+
+        var full = PayrollCalculator.Calculate(binh, records, Rules, _ => true);
+        var byDays = PayrollCalculator.Calculate(binh, records, prorated, _ => true);
+
+        full.Allowance.Should().Be(600_000);
+        full.TotalIncome.Should().Be(7_061_538);
+        byDays.Allowance.Should().Be(553_846);                 // 600,000 x 24 / 26
+        byDays.TotalIncome.Should().Be(7_015_384);
+        byDays.TotalPay.Should().Be(7_015_384 - 735_000);
+    }
+
+    [Fact]
+    public async Task The_brand_admin_saves_the_allowance_mode_and_it_defaults_to_paid_in_full()
+    {
+        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, fullTimeAllowance = 600_000 }).ShouldBe(200);
+        (await Manager.GetFromJsonAsync<JsonElement>($"{Api}/pay-rules")).GetProperty("allowanceProrated").GetBoolean().Should().BeFalse();
+
+        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, allowanceProrated = true }).ShouldBe(200);
+        var rules = await Manager.GetFromJsonAsync<JsonElement>($"{Api}/pay-rules");
+        rules.GetProperty("allowanceProrated").GetBoolean().Should().BeTrue();
+        rules.GetProperty("fullTimeAllowance").GetDecimal().Should().Be(600_000);       // left out: kept
+        await Manager.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5 }).ShouldBe(403);
+    }
+
+    [Fact]
     public void Chi_part_time_hours_overtime_and_replacement_without_insurance()
     {
         var chi = PartTime();

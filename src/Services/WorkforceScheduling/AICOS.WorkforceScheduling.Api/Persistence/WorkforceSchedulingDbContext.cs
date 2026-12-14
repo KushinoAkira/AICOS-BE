@@ -186,6 +186,7 @@ internal sealed class PayRuleConfiguration : IEntityTypeConfiguration<PayRule>
         builder.Property(r => r.InsuranceEnabled).HasDefaultValue(true);
         builder.Property(r => r.InsuranceRate).HasPrecision(6, 4).HasDefaultValue(PayRule.DefaultInsuranceRate);
         builder.Property(r => r.FullTimeAllowance).HasPrecision(14, 0).HasDefaultValue(0m);
+        builder.Property(r => r.AllowanceProrated).HasDefaultValue(false);
         builder.HasIndex(r => r.TenantId).IsUnique();
     }
 }

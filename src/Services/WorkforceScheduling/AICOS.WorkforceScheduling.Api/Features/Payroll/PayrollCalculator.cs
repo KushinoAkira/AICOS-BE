@@ -113,7 +113,10 @@ public static class PayrollCalculator
             }
         }
 
-        var allowance = allowanceAdj + (salary is not null && paidDays > 0 ? rules.FullTimeAllowance : 0);
+        var fixedAllowance = salary is not null && paidDays > 0
+            ? rules.AllowanceProrated ? Money(rules.FullTimeAllowance * paidDays / standardDays) : rules.FullTimeAllowance
+            : 0;
+        var allowance = allowanceAdj + fixedAllowance;
         var insurance = salary is not null && paidDays > 0 && rules.InsuranceEnabled ? Money(salary.Value * rules.InsuranceRate) : 0;
 
         var income = basePay + overtimePay + replacementPay + allowance + bonus;
