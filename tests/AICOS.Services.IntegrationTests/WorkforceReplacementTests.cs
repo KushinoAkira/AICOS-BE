@@ -260,7 +260,8 @@ public sealed class WorkforceReplacementTests : WorkforceTestBase
         var assignment = await AssignAsync(owner, shift, Monday.AddDays(1));
         var opened = await Staff(ownerUser).PostOk(Replacements, new { assignmentId = assignment, reason = "Em có lịch thi" });
         F.Events.Published.OfType<ReplacementShiftOpenedEvent>().Should().ContainSingle(e => e.ReplacementId == opened.Id());   // the manager is told
-        var (_, colleague) = await NewEmployeeAsync("Dũng Rảnh", AicosRoles.Cashier, "FullTime");
+        var (_, colleague) = await NewEmployeeAsync("Dũng Rảnh", AicosRoles.Barista, "FullTime");
+        var (_, cashier) = await NewEmployeeAsync("Em Thu Ngân", AicosRoles.Cashier, "FullTime");
         var (_, elsewhere) = await NewEmployeeAsync("Ở Quận Khác", branch: B2);
         var url = $"{Replacements}/{opened.Id()}/approve";
 
@@ -268,6 +269,7 @@ public sealed class WorkforceReplacementTests : WorkforceTestBase
         await Manager.Post(url, new { employeeId = Guid.NewGuid() }).ShouldBe(404);
         await Manager.Post(url, new { employeeId = elsewhere }).ShouldBe(422, "replacement.other_branch");
         await Manager.Post(url, new { employeeId = owner }).ShouldBe(422, "replacement.same_employee");
+        await Manager.Post(url, new { employeeId = cashier }).ShouldBe(422, "replacement.role_mismatch");          // a barista shift is only covered by a barista
         await Staff(ownerUser).Post(url, new { employeeId = colleague }).ShouldBe(403);
 
         var filled = await Manager.PostOk(url, new { employeeId = colleague, note = "Dũng làm thay" });
