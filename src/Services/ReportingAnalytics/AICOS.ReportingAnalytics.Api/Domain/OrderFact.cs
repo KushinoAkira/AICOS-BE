@@ -72,6 +72,18 @@ public sealed class OrderFact : AuditableEntity<Guid>, IBranchScoped
         Items = items?.ToList() ?? [];
     }
 
+    /// <summary>Gives the items to a fact that has none (an order placed before items were kept). Never replaces items that are already there.</summary>
+    public bool FillItems(IEnumerable<OrderFactItem> items)
+    {
+        if (Items.Count > 0)
+        {
+            return false;
+        }
+
+        Items = items.ToList();
+        return Items.Count > 0;
+    }
+
     public void Paid(string method, decimal amount, DateTime paidAtUtc)
     {
         PaymentMethod = method;

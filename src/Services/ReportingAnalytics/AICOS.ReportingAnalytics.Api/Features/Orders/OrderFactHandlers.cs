@@ -87,3 +87,21 @@ public sealed class ReportOrderCompletedHandler(ReportingAnalyticsDbContext db) 
     public Task HandleAsync(OrderCompletedIntegrationEvent @event, CancellationToken cancellationToken) =>
         Facts.ApplyAsync(db, @event.TenantId, @event.BranchId, @event.OrderId, f => f.Completed(@event.CompletedAtUtc), cancellationToken);
 }
+
+/// <summary>Fills the items of an existing fact that has none. It never creates a fact and never touches one that already has items.</summary>
+public sealed class ReportOrderItemsBackfillHandler(ReportingAnalyticsDbContext db) : IIntegrationEventHandler<OrderItemsBackfillIntegrationEvent>
+{
+    public async Task HandleAsync(OrderItemsBackfillIntegrationEvent @event, CancellationToken cancellationToken)
+    {
+        var fact = await db.OrderFacts.FirstOrDefaultAsync(f => f.Id == @event.OrderId, cancellationToken);
+        if (fact is null || fact.TenantId != @event.TenantId)
+        {
+            return;
+        }
+
+        if (fact.FillItems(@event.Items.Select(i => new OrderFactItem(i.ProductId, i.ProductName, i.Category, i.Quantity, i.UnitPrice))))
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+}

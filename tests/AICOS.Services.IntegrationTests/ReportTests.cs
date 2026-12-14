@@ -284,4 +284,25 @@ public sealed class ReportTests : IDisposable
         days.Should().ContainSingle();
         (days[0].GetProperty("orders").GetInt32(), days[0].GetProperty("grossRevenue").GetDecimal()).Should().Be((4, 200_000m));
     }
+
+    [Fact]
+    public async Task The_items_backfill_only_fills_an_order_without_items()
+    {
+        var old = Guid.NewGuid();
+        var kept = Guid.NewGuid();
+        await PlaceAsync(old, _b1, 50_000, Local(9));                                                                    // placed before items were kept
+        await PlaceItemsAsync(kept, _b1, 60_000, Local(10), 0, null, new OrderItemDto(Tea, "Trà đào", 60_000, 1, null, "Trà"));
+
+        var latte = new OrderItemDto(Latte, "Latte", 50_000, 1, null, "Cà phê");
+        await _f.HandleAsync(new OrderItemsBackfillIntegrationEvent(_tenant, old, _b1, [latte]));
+        await _f.HandleAsync(new OrderItemsBackfillIntegrationEvent(_tenant, kept, _b1, [latte with { Quantity = 9 }]));        // already has items: left alone
+        await _f.HandleAsync(new OrderItemsBackfillIntegrationEvent(_tenant, Guid.NewGuid(), _b1, [latte]));                   // unknown order: not created
+        await _f.HandleAsync(new OrderItemsBackfillIntegrationEvent(_otherTenant, old, _b1, [latte with { Quantity = 7 }]));   // other brand: ignored
+        await _f.HandleAsync(new OrderItemsBackfillIntegrationEvent(_tenant, old, _b1, [latte with { Quantity = 5 }]));        // repeated: no change
+
+        var insights = await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/insights?{Day}");
+        var products = insights.GetProperty("products").EnumerateArray().ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("qty").GetInt32());
+        products.Should().BeEquivalentTo(new Dictionary<string, int> { ["Latte"] = 1, ["Trà đào"] = 1 });
+        (await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/chain?{Day}")).GetProperty("days")[0].GetProperty("orders").GetInt32().Should().Be(2);
+    }
 }

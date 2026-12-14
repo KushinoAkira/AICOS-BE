@@ -162,6 +162,24 @@ public sealed class OrderTests : IDisposable
         _f.Events.Published.OfType<OrderCompletedIntegrationEvent>().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Reporting_backfill_sends_the_items_of_existing_orders_to_reporting_only_and_stays_inside_the_brand()
+    {
+        var order = await NewOrderAsync();
+        var before = _f.Events.Published.Count;
+
+        var sent = await _admin.PostOk($"{Orders}/reporting-backfill", new { });
+        sent.GetProperty("sent").GetInt32().Should().Be(1);
+        sent.GetProperty("done").GetBoolean().Should().BeTrue();
+        var events = _f.Events.Published.Skip(before).ToList();
+        events.OfType<OrderItemsBackfillIntegrationEvent>().Should().ContainSingle(e => e.OrderId == order.Id() && e.Items.Count == 2);
+        events.OfType<OrderCreatedIntegrationEvent>().Should().BeEmpty();   // Kitchen and the others are not told the order is new again
+
+        (await _otherAdmin.PostOk($"{Orders}/reporting-backfill", new { })).GetProperty("sent").GetInt32().Should().Be(0);
+        await _cashier.PostAsJsonAsync($"{Orders}/reporting-backfill", new { }).ShouldBe(403);
+        await _f.CreateClient().PostAsJsonAsync($"{Orders}/reporting-backfill", new { }).ShouldBe(401);
+    }
+
     public void Dispose() => _f.Dispose();
 
     private object Body(Guid? branchId = null, string type = "Takeaway", object[]? items = null, string? promo = null, Guid? customerId = null, string? address = null) => new
