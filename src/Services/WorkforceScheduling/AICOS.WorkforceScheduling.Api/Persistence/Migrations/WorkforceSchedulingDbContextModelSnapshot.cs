@@ -205,6 +205,11 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("bank_name");
 
+                    b.Property<decimal?>("BaseSalary")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("base_salary");
+
                     b.Property<Guid>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
@@ -232,6 +237,11 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                     b.Property<DateOnly?>("HireDate")
                         .HasColumnType("date")
                         .HasColumnName("hire_date");
+
+                    b.Property<decimal?>("HourlyRate")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("hourly_rate");
 
                     b.Property<decimal?>("MonthlySalary")
                         .HasPrecision(14, 2)
@@ -284,11 +294,15 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                     b.ToTable("employees", "workforce");
                 });
 
-            modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.PayRule", b =>
+            modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.PaidLeaveDay", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -298,10 +312,89 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_paid_leave_days");
+
+                    b.HasIndex("EmployeeId", "Date")
+                        .IsUnique()
+                        .HasDatabaseName("ix_paid_leave_days_employee_id_date");
+
+                    b.HasIndex("TenantId", "BranchId", "Date")
+                        .HasDatabaseName("ix_paid_leave_days_tenant_id_branch_id_date");
+
+                    b.ToTable("paid_leave_days", "workforce");
+                });
+
+            modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.PayRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AllowanceProrated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("allowance_prorated");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<decimal>("FullTimeAllowance")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("full_time_allowance");
+
                     b.Property<decimal>("FullTimeDayRate")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("full_time_day_rate");
+
+                    b.Property<bool>("InsuranceEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("insurance_enabled");
+
+                    b.Property<decimal>("InsuranceRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(6, 4)
+                        .HasColumnType("numeric(6,4)")
+                        .HasDefaultValue(0.105m)
+                        .HasColumnName("insurance_rate");
 
                     b.Property<decimal>("OvertimeAfterHours")
                         .HasPrecision(5, 2)
@@ -322,6 +415,19 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("replacement_hour_rate");
+
+                    b.Property<int>("StandardWorkingDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(26)
+                        .HasColumnName("standard_working_days");
+
+                    b.Property<decimal>("SundayOvertimeMultiplier")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(2.0m)
+                        .HasColumnName("sunday_overtime_multiplier");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -347,6 +453,8 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                             t.HasCheckConstraint("ck_pay_rules_overtime_range", "overtime_after_hours BETWEEN 1 AND 24 AND overtime_multiplier BETWEEN 1 AND 5");
 
                             t.HasCheckConstraint("ck_pay_rules_rates_positive", "full_time_day_rate > 0 AND part_time_hour_rate > 0 AND replacement_hour_rate > 0");
+
+                            t.HasCheckConstraint("ck_pay_rules_salary_range", "standard_working_days BETWEEN 1 AND 31 AND sunday_overtime_multiplier BETWEEN 1 AND 5 AND insurance_rate BETWEEN 0 AND 0.5 AND full_time_allowance >= 0");
                         });
                 });
 
@@ -364,6 +472,14 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                     b.Property<Guid>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Other")
+                        .HasColumnName("category");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -508,6 +624,20 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("numeric(14,0)")
                         .HasColumnName("adjustments");
 
+                    b.Property<decimal>("Advance")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("advance");
+
+                    b.Property<decimal>("Allowance")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("allowance");
+
                     b.Property<string>("BankAccountName")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -527,6 +657,13 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasPrecision(14)
                         .HasColumnType("numeric(14,0)")
                         .HasColumnName("base_pay");
+
+                    b.Property<decimal>("Bonus")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("bonus");
 
                     b.Property<string>("ContractType")
                         .IsRequired()
@@ -548,6 +685,13 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasPrecision(14)
                         .HasColumnType("numeric(14,0)")
                         .HasColumnName("gross_pay");
+
+                    b.Property<decimal>("InsuranceDeduction")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("insurance_deduction");
 
                     b.Property<decimal>("NetPay")
                         .HasPrecision(14)
@@ -571,6 +715,14 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("paid_by");
 
+                    b.Property<int>("PaidDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("paid_days");
+
+                    b.Property<int>("PaidLeaveDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("paid_leave_days");
+
                     b.Property<string>("PayoutMethod")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
@@ -580,6 +732,13 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("payout_reference");
+
+                    b.Property<decimal>("Penalty")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("penalty");
 
                     b.Property<Guid>("PeriodId")
                         .HasColumnType("uuid")
@@ -1130,6 +1289,16 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_cash_closings_shift_assignments_assignment_id");
+                });
+
+            modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.PaidLeaveDay", b =>
+                {
+                    b.HasOne("AICOS.WorkforceScheduling.Api.Domain.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_paid_leave_days_employees_employee_id");
                 });
 
             modelBuilder.Entity("AICOS.WorkforceScheduling.Api.Domain.PayrollPeriodLine", b =>

@@ -90,8 +90,8 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
         var csv = await Manager.GetStringAsync($"{Payroll}/export?from={D(Monday)}&to={D(Monday.AddDays(6))}");
 
-        csv.Should().Contain("Replacement pay,Adjustments,Total pay");
-        csv.Split('\n').Should().Contain(l => l.StartsWith("\"Chi Có Thưởng\"") && l.TrimEnd().EndsWith(",70000,70000"));
+        csv.Should().Contain("Replacement pay,Allowance,Bonus,Insurance deduction,Penalty,Advance,Adjustments,Total income,Total deductions,Total pay");
+        csv.Split('\n').Should().Contain(l => l.StartsWith("\"Chi Có Thưởng\"") && l.TrimEnd().EndsWith(",70000,0,0,0,70000,70000,0,70000"));
     }
 
     [Fact]
@@ -215,11 +215,12 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
         sheet.Cell(2, 1).DataType.Should().Be(ClosedXML.Excel.XLDataType.Text);
         sheet.Cell(2, 1).HasFormula.Should().BeFalse();
         sheet.Cell(2, 1).GetString().Should().Be("=HYPERLINK(\"http://evil\")");        // stored as text, shown as text
-        sheet.Cell(2, 9).GetDouble().Should().Be(300_000);                              // base pay is a number
-        sheet.Cell(2, 12).GetDouble().Should().Be(20_000);
-        sheet.Cell(2, 13).GetDouble().Should().Be(320_000);
+        sheet.Cell(2, 11).GetDouble().Should().Be(300_000);                             // base pay is a number
+        sheet.Cell(2, 15).GetDouble().Should().Be(20_000);                              // bonus
+        sheet.Cell(2, 19).GetDouble().Should().Be(20_000);                              // adjustments
+        sheet.Cell(2, 22).GetDouble().Should().Be(320_000);
         sheet.Cell(3, 1).GetString().Should().Be("TOTAL");
-        sheet.Cell(3, 13).GetDouble().Should().Be(320_000);
+        sheet.Cell(3, 22).GetDouble().Should().Be(320_000);
     }
 
     [Fact]

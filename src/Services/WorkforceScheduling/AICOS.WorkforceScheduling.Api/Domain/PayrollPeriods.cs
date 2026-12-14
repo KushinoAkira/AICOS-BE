@@ -155,6 +155,10 @@ public sealed class PayrollPeriod : AuditableEntity<Guid>, IBranchScoped
 /// One employee's pay in a finalized period: the figures of the payroll summary at that moment, the salary account it goes to, and once paid,
 /// how and when. <see cref="NetPay"/> is never negative: deductions larger than the pay leave nothing to pay (and a warning).
 /// </summary>
+/// <summary>The salary components of a payroll line besides base, overtime and replacement pay. Every amount is positive; Penalty also holds negative "Other" adjustments.</summary>
+public sealed record PayrollBreakdown(
+    int PaidDays, int PaidLeaveDays, decimal Allowance, decimal Bonus, decimal InsuranceDeduction, decimal Penalty, decimal Advance);
+
 public sealed class PayrollPeriodLine : Entity<Guid>
 {
     public const int ReferenceMaxLength = 100;
@@ -165,7 +169,7 @@ public sealed class PayrollPeriodLine : Entity<Guid>
 
     public PayrollPeriodLine(
         Guid periodId, Employee employee, int workedDays, double regularHours, double overtimeHours, double replacementHours,
-        decimal basePay, decimal overtimePay, decimal replacementPay, decimal adjustments, decimal grossPay)
+        decimal basePay, decimal overtimePay, decimal replacementPay, decimal adjustments, decimal grossPay, PayrollBreakdown? breakdown = null)
     {
         Id = Guid.NewGuid();
         PeriodId = periodId;
@@ -182,6 +186,14 @@ public sealed class PayrollPeriodLine : Entity<Guid>
         Adjustments = adjustments;
         GrossPay = grossPay;
         NetPay = Math.Max(0, grossPay);
+        var b = breakdown ?? new PayrollBreakdown(workedDays, 0, 0, Math.Max(0, adjustments), 0, Math.Max(0, -adjustments), 0);
+        PaidDays = b.PaidDays;
+        PaidLeaveDays = b.PaidLeaveDays;
+        Allowance = b.Allowance;
+        Bonus = b.Bonus;
+        InsuranceDeduction = b.InsuranceDeduction;
+        Penalty = b.Penalty;
+        Advance = b.Advance;
         BankName = employee.BankName;
         BankAccountNumber = employee.BankAccountNumber;
         BankAccountName = employee.BankAccountName;
@@ -211,7 +223,22 @@ public sealed class PayrollPeriodLine : Entity<Guid>
 
     public decimal Adjustments { get; private set; }
 
-    /// <summary>Pay plus adjustments; negative when deductions were larger than the pay.</summary>
+    /// <summary>Working days paid: attendance days plus paid leave days, without double counting (and at most the standard working days of a salaried employee).</summary>
+    public int PaidDays { get; private set; }
+
+    public int PaidLeaveDays { get; private set; }
+
+    public decimal Allowance { get; private set; }
+
+    public decimal Bonus { get; private set; }
+
+    public decimal InsuranceDeduction { get; private set; }
+
+    public decimal Penalty { get; private set; }
+
+    public decimal Advance { get; private set; }
+
+    /// <summary>Total income minus every deduction; negative when deductions were larger than the income.</summary>
     public decimal GrossPay { get; private set; }
 
     /// <summary>What is transferred: <see cref="GrossPay"/>, but never below zero.</summary>

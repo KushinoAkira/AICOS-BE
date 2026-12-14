@@ -13,19 +13,22 @@ namespace AICOS.WorkforceScheduling.Api.Features.Employees;
 /// <see cref="UserId"/> = id of the Barista or Cashier login account created in Identity. <see cref="FullName"/> defaults to the
 /// name of that account. <see cref="BranchId"/> is only read for a BrandAdmin.
 /// </summary>
-public sealed record EmployeeRequest(Guid? BranchId, Guid? UserId, string? FullName, string? Position, DateOnly? HireDate, ContractType? ContractType);
+public sealed record EmployeeRequest(
+    Guid? BranchId, Guid? UserId, string? FullName, string? Position, DateOnly? HireDate, ContractType? ContractType, decimal? BaseSalary = null, decimal? HourlyRate = null);
 
-public sealed record UpdateEmployeeRequest(string? FullName, string? Position, DateOnly? HireDate, ContractType? ContractType);
+/// <summary>PUT replaces the profile: leave <c>BaseSalary</c> / <c>HourlyRate</c> out (or null) to fall back to the brand pay rules.</summary>
+public sealed record UpdateEmployeeRequest(
+    string? FullName, string? Position, DateOnly? HireDate, ContractType? ContractType, decimal? BaseSalary = null, decimal? HourlyRate = null);
 
 public sealed record ChangeEmployeeStatusRequest(EmployeeStatus? Status);
 
 /// <summary>The bank fields are the salary account (see PUT /employees/{id}/bank-account).</summary>
 public sealed record EmployeeResponse(
     Guid Id, Guid BranchId, Guid UserId, string FullName, string Role, string? Position, DateOnly? HireDate, ContractType ContractType, EmployeeStatus Status,
-    string? BankName = null, string? BankAccountNumber = null, string? BankAccountName = null)
+    string? BankName = null, string? BankAccountNumber = null, string? BankAccountName = null, decimal? BaseSalary = null, decimal? HourlyRate = null)
 {
     public static EmployeeResponse From(Employee e) =>
-        new(e.Id, e.BranchId, e.UserId, e.FullName, e.Role, e.Position, e.HireDate, e.ContractType, e.Status, e.BankName, e.BankAccountNumber, e.BankAccountName);
+        new(e.Id, e.BranchId, e.UserId, e.FullName, e.Role, e.Position, e.HireDate, e.ContractType, e.Status, e.BankName, e.BankAccountNumber, e.BankAccountName, e.BaseSalary, e.HourlyRate);
 }
 
 public sealed record WorkShiftRequest(Guid? BranchId, string? Name, TimeOnly? StartTime, TimeOnly? EndTime);
@@ -112,6 +115,7 @@ public static class EmployeeEndpoints
         CommonRules.MaxLength(errors, "FullName", r.FullName, "Full name", 255);
         CommonRules.MaxLength(errors, "Position", r.Position, "Position", 50);
         CommonRules.RequiredEnum(errors, "ContractType", r.ContractType, "Contract type");
+        ValidatePay(errors, r.BaseSalary, r.HourlyRate);
         errors.ThrowIfAny();
 
         var tenantId = TenantScope.Require(user);
@@ -140,6 +144,7 @@ public static class EmployeeEndpoints
 
         var name = string.IsNullOrWhiteSpace(r.FullName) ? account.FullName : r.FullName;
         var employee = new Employee(tenantId, branchId, account.Id, name, account.Role, r.Position, r.HireDate, r.ContractType!.Value);
+        employee.SetPay(r.BaseSalary, r.HourlyRate);
         db.Employees.Add(employee);
         await db.SaveChangesAsync(ct);
         return Results.CreatedAtRoute("GetEmployee", new { id = employee.Id }, EmployeeResponse.From(employee));
@@ -152,12 +157,28 @@ public static class EmployeeEndpoints
         CommonRules.Required(errors, "FullName", r.FullName, "Full name", 255);
         CommonRules.MaxLength(errors, "Position", r.Position, "Position", 50);
         CommonRules.RequiredEnum(errors, "ContractType", r.ContractType, "Contract type");
+        ValidatePay(errors, r.BaseSalary, r.HourlyRate);
         errors.ThrowIfAny();
 
         var employee = await FindAsync(db, user, id, ct);
         employee.Update(r.FullName!, r.Position, r.HireDate, r.ContractType!.Value);
+        employee.SetPay(r.BaseSalary, r.HourlyRate);
         await db.SaveChangesAsync(ct);
         return EmployeeResponse.From(employee);
+    }
+
+    /// <summary>The employee's own pay: a monthly base salary (full-time) or an hourly rate (part-time), whole VND, or empty to use the brand pay rules.</summary>
+    private static void ValidatePay(ValidationErrors errors, decimal? baseSalary, decimal? hourlyRate)
+    {
+        if (baseSalary is { } salary && (salary <= 0 || salary > Employee.BaseSalaryMax || salary != decimal.Truncate(salary)))
+        {
+            errors.Add("BaseSalary", $"The base salary is a whole number of VND from 1 to {Employee.BaseSalaryMax:N0}.");
+        }
+
+        if (hourlyRate is { } rate && (rate <= 0 || rate > Employee.HourlyRateMax))
+        {
+            errors.Add("HourlyRate", $"The hourly rate is above 0 and at most {Employee.HourlyRateMax:N0} VND.");
+        }
     }
 
     private static async Task<EmployeeResponse> ChangeStatusAsync(

@@ -13,109 +13,43 @@ namespace AICOS.WorkforceScheduling.Api.Features.Payroll;
 
 /// <summary>PUT /pay-rules: the whole rule set of the brand. Rates are VND.</summary>
 public sealed record PayRuleRequest(
-    decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate, decimal? OvertimeAfterHours, decimal? OvertimeMultiplier);
+    decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate, decimal? OvertimeAfterHours, decimal? OvertimeMultiplier,
+    int? StandardWorkingDays = null, decimal? SundayOvertimeMultiplier = null, bool? InsuranceEnabled = null, decimal? InsuranceRate = null, decimal? FullTimeAllowance = null, bool? AllowanceProrated = null);
 
 /// <summary><see cref="IsConfigured"/> is false until the Brand Admin saves the rules for the first time.</summary>
 public sealed record PayRuleResponse(
-    bool IsConfigured, decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate, decimal? OvertimeAfterHours, decimal? OvertimeMultiplier)
+    bool IsConfigured, decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate, decimal? OvertimeAfterHours, decimal? OvertimeMultiplier,
+    int? StandardWorkingDays = null, decimal? SundayOvertimeMultiplier = null, bool? InsuranceEnabled = null, decimal? InsuranceRate = null, decimal? FullTimeAllowance = null, bool? AllowanceProrated = null)
 {
     public static PayRuleResponse From(PayRule r) =>
-        new(true, r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate, r.OvertimeAfterHours, r.OvertimeMultiplier);
+        new(true, r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate, r.OvertimeAfterHours, r.OvertimeMultiplier,
+            r.StandardWorkingDays, r.SundayOvertimeMultiplier, r.InsuranceEnabled, r.InsuranceRate, r.FullTimeAllowance, r.AllowanceProrated);
 }
-
-public sealed record PayrollLine(
-    Guid EmployeeId,
-    string EmployeeName,
-    Guid BranchId,
-    ContractType ContractType,
-    int WorkedDays,
-    double RegularHours,
-    double OvertimeHours,
-    double ReplacementHours,
-    int Absences,
-    int UnreviewedRecords,
-    decimal BasePay,
-    decimal OvertimePay,
-    decimal ReplacementPay,
-    decimal Adjustments,
-    decimal TotalPay);
 
 /// <summary>POST /payroll/adjustments. Amount is whole VND: positive adds to the pay, negative deducts.</summary>
-public sealed record PayrollAdjustmentRequest(Guid? EmployeeId, DateOnly? WorkDate, decimal? Amount, string? Reason);
+public sealed record PayrollAdjustmentRequest(Guid? EmployeeId, DateOnly? WorkDate, decimal? Amount, string? Reason, AdjustmentCategory? Category = null);
 
-public sealed record PayrollAdjustmentResponse(Guid Id, Guid EmployeeId, string EmployeeName, Guid BranchId, DateOnly WorkDate, decimal Amount, string Reason, DateTime CreatedAtUtc, Guid? CreatedBy)
+public sealed record PayrollAdjustmentResponse(
+    Guid Id, Guid EmployeeId, string EmployeeName, Guid BranchId, DateOnly WorkDate, decimal Amount, string Reason, DateTime CreatedAtUtc, Guid? CreatedBy,
+    AdjustmentCategory Category = AdjustmentCategory.Other)
 {
     public static PayrollAdjustmentResponse From(PayrollAdjustment a, string employeeName) =>
-        new(a.Id, a.EmployeeId, employeeName, a.BranchId, a.WorkDate, a.Amount, a.Reason, a.CreatedAtUtc, a.CreatedBy);
+        new(a.Id, a.EmployeeId, employeeName, a.BranchId, a.WorkDate, a.Amount, a.Reason, a.CreatedAtUtc, a.CreatedBy, a.Category);
 }
 
-public sealed record PayrollTotals(decimal BasePay, decimal OvertimePay, decimal ReplacementPay, decimal Adjustments, decimal TotalPay, int UnreviewedRecords);
+/// <summary>POST /payroll/paid-leave: one day of paid leave of a full-time employee.</summary>
+public sealed record PaidLeaveRequest(Guid? EmployeeId, DateOnly? Date, string? Reason);
+
+public sealed record PaidLeaveResponse(Guid Id, Guid EmployeeId, string EmployeeName, Guid BranchId, DateOnly Date, string Reason, DateTime CreatedAtUtc)
+{
+    public static PaidLeaveResponse From(PaidLeaveDay d, string employeeName) => new(d.Id, d.EmployeeId, employeeName, d.BranchId, d.Date, d.Reason, d.CreatedAtUtc);
+}
+
+public sealed record PayrollTotals(
+    decimal BasePay, decimal OvertimePay, decimal ReplacementPay, decimal Adjustments, decimal TotalPay, int UnreviewedRecords,
+    decimal Allowance = 0, decimal Bonus = 0, decimal InsuranceDeduction = 0, decimal Penalty = 0, decimal Advance = 0, decimal TotalIncome = 0, decimal TotalDeductions = 0);
 
 public sealed record PayrollSummaryResponse(DateOnly From, DateOnly To, Guid? BranchId, PayRuleResponse Rules, List<PayrollLine> Lines, PayrollTotals Totals);
-
-/// <summary>
-/// Pay calculation (BR-53), a pure function of the pay rules and the approved attendance records (BR-54). Full-time staff earn a day
-/// rate for each working day; part-time staff earn an hourly rate, with hours beyond the daily threshold multiplied; every hour of an
-/// approved replacement shift earns the replacement rate, whatever the contract type (BR-52). Unreviewed records are not paid and are counted.
-/// </summary>
-public static class PayrollCalculator
-{
-    public static PayrollLine Calculate(
-        Employee employee, IReadOnlyList<ShiftAssignment> records, PayRule rules, Func<ShiftAssignment, bool> hasEnded, decimal adjustments = 0)
-    {
-        var payable = records.Where(a => a.CountsForPayroll && !a.IsAbsent && a.WorkedHours > 0).ToList();
-        var regularByDate = payable.Where(a => !a.IsReplacement).GroupBy(a => a.WorkDate).ToDictionary(g => g.Key, g => g.Sum(a => a.WorkedHours));
-        var replacementHours = payable.Where(a => a.IsReplacement).Sum(a => a.WorkedHours);
-
-        var days = regularByDate.Count;
-        double regular = 0, overtime = 0;
-        decimal basePay, overtimePay;
-
-        // Hours beyond the daily threshold are overtime for everyone (BR-53, "applicable overtime requirements").
-        var threshold = (double)rules.OvertimeAfterHours;
-        foreach (var hours in regularByDate.Values)
-        {
-            regular += Math.Min(hours, threshold);
-            overtime += Math.Max(0, hours - threshold);
-        }
-
-        if (employee.ContractType == ContractType.FullTime)
-        {
-            // The day rate covers the first threshold hours of the day; overtime is paid at the hourly equivalent of that rate.
-            basePay = days * rules.FullTimeDayRate;
-            overtimePay = (decimal)overtime * (rules.FullTimeDayRate / rules.OvertimeAfterHours) * rules.OvertimeMultiplier;
-        }
-        else
-        {
-            basePay = (decimal)regular * rules.PartTimeHourRate;
-            overtimePay = (decimal)overtime * rules.PartTimeHourRate * rules.OvertimeMultiplier;
-        }
-
-        var replacementPay = (decimal)replacementHours * rules.ReplacementHourRate;
-        basePay = Money(basePay);
-        overtimePay = Money(overtimePay);
-        replacementPay = Money(replacementPay);
-
-        return new PayrollLine(
-            employee.Id,
-            employee.FullName,
-            employee.BranchId,
-            employee.ContractType,
-            days,
-            Math.Round(regular, 2),
-            Math.Round(overtime, 2),
-            Math.Round(replacementHours, 2),
-            records.Count(a => a.IsAbsent && a.ReviewStatus == AttendanceReviewStatus.Approved),
-            records.Count(a => ShiftAssignment.ActiveStatuses.Contains(a.Status) && a.ReviewStatus == AttendanceReviewStatus.Unreviewed && hasEnded(a)),
-            basePay,
-            overtimePay,
-            replacementPay,
-            adjustments,
-            basePay + overtimePay + replacementPay + adjustments);
-    }
-
-    private static decimal Money(decimal value) => Math.Round(value, 0, MidpointRounding.AwayFromZero);
-}
 
 /// <summary>
 /// UC-19 Configure Staff Pay Rules and UC-32 Review Payroll Summary and Export Work/Pay Records. Routes: /api/v1/workforce/pay-rules
@@ -139,6 +73,9 @@ public static class PayrollEndpoints
         payroll.MapGet("/adjustments", ListAdjustmentsAsync).RequireAuthorization(AicosPolicies.Management);
         payroll.MapPost("/adjustments", AddAdjustmentAsync).RequireAuthorization(AicosPolicies.Management);
         payroll.MapDelete("/adjustments/{id:guid}", RemoveAdjustmentAsync).RequireAuthorization(AicosPolicies.Management);
+        payroll.MapGet("/paid-leave", ListPaidLeaveAsync).RequireAuthorization(AicosPolicies.Management);
+        payroll.MapPost("/paid-leave", AddPaidLeaveAsync).RequireAuthorization(AicosPolicies.Management);
+        payroll.MapDelete("/paid-leave/{id:guid}", RemovePaidLeaveAsync).RequireAuthorization(AicosPolicies.Management);
     }
 
     // ------------------------------------------------------------------ pay rules
@@ -178,19 +115,50 @@ public static class PayrollEndpoints
             errors.Add("OvertimeMultiplier", "The overtime multiplier must be between 1 and 5.");
         }
 
+        if (r.StandardWorkingDays is < 1 or > 31)
+        {
+            errors.Add("StandardWorkingDays", "The standard working days of a month are between 1 and 31.");
+        }
+
+        if (r.SundayOvertimeMultiplier is < 1 or > 5)
+        {
+            errors.Add("SundayOvertimeMultiplier", "The Sunday overtime multiplier must be between 1 and 5.");
+        }
+
+        if (r.InsuranceRate is < 0 or > 0.5m)
+        {
+            errors.Add("InsuranceRate", "The insurance rate is between 0 and 0.5 (0.105 = 10.5%).");
+        }
+
+        if (r.FullTimeAllowance is { } fa && (fa is < 0 or > 100_000_000m || fa != decimal.Truncate(fa)))
+        {
+            errors.Add("FullTimeAllowance", "The monthly allowance is a whole number of VND from 0 to 100,000,000.");
+        }
+
         errors.ThrowIfAny();
 
         var tenantId = TenantScope.Require(user);
         var rule = await db.PayRules.FirstOrDefaultAsync(x => x.TenantId == tenantId, ct);
         var before = rule is null ? null : Snapshot(rule);
+        // The salary fields are optional: left out, an existing rule keeps its value and a new rule gets the default.
+        var standardDays = r.StandardWorkingDays ?? rule?.StandardWorkingDays ?? PayRule.DefaultStandardWorkingDays;
+        var sundayMultiplier = r.SundayOvertimeMultiplier ?? rule?.SundayOvertimeMultiplier ?? PayRule.DefaultSundayOvertimeMultiplier;
+        var insuranceEnabled = r.InsuranceEnabled ?? rule?.InsuranceEnabled ?? true;
+        var insuranceRate = r.InsuranceRate ?? rule?.InsuranceRate ?? PayRule.DefaultInsuranceRate;
+        var allowance = r.FullTimeAllowance ?? rule?.FullTimeAllowance ?? 0;
+        var prorated = r.AllowanceProrated ?? rule?.AllowanceProrated ?? false;
         if (rule is null)
         {
-            rule = new PayRule(tenantId, r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value, r.OvertimeAfterHours!.Value, r.OvertimeMultiplier!.Value);
+            rule = new PayRule(
+                tenantId, r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value, r.OvertimeAfterHours!.Value, r.OvertimeMultiplier!.Value,
+                standardDays, sundayMultiplier, insuranceEnabled, insuranceRate, allowance, prorated);
             db.PayRules.Add(rule);
         }
         else
         {
-            rule.Update(r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value, r.OvertimeAfterHours!.Value, r.OvertimeMultiplier!.Value);
+            rule.Update(
+                r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value, r.OvertimeAfterHours!.Value, r.OvertimeMultiplier!.Value,
+                standardDays, sundayMultiplier, insuranceEnabled, insuranceRate, allowance, prorated);
         }
 
         await db.SaveChangesAsync(ct);
@@ -202,6 +170,7 @@ public static class PayrollEndpoints
     private static object Snapshot(PayRule r) => new
     {
         r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate, r.OvertimeAfterHours, r.OvertimeMultiplier,
+        r.StandardWorkingDays, r.SundayOvertimeMultiplier, r.InsuranceEnabled, r.InsuranceRate, r.FullTimeAllowance, r.AllowanceProrated,
     };
 
     // ------------------------------------------------------------------ payroll
@@ -221,16 +190,21 @@ public static class PayrollEndpoints
         }
 
         var csv = new StringBuilder();
-        csv.AppendLine("Employee,Contract,Worked days,Regular hours,Overtime hours,Replacement hours,Absences,Unreviewed records,Base pay,Overtime pay,Replacement pay,Adjustments,Total pay");
+        csv.AppendLine(
+            "Employee,Contract,Worked days,Paid leave days,Paid days,Regular hours,Overtime hours,Replacement hours,Absences,Unreviewed records,Base pay,Overtime pay,Replacement pay,"
+            + "Allowance,Bonus,Insurance deduction,Penalty,Advance,Adjustments,Total income,Total deductions,Total pay");
         foreach (var l in summary.Lines)
         {
             csv.AppendLine(string.Join(',',
-                Escape(l.EmployeeName), l.ContractType, l.WorkedDays, Number(l.RegularHours), Number(l.OvertimeHours), Number(l.ReplacementHours),
-                l.Absences, l.UnreviewedRecords, Number(l.BasePay), Number(l.OvertimePay), Number(l.ReplacementPay), Number(l.Adjustments), Number(l.TotalPay)));
+                Escape(l.EmployeeName), l.ContractType, l.WorkedDays, l.PaidLeaveDays, l.PaidDays, Number(l.RegularHours), Number(l.OvertimeHours), Number(l.ReplacementHours),
+                l.Absences, l.UnreviewedRecords, Number(l.BasePay), Number(l.OvertimePay), Number(l.ReplacementPay), Number(l.Allowance), Number(l.Bonus),
+                Number(l.InsuranceDeduction), Number(l.Penalty), Number(l.Advance), Number(l.Adjustments), Number(l.TotalIncome), Number(l.TotalDeductions), Number(l.TotalPay)));
         }
 
-        csv.AppendLine(string.Join(',', "TOTAL", "", "", "", "", "", "", summary.Totals.UnreviewedRecords, Number(summary.Totals.BasePay), Number(summary.Totals.OvertimePay),
-            Number(summary.Totals.ReplacementPay), Number(summary.Totals.Adjustments), Number(summary.Totals.TotalPay)));
+        var t = summary.Totals;
+        csv.AppendLine(string.Join(',', "TOTAL", "", "", "", "", "", "", "", "", t.UnreviewedRecords, Number(t.BasePay), Number(t.OvertimePay), Number(t.ReplacementPay),
+            Number(t.Allowance), Number(t.Bonus), Number(t.InsuranceDeduction), Number(t.Penalty), Number(t.Advance), Number(t.Adjustments), Number(t.TotalIncome),
+            Number(t.TotalDeductions), Number(t.TotalPay)));
 
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
         return Results.File(bytes, "text/csv; charset=utf-8", $"payroll-{summary.From:yyyyMMdd}-{summary.To:yyyyMMdd}.csv");
@@ -274,17 +248,28 @@ public static class PayrollEndpoints
         }
 
         var adjustments = await adjustmentQuery.ToListAsync(ct);
-        var employeeIds = assignments.Select(a => a.EmployeeId).Concat(adjustments.Select(a => a.EmployeeId)).Distinct().ToList();
+        var leaveQuery = db.PaidLeaveDays.AsNoTracking().Where(d => d.TenantId == tenantId && d.Date >= from && d.Date <= to);
+        if (branch is not null)
+        {
+            leaveQuery = leaveQuery.Where(d => d.BranchId == branch);
+        }
+
+        var leaves = await leaveQuery.ToListAsync(ct);
+        var employeeIds = assignments.Select(a => a.EmployeeId).Concat(adjustments.Select(a => a.EmployeeId)).Concat(leaves.Select(d => d.EmployeeId)).Distinct().ToList();
         var employees = await db.Employees.AsNoTracking().Where(e => employeeIds.Contains(e.Id) && e.Role != ManagerRole).ToListAsync(ct);
         var now = shop.UtcNow;
 
         var lines = employees
-            .Select(e => PayrollCalculator.Calculate(e, assignments.Where(a => a.EmployeeId == e.Id).ToList(), rules, a => shop.ToUtc(a.WorkDate, a.EndTime) <= now, adjustments.Where(x => x.EmployeeId == e.Id).Sum(x => x.Amount)))
+            .Select(e => PayrollCalculator.Calculate(
+                e, assignments.Where(a => a.EmployeeId == e.Id).ToList(), rules, a => shop.ToUtc(a.WorkDate, a.EndTime) <= now,
+                adjustmentItems: adjustments.Where(x => x.EmployeeId == e.Id).ToList(), paidLeaveDates: leaves.Where(d => d.EmployeeId == e.Id).Select(d => d.Date).ToList()))
             .OrderBy(l => l.EmployeeName)
             .ToList();
 
         var totals = new PayrollTotals(
-            lines.Sum(l => l.BasePay), lines.Sum(l => l.OvertimePay), lines.Sum(l => l.ReplacementPay), lines.Sum(l => l.Adjustments), lines.Sum(l => l.TotalPay), lines.Sum(l => l.UnreviewedRecords));
+            lines.Sum(l => l.BasePay), lines.Sum(l => l.OvertimePay), lines.Sum(l => l.ReplacementPay), lines.Sum(l => l.Adjustments), lines.Sum(l => l.TotalPay), lines.Sum(l => l.UnreviewedRecords),
+            lines.Sum(l => l.Allowance), lines.Sum(l => l.Bonus), lines.Sum(l => l.InsuranceDeduction), lines.Sum(l => l.Penalty), lines.Sum(l => l.Advance),
+            lines.Sum(l => l.TotalIncome), lines.Sum(l => l.TotalDeductions));
         return new PayrollSummaryResponse(from!.Value, to!.Value, branch, PayRuleResponse.From(rules), lines, totals);
     }
 
@@ -378,6 +363,15 @@ public static class PayrollEndpoints
         {
             errors.Add("Amount", $"Amount is a whole number of VND, not 0, and at most {MaxAdjustment:N0} up or down.");
         }
+        else if (!PayrollAdjustment.SignFits(r.Category ?? AdjustmentCategory.Other, r.Amount.Value))
+        {
+            errors.Add("Amount", "A bonus or allowance is a positive amount; a penalty or advance is a negative amount.");
+        }
+
+        if (r.Category is not null && !Enum.IsDefined(r.Category.Value))
+        {
+            errors.Add("Category", "Category is Bonus, Penalty, Advance, Allowance or Other.");
+        }
 
         errors.ThrowIfAny();
 
@@ -393,7 +387,7 @@ public static class PayrollEndpoints
         PayrollPeriodEndpoints.EnsureManagerPaysStaff(user);
         await PayrollLock.EnsureOpenAsync(db, tenantId, employee.BranchId, r.WorkDate!.Value, ct);
 
-        var adjustment = new PayrollAdjustment(tenantId, employee.BranchId, employee.Id, r.WorkDate!.Value, r.Amount!.Value, r.Reason!.Trim());
+        var adjustment = new PayrollAdjustment(tenantId, employee.BranchId, employee.Id, r.WorkDate!.Value, r.Amount!.Value, r.Reason!.Trim(), r.Category ?? AdjustmentCategory.Other);
         db.PayrollAdjustments.Add(adjustment);
         await db.SaveChangesAsync(ct);
         await AuditTrail.PublishAsync(
@@ -418,7 +412,85 @@ public static class PayrollEndpoints
         return Results.NoContent();
     }
 
-    private static object AdjustmentSnapshot(PayrollAdjustment a) => new { a.EmployeeId, a.BranchId, a.WorkDate, a.Amount, a.Reason };
+    private static object AdjustmentSnapshot(PayrollAdjustment a) => new { a.EmployeeId, a.BranchId, a.WorkDate, a.Amount, a.Reason, Category = a.Category.ToString() };
+
+    // ------------------------------------------------------------------ paid leave days
+    private static async Task<List<PaidLeaveResponse>> ListPaidLeaveAsync(
+        WorkforceSchedulingDbContext db, ICurrentUser user, IBranchDirectory directory, Guid? branchId, Guid? employeeId, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        ValidatePeriod(from, to);
+        var tenantId = TenantScope.Require(user);
+        var branch = await WorkforceScope.FilterAsync(user, directory, branchId, ct);
+        var query = db.PaidLeaveDays.AsNoTracking().Where(d => d.TenantId == tenantId && d.Date >= from && d.Date <= to);
+        if (branch is not null)
+        {
+            query = query.Where(d => d.BranchId == branch);
+        }
+
+        if (employeeId is not null)
+        {
+            query = query.Where(d => d.EmployeeId == employeeId);
+        }
+
+        var rows = await query.OrderBy(d => d.Date).ThenBy(d => d.CreatedAtUtc).ToListAsync(ct);
+        var ids = rows.Select(d => d.EmployeeId).Distinct().ToList();
+        var names = await db.Employees.AsNoTracking().Where(e => ids.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.FullName, ct);
+        return rows.Select(d => PaidLeaveResponse.From(d, names.GetValueOrDefault(d.EmployeeId, "?"))).ToList();
+    }
+
+    /// <summary>A day of paid leave of a full-time employee of the manager's branch. Counts as a paid working day of the period that covers the date. Audited.</summary>
+    private static async Task<IResult> AddPaidLeaveAsync(
+        PaidLeaveRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, IEventBus bus, ILoggerFactory loggers, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.RequiredId(errors, "EmployeeId", r.EmployeeId, "Employee");
+        CommonRules.Required(errors, "Reason", r.Reason, "Reason", PaidLeaveDay.ReasonMaxLength);
+        if (r.Date is null)
+        {
+            errors.Add("Date", "Date is required (yyyy-MM-dd).");
+        }
+
+        errors.ThrowIfAny();
+
+        var tenantId = TenantScope.Require(user);
+        var employee = await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == r.EmployeeId && e.TenantId == tenantId, ct)
+            ?? throw new NotFoundException("Employee", r.EmployeeId!);
+        BranchAccess.EnsureCanAccess(user, employee.BranchId);
+        PayrollPeriodEndpoints.EnsureManagerPaysStaff(user);
+        if (employee.IsManager || employee.ContractType != ContractType.FullTime)
+        {
+            throw new BusinessRuleException("payroll.paid_leave_full_time_only", "Paid leave days are for full-time employees only.");
+        }
+
+        await PayrollLock.EnsureOpenAsync(db, tenantId, employee.BranchId, r.Date!.Value, ct);
+        if (await db.PaidLeaveDays.AnyAsync(d => d.EmployeeId == employee.Id && d.Date == r.Date, ct))
+        {
+            throw new ConflictException("This employee already has a paid leave day on that date.", "payroll.paid_leave_duplicate");
+        }
+
+        var day = new PaidLeaveDay(tenantId, employee.BranchId, employee.Id, r.Date!.Value, r.Reason!.Trim());
+        db.PaidLeaveDays.Add(day);
+        await db.SaveChangesAsync(ct);
+        await AuditTrail.PublishAsync(
+            bus, user, loggers.CreateLogger("AICOS.Workforce.Payroll"), tenantId, "paid_leave.added", "PaidLeaveDay", day.Id, null, new { day.EmployeeId, day.BranchId, day.Date, day.Reason });
+        return Results.Created($"/api/v1/workforce/payroll/paid-leave/{day.Id}", PaidLeaveResponse.From(day, employee.FullName));
+    }
+
+    private static async Task<IResult> RemovePaidLeaveAsync(
+        Guid id, WorkforceSchedulingDbContext db, ICurrentUser user, IEventBus bus, ILoggerFactory loggers, CancellationToken ct)
+    {
+        var tenantId = TenantScope.Require(user);
+        var day = await db.PaidLeaveDays.FirstOrDefaultAsync(d => d.Id == id && d.TenantId == tenantId, ct) ?? throw new NotFoundException("Paid leave day", id);
+        BranchAccess.EnsureCanAccess(user, day.BranchId);
+        PayrollPeriodEndpoints.EnsureManagerPaysStaff(user);
+        await PayrollLock.EnsureOpenAsync(db, tenantId, day.BranchId, day.Date, ct);
+
+        var before = new { day.EmployeeId, day.BranchId, day.Date, day.Reason };
+        db.PaidLeaveDays.Remove(day);
+        await db.SaveChangesAsync(ct);
+        await AuditTrail.PublishAsync(bus, user, loggers.CreateLogger("AICOS.Workforce.Payroll"), tenantId, "paid_leave.removed", "PaidLeaveDay", id, before);
+        return Results.NoContent();
+    }
 
     private const decimal MaxAdjustment = 50_000_000m;
 
