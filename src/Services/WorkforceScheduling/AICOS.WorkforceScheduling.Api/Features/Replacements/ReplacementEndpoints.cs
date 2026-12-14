@@ -109,6 +109,14 @@ public static class ReplacementEndpoints
         }
 
         var items = await query.OrderBy(r => r.WorkDate).ThenBy(r => r.StartTime).Take(200).ToListAsync(ct);
+        if (!isManager)
+        {
+            // Staff only see the shifts of colleagues with the same role (a Barista cannot take a Cashier's shift).
+            var myRole = (await EmployeeLookup.CurrentAsync(db, user, ct)).Role;
+            var roles = await RequiredRolesAsync(db, items, ct);
+            items = items.Where(i => !roles.TryGetValue(i.Id, out var role) || role == myRole).ToList();
+        }
+
         return await MapAsync(db, user, items, ct);
     }
 
@@ -272,6 +280,8 @@ public static class ReplacementEndpoints
             throw new BusinessRuleException("replacement.employee_inactive", "The employee is inactive.");
         }
 
+        await EnsureSameRoleAsync(db, replacement, employee, ct);
+
         // The employee may have been scheduled elsewhere since registering.
         await ScheduleEndpoints.EnsureCanWorkAsync(db, config, employee.Id, replacement.WorkDate, replacement.StartTime, replacement.EndTime, null, ct);
 
@@ -350,6 +360,7 @@ public static class ReplacementEndpoints
         }
 
         EnsureNotOver(replacement.WorkDate, replacement.EndTime, shop);
+        await EnsureSameRoleAsync(db, replacement, me, ct);
         if (replacement.OriginalAssignmentId is { } originalId
             && await db.ShiftAssignments.AnyAsync(a => a.Id == originalId && a.EmployeeId == me.Id, ct))
         {
@@ -412,6 +423,35 @@ public static class ReplacementEndpoints
     }
 
     // ------------------------------------------------------------------ helpers
+    /// <summary>The role (Barista or Cashier) of the employee whose shift is replaced. Extra shifts with nobody to replace have no required role.</summary>
+    private static async Task<Dictionary<Guid, string>> RequiredRolesAsync(
+        WorkforceSchedulingDbContext db, IReadOnlyList<ReplacementShift> items, CancellationToken ct)
+    {
+        var originalIds = items.Where(i => i.OriginalAssignmentId != null).Select(i => i.OriginalAssignmentId!.Value).Distinct().ToList();
+        var owners = await db.ShiftAssignments.AsNoTracking().Where(a => originalIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.EmployeeId, ct);
+        var roles = await db.Employees.AsNoTracking().Where(e => owners.Values.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Role, ct);
+        var result = new Dictionary<Guid, string>();
+        foreach (var item in items)
+        {
+            if (item.OriginalAssignmentId is { } oid && owners.TryGetValue(oid, out var owner) && roles.TryGetValue(owner, out var role))
+            {
+                result[item.Id] = role;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>A shift can only be swapped or taken over by an employee with the same role as the one it belongs to.</summary>
+    private static async Task EnsureSameRoleAsync(WorkforceSchedulingDbContext db, ReplacementShift replacement, Employee candidate, CancellationToken ct)
+    {
+        var roles = await RequiredRolesAsync(db, [replacement], ct);
+        if (roles.TryGetValue(replacement.Id, out var required) && required != candidate.Role)
+        {
+            throw new BusinessRuleException("replacement.role_mismatch", $"Only an employee with the role {required} can take over this shift.");
+        }
+    }
+
     private static void EnsureNotOver(DateOnly workDate, TimeOnly endTime, ShopClock shop)
     {
         if (shop.ToUtc(workDate, endTime) <= shop.UtcNow)
