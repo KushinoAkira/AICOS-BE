@@ -225,6 +225,62 @@ public sealed class AuthEndpointsTests : IDisposable
         (await ErrorCodeAsync(staff)).Should().Be("auth.google_not_allowed");
     }
 
+    // ------------------------------------------------------------------ phone number + SMS code
+    [Fact]
+    public async Task Phone_creates_a_customer_without_email_or_password_and_signs_the_same_number_in_again()
+    {
+        _factory.Phone.Accept("sms-token", new PhoneIdentity("fb-1", "+84912345678"));
+
+        var first = await PhoneAsync("sms-token", "Lan Phone");
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        var auth = (await first.Content.ReadFromJsonAsync<AuthResponse>(Json))!;
+        (auth.User.FullName, auth.User.Role, auth.User.Phone).Should().Be(("Lan Phone", AicosRoles.Customer, "0912345678"));
+        auth.User.Email.Should().EndWith("@phone.aicos.invalid");
+        _factory.Emails.Messages.Should().BeEmpty();
+
+        var again = (await (await PhoneAsync("sms-token", null)).Content.ReadFromJsonAsync<AuthResponse>(Json))!;
+        again.User.Id.Should().Be(auth.User.Id);
+        again.User.FullName.Should().Be("Lan Phone");
+    }
+
+    [Fact]
+    public async Task Phone_without_a_name_gets_a_default_one()
+    {
+        _factory.Phone.Accept("noname", new PhoneIdentity("fb-2", "+84987654321"));
+
+        var auth = (await (await PhoneAsync("noname", null)).Content.ReadFromJsonAsync<AuthResponse>(Json))!;
+
+        auth.User.FullName.Should().Be("Khách 4321");
+    }
+
+    [Fact]
+    public async Task Phone_refuses_a_bad_token_and_never_signs_in_a_staff_account_with_that_number()
+    {
+        var bad = await PhoneAsync("unknown-token", null);
+        bad.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await ErrorCodeAsync(bad)).Should().Be("auth.phone_invalid_token");
+
+        var branch = await CreateBranchAsync();
+        using (var admin = _factory.CreateClientAs(AicosRoles.BrandAdmin))
+        {
+            (await admin.PostAsJsonAsync("/api/v1/identity/users",
+                new CreateUserRequest("Staff Phone", "staffphone@example.com", null, "0909000111", Password, AicosRoles.Cashier, branch.Id), Json))
+                .EnsureSuccessStatusCode();
+        }
+
+        _factory.Phone.Accept("staff-number", new PhoneIdentity("fb-3", "+84909000111"));
+        var auth = (await (await PhoneAsync("staff-number", null)).Content.ReadFromJsonAsync<AuthResponse>(Json))!;
+
+        auth.User.Role.Should().Be(AicosRoles.Customer);
+        auth.User.Email.Should().NotBe("staffphone@example.com");
+    }
+
+    [Theory]
+    [InlineData("+84912345678", "0912345678", "+84912345678")]
+    [InlineData("+14155550100", "+14155550100", "+14155550100")]
+    public void Phone_forms_cover_local_and_international_vietnamese_numbers(string e164, string local, string international) =>
+        SignUpEndpoints.PhoneForms(e164).Should().Be((local, international));
+
     // ------------------------------------------------------------------ choosing a brand
     [Fact]
     public async Task Choosing_a_brand_puts_it_in_the_token_creates_the_profile_and_survives_a_refresh()
@@ -620,6 +676,9 @@ public sealed class AuthEndpointsTests : IDisposable
 
     private Task<HttpResponseMessage> GoogleAsync(string idToken) =>
         _anonymous.PostAsJsonAsync($"{Auth}/google", new GoogleLoginRequest(idToken), Json);
+
+    private Task<HttpResponseMessage> PhoneAsync(string idToken, string? fullName) =>
+        _anonymous.PostAsJsonAsync($"{Auth}/phone", new PhoneLoginRequest(idToken, fullName), Json);
 
     private static async Task<AuthResponse> SelectBrandAsync(HttpClient client, string refreshToken, string code)
     {

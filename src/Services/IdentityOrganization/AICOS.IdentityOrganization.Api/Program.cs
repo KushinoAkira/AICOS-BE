@@ -43,6 +43,9 @@ builder.Services.AddAicosEmail(builder.Configuration);
 builder.Services.Configure<GoogleAuthOptions>(builder.Configuration.GetSection(GoogleAuthOptions.SectionName));
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<IGoogleTokenVerifier, GoogleTokenVerifier>(c => c.Timeout = TimeSpan.FromSeconds(10));
+// Sign in with a phone number + SMS code: Firebase sends the code; Firebase:ProjectId (Firebase__ProjectId) names the project whose tokens are accepted.
+builder.Services.Configure<FirebaseAuthOptions>(builder.Configuration.GetSection(FirebaseAuthOptions.SectionName));
+builder.Services.AddHttpClient<IPhoneTokenVerifier, FirebasePhoneVerifier>(c => c.Timeout = TimeSpan.FromSeconds(10));
 // The shift plan of Workforce decides which branches a staff member may sign in at (BR-05 / BR-12).
 builder.Services.AddAicosServiceClient<IWorkforceDirectory, HttpWorkforceDirectory>(builder.Configuration, "Workforce");
 

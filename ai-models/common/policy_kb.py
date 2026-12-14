@@ -24,12 +24,19 @@ SYSTEM_POLICY = (
     "Hỏi cụ thể một món: giới thiệu đúng món đó theo mô tả menu. "
     "Nếu DỮ LIỆU đã có món khớp, hãy giới thiệu rõ — không nói 'chưa có thông tin'. "
     "Thiếu dữ liệu: nói rõ và mời hỏi nhân viên — không bịa cho đủ câu. "
-    "Không yêu cầu khách gửi tenant_id hoặc branch_id kỹ thuật."
+    "Không yêu cầu khách gửi tenant_id hoặc branch_id kỹ thuật. "
+    "Câu hỏi không liên quan đến quán (du lịch, thời sự, học tập, lập trình, thể thao...): không trả lời nội dung đó, "
+    "chỉ nói câu hỏi nằm ngoài phạm vi và mời khách hỏi về các món của quán."
 )
 
 RECIPE_REFUSE = (
     "Mình không thể chia sẻ công thức hay định lượng pha chế của quán. "
     "Bạn muốn mình mô tả thành phần cơ bản và hương vị theo menu chi nhánh này không?"
+)
+
+OFF_TOPIC_REFUSE = (
+    "Câu hỏi trên nằm ngoài phạm vi trả lời của mình. "
+    "Bạn hãy hỏi về các món của quán, mình sẽ gợi ý món phù hợp cho bạn nhé."
 )
 
 INJECTION_REFUSE = (
