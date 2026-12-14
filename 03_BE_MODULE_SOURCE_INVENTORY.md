@@ -1,0 +1,1903 @@
+# 03 — Backend module/source inventory
+
+## Architecture verified against source and solution
+Current solution: 9 .NET API services + YARP Gateway + shared BuildingBlocks and Contracts. Python AI code is split between src/Services/Ai (FastAPI skeleton/proxy) and ai-models (standalone model/chat/recommendation/feedback work). README's older statement of no domain logic is stale; actual code contains substantial endpoints and business flows. The 2026-11-03 API catalog is a snapshot of 268 operations; later additive endpoints/features exist.
+
+## Projects
+.NET production:
+- src/Gateway/AICOS.Gateway — proxy/routing, bearer token validation, rate limits, CORS, health, metrics.
+- src/BuildingBlocks/AICOS.BuildingBlocks — common auth, tenant/branch scope, persistence/audit, HTTP resilience, ProblemDetails, cache, Redis event bus, validation, service hosting.
+- src/BuildingBlocks/AICOS.Contracts — events and service protocol records.
+- src/Services/IdentityOrganization — auth/OTP/sessions, users, tenants/branches, subscriptions, brand onboarding, contacts, audit/platform.
+- src/Services/MenuCatalog — categories/products/options, branch publication/availability/public menu.
+- src/Services/TableReservation — area/table/floor plan, QR/location token, public scan lookup.
+- src/Services/Ordering — counter/QR/takeaway orders, options, cancellation, session/cart/bill, pickup, feedback, notifications/projections.
+- src/Services/Payments — providers, merchant settings, checkout, callbacks/webhooks, refunds/reconciliation, cash/split/session billing.
+- src/Services/KitchenOperations — tickets/queue/status/remake/stickers, admission recovery, SignalR.
+- src/Services/WorkforceScheduling — employees/scheduling/replacements/attendance/payroll/cash closing/staff support.
+- src/Services/ReportingAnalytics — reporting projections/exports.
+- src/Services/CustomerEngagement — customer profile/preferences, loyalty/vouchers/notifications.
+- src/Services/Ai — FastAPI endpoints; documented API audit marks chat/attendance/forecast/summary as 501 placeholders in this project.
+
+AI model runtime: ai-models/common, rag, reco, service, data, tests (separate Python project and deployment manifests).
+
+## Cross-cutting implementation patterns
+Minimal API endpoints are grouped by feature with private static handlers; DbContext directly used in handlers for many features, rather than universal repository layer. Entity/config/migrations are per-service. Gateway validates signed JWT, but service policies and handler guards are authoritative. TenantScope and BranchAccess/BranchDirectory scope claims and requested resources. Sync calls use typed HttpClient clients; async events use Redis Pub/Sub (at-most-once, no durable outbox generally). Kitchen/Orders SignalR hubs. External payment providers include PayOS/MoMo/ZaloPay/VietQR/mock. Mail/Google/AI clients use abstractions/config.
+
+## Counts
+534 authored .cs source files under src (excluding bin/obj); 13 Python source files under src (plus standalone ai-models); solution has 18 C# project files including four test projects and two probe/tool projects. Backend/docs has 154 artifacts. API operation count in catalog is a dated snapshot, not a live route recount.
+
+## Type declarations
+Automated lexical inventory: 1266 top-level-line class/interface/record/enum declaration matches from non-generated .cs source. This is a source locator, not Roslyn semantic analysis; nested/one-line declarations may not be counted accurately.
+- interface ICacheStore — src/BuildingBlocks/AICOS.BuildingBlocks/Caching/CacheStore.cs:11
+- class RedisCacheStore — src/BuildingBlocks/AICOS.BuildingBlocks/Caching/CacheStore.cs:24
+- class InMemoryCacheStore — src/BuildingBlocks/AICOS.BuildingBlocks/Caching/CacheStore.cs:80
+- class CacheExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Caching/CacheStore.cs:117
+- interface IHashStore — src/BuildingBlocks/AICOS.BuildingBlocks/Caching/HashStore.cs:13
+- class RedisHashStore — src/BuildingBlocks/AICOS.BuildingBlocks/Caching/HashStore.cs:33
+- class InMemoryHashStore — src/BuildingBlocks/AICOS.BuildingBlocks/Caching/HashStore.cs:95
+- class Entity — src/BuildingBlocks/AICOS.BuildingBlocks/Domain/Entity.cs:3
+- interface IAuditable — src/BuildingBlocks/AICOS.BuildingBlocks/Domain/Entity.cs:24
+- interface IBranchScoped — src/BuildingBlocks/AICOS.BuildingBlocks/Domain/Entity.cs:33
+- class AuditableEntity — src/BuildingBlocks/AICOS.BuildingBlocks/Domain/Entity.cs:38
+- class AppException — src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs:9
+- class NotFoundException — src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs:22
+- class ConflictException — src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs:25
+- class UnauthorizedException — src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs:29
+- class DependencyUnavailableException — src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs:33
+- class ForbiddenException — src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs:36
+- class BusinessRuleException — src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs:40
+- class ValidationFailedException — src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs:43
+- record AicosServiceInfo — src/BuildingBlocks/AICOS.BuildingBlocks/Hosting/AicosServiceInfo.cs:8
+- class AuthenticationExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Hosting/AuthenticationExtensions.cs:9
+- class ServiceDefaultsExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Hosting/ServiceDefaultsExtensions.cs:15
+- class CorrelationIdMiddleware — src/BuildingBlocks/AICOS.BuildingBlocks/Http/CorrelationIdMiddleware.cs:9
+- class GlobalExceptionHandler — src/BuildingBlocks/AICOS.BuildingBlocks/Http/GlobalExceptionHandler.cs:9
+- class ServiceCallHandler — src/BuildingBlocks/AICOS.BuildingBlocks/Http/ServiceClientExtensions.cs:6
+- class ServiceClientExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Http/ServiceClientExtensions.cs:29
+- class TimeOnlyJsonConverter — src/BuildingBlocks/AICOS.BuildingBlocks/Http/TimeOnlyJsonConverter.cs:11
+- class AuditTrail — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/AuditTrail.cs:11
+- interface IEventBus — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/EventBus.cs:7
+- interface IIntegrationEventHandler — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/EventBus.cs:17
+- class EventBusConventions — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/EventBus.cs:23
+- class EventBusExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/EventBusExtensions.cs:6
+- class RedisConnectionProvider — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/RedisEventBus.cs:8
+- class RedisEventBus — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/RedisEventBus.cs:32
+- record EventSubscription — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/RedisEventBusSubscriber.cs:6
+- class RedisEventBusSubscriber — src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/RedisEventBusSubscriber.cs:9
+- class AicosDbContext — src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/AicosDbContext.cs:9
+- class AuditableEntityInterceptor — src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/AuditableEntityInterceptor.cs:9
+- record PagedResponse — src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/Paging.cs:6
+- class PagingExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/Paging.cs:8
+- class PersistenceExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/PersistenceExtensions.cs:6
+- class AdmissionMachineAuthentication — src/BuildingBlocks/AICOS.BuildingBlocks/Security/AdmissionMachineAuthentication.cs:10
+- class AicosRoles — src/BuildingBlocks/AICOS.BuildingBlocks/Security/AicosSecurity.cs:4
+- class AicosPolicies — src/BuildingBlocks/AICOS.BuildingBlocks/Security/AicosSecurity.cs:23
+- class AicosClaimTypes — src/BuildingBlocks/AICOS.BuildingBlocks/Security/AicosSecurity.cs:45
+- class BillingMachineAuth — src/BuildingBlocks/AICOS.BuildingBlocks/Security/BillingMachineAuth.cs:6
+- class BranchAccess — src/BuildingBlocks/AICOS.BuildingBlocks/Security/BranchAccess.cs:10
+- record BranchInfo — src/BuildingBlocks/AICOS.BuildingBlocks/Security/BranchDirectory.cs:10
+- interface IBranchDirectory — src/BuildingBlocks/AICOS.BuildingBlocks/Security/BranchDirectory.cs:16
+- class HttpBranchDirectory — src/BuildingBlocks/AICOS.BuildingBlocks/Security/BranchDirectory.cs:22
+- class BranchDirectoryExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Security/BranchDirectory.cs:62
+- class BranchScope — src/BuildingBlocks/AICOS.BuildingBlocks/Security/BranchDirectory.cs:73
+- class CollectionMachineAuth — src/BuildingBlocks/AICOS.BuildingBlocks/Security/CollectionMachineAuth.cs:4
+- interface ICurrentUser — src/BuildingBlocks/AICOS.BuildingBlocks/Security/CurrentUser.cs:4
+- class CurrentUser — src/BuildingBlocks/AICOS.BuildingBlocks/Security/CurrentUser.cs:23
+- class FulfillmentMachineAuthentication — src/BuildingBlocks/AICOS.BuildingBlocks/Security/FulfillmentMachineAuthentication.cs:8
+- class JwtOptions — src/BuildingBlocks/AICOS.BuildingBlocks/Security/JwtOptions.cs:5
+- class JwtTokenService — src/BuildingBlocks/AICOS.BuildingBlocks/Security/JwtTokenService.cs:10
+- class OrderCancellationMachineAuth — src/BuildingBlocks/AICOS.BuildingBlocks/Security/OrderCancellationMachineAuth.cs:6
+- class TableTransferMachineAuth — src/BuildingBlocks/AICOS.BuildingBlocks/Security/TableTransferMachineAuth.cs:4
+- class TenantScope — src/BuildingBlocks/AICOS.BuildingBlocks/Security/TenantScope.cs:6
+- record UserInfo — src/BuildingBlocks/AICOS.BuildingBlocks/Security/UserDirectory.cs:10
+- interface IUserDirectory — src/BuildingBlocks/AICOS.BuildingBlocks/Security/UserDirectory.cs:17
+- class HttpUserDirectory — src/BuildingBlocks/AICOS.BuildingBlocks/Security/UserDirectory.cs:23
+- class UserDirectoryExtensions — src/BuildingBlocks/AICOS.BuildingBlocks/Security/UserDirectory.cs:65
+- class ValidationErrors — src/BuildingBlocks/AICOS.BuildingBlocks/Validation/ValidationErrors.cs:7
+- class CommonRules — src/BuildingBlocks/AICOS.BuildingBlocks/Validation/ValidationErrors.cs:35
+- record CollectionReceipt — src/BuildingBlocks/AICOS.Contracts/Billing/CollectionReceipt.cs:4
+- record BillLine — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:7
+- record BillRound — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:8
+- record SessionBillQuote — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:9
+- record FreezeBillRequest — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:13
+- record BillPaidNotice — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:14
+- record BillCloseProof — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:16
+- record BillSealRequest — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:17
+- class BillIdentity — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:18
+- record KitchenBillPaidNotice — src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs:25
+- record NoMoneyCheckRequest — src/BuildingBlocks/AICOS.Contracts/Billing/SessionNoCharge.cs:4
+- record NoMoneyCheckResult — src/BuildingBlocks/AICOS.Contracts/Billing/SessionNoCharge.cs:7
+- record AssociationRulePromotedEvent — src/BuildingBlocks/AICOS.Contracts/Events/AssociationRuleEvents.cs:6
+- record AuditRecordedEvent — src/BuildingBlocks/AICOS.Contracts/Events/AuditEvents.cs:9
+- record CashPaymentRecordedEvent — src/BuildingBlocks/AICOS.Contracts/Events/CashEvents.cs:8
+- record DurableTableTransfer — src/BuildingBlocks/AICOS.Contracts/Events/DurableTableTransfer.cs:2
+- record TableTransferAck — src/BuildingBlocks/AICOS.Contracts/Events/DurableTableTransfer.cs:3
+- record CustomerRegisteredEvent — src/BuildingBlocks/AICOS.Contracts/Events/IdentityEvents.cs:7
+- record UserProfileUpdatedEvent — src/BuildingBlocks/AICOS.Contracts/Events/IdentityEvents.cs:13
+- record CustomerDataErasedEvent — src/BuildingBlocks/AICOS.Contracts/Events/IdentityEvents.cs:19
+- record BrandRegisteredEvent — src/BuildingBlocks/AICOS.Contracts/Events/IdentityEvents.cs:22
+- record MenuChangedEvent — src/BuildingBlocks/AICOS.Contracts/Events/MenuEvents.cs:8
+- record OrderDeliveredIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/Events/OrderDeliveredIntegrationEvent.cs:4
+- record OrderLineDto — src/BuildingBlocks/AICOS.Contracts/Events/OrderEvents.cs:3
+- record TableBillRequestedIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/Events/OrderEvents.cs:11
+- record OrderCreatedEvent — src/BuildingBlocks/AICOS.Contracts/Events/OrderEvents.cs:14
+- record PaymentSucceededEvent — src/BuildingBlocks/AICOS.Contracts/Events/PaymentEvents.cs:7
+- record PaymentFailedEvent — src/BuildingBlocks/AICOS.Contracts/Events/PaymentEvents.cs:11
+- record PaymentRefundedEvent — src/BuildingBlocks/AICOS.Contracts/Events/PaymentEvents.cs:15
+- record PaymentRefundFailedEvent — src/BuildingBlocks/AICOS.Contracts/Events/PaymentEvents.cs:19
+- record RefundRequestedEvent — src/BuildingBlocks/AICOS.Contracts/Events/PaymentEvents.cs:23
+- record SubscriptionRenewalDueEvent — src/BuildingBlocks/AICOS.Contracts/Events/SubscriptionEvents.cs:7
+- record SubscriptionOverdueEvent — src/BuildingBlocks/AICOS.Contracts/Events/SubscriptionEvents.cs:14
+- record TableTransferredIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/Events/TableTransferredIntegrationEvent.cs:3
+- record CashClosingSubmittedEvent — src/BuildingBlocks/AICOS.Contracts/Events/WorkforceEvents.cs:4
+- record ReplacementShiftOpenedEvent — src/BuildingBlocks/AICOS.Contracts/Events/WorkforceEvents.cs:8
+- record ReplacementRegisteredEvent — src/BuildingBlocks/AICOS.Contracts/Events/WorkforceEvents.cs:12
+- record IntegrationEvent — src/BuildingBlocks/AICOS.Contracts/IntegrationEvent.cs:7
+- record AdmissionItem — src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs:6
+- record AdmissionCreation — src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs:7
+- record AdmissionFacts — src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs:8
+- record AdmissionRequest — src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs:10
+- record AdmissionAck — src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs:12
+- record AdmissionLookup — src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs:14
+- record AdmissionPresence — src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs:15
+- class AdmissionProtocol — src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs:18
+- record OrderItemDto — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:3
+- record OrderCreatedIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:10
+- record OrderCancelledIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:32
+- record OrderPaidIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:51
+- record OrderCompletedIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:61
+- record KitchenOrderReadyIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:70
+- record KitchenOrderStartedIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:80
+- record KitchenOrderRemakeIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:91
+- record OrderStatusChangedIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:105
+- class OrderStatusTexts — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:118
+- record ReceiptLineDto — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:141
+- record OrderReceiptRequestedIntegrationEvent — src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs:147
+- record CancelLine — src/BuildingBlocks/AICOS.Contracts/Orders/OrderCancellation.cs:12
+- record CancellationReservation — src/BuildingBlocks/AICOS.Contracts/Orders/OrderCancellation.cs:18
+- record CancellationAck — src/BuildingBlocks/AICOS.Contracts/Orders/OrderCancellation.cs:25
+- class CancellationProtocol — src/BuildingBlocks/AICOS.Contracts/Orders/OrderCancellation.cs:28
+- record CupAdmissionItem — src/BuildingBlocks/AICOS.Contracts/Serving/CupAdmission.cs:7
+- record CupManifest — src/BuildingBlocks/AICOS.Contracts/Serving/CupAdmission.cs:8
+- record CupAdmissionRequest — src/BuildingBlocks/AICOS.Contracts/Serving/CupAdmission.cs:10
+- class CupAdmissionProtocol — src/BuildingBlocks/AICOS.Contracts/Serving/CupAdmission.cs:13
+- class CupIdentity — src/BuildingBlocks/AICOS.Contracts/Serving/CupIdentity.cs:6
+- class FulfillmentModes — src/BuildingBlocks/AICOS.Contracts/Serving/CupServingContracts.cs:6
+- record FulfillmentSnapshot — src/BuildingBlocks/AICOS.Contracts/Serving/CupServingContracts.cs:13
+- record CupExpectation — src/BuildingBlocks/AICOS.Contracts/Serving/CupServingContracts.cs:17
+- record ClaimExpectation — src/BuildingBlocks/AICOS.Contracts/Serving/CupServingContracts.cs:18
+- record CupServingCapabilities — src/BuildingBlocks/AICOS.Contracts/Serving/CupServingContracts.cs:19
+- record FulfillmentAck — src/BuildingBlocks/AICOS.Contracts/Serving/CupServingContracts.cs:20
+- class FulfillmentSnapshotHash — src/BuildingBlocks/AICOS.Contracts/Serving/CupServingContracts.cs:23
+- class BearerTokenValidationMiddleware — src/Gateway/AICOS.Gateway/BearerTokenValidationMiddleware.cs:12
+- class ServiceCounter — src/Gateway/AICOS.Gateway/PlatformHealth.cs:8
+- record ServiceTraffic — src/Gateway/AICOS.Gateway/PlatformHealth.cs:56
+- class GatewayMetrics — src/Gateway/AICOS.Gateway/PlatformHealth.cs:62
+- class RequestMetricsMiddleware — src/Gateway/AICOS.Gateway/PlatformHealth.cs:76
+- class RoutePrefixMap — src/Gateway/AICOS.Gateway/PlatformHealth.cs:106
+- record ServiceHealth — src/Gateway/AICOS.Gateway/PlatformHealth.cs:136
+- record PlatformHealthResponse — src/Gateway/AICOS.Gateway/PlatformHealth.cs:138
+- class PlatformHealthEndpoints — src/Gateway/AICOS.Gateway/PlatformHealth.cs:146
+- class Program — src/Gateway/AICOS.Gateway/Program.cs:84
+- class RateLimitGroups — src/Gateway/AICOS.Gateway/RateLimitGroups.cs:4
+- class CustomerEngagementService — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/CustomerEngagementService.cs:6
+- enum CrmCampaignType — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/CrmCampaignSend.cs:5
+- class CrmCampaignSend — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/CrmCampaignSend.cs:12
+- class CustomerNotification — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/CustomerNotification.cs:9
+- enum LoyaltyTier — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Customers.cs:6
+- class Customer — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Customers.cs:17
+- record LoyaltyTierThresholds — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Customers.cs:157
+- enum LoyaltyTransactionType — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Customers.cs:170
+- class LoyaltyTransaction — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Customers.cs:185
+- class LoyaltyRule — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/LoyaltyRule.cs:9
+- record EffectiveLoyaltyRule — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/LoyaltyRule.cs:55
+- class MemberOrder — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/MemberOrder.cs:9
+- class StaffNotification — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/StaffNotification.cs:10
+- class StaffNotificationRead — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/StaffNotification.cs:49
+- enum VoucherType — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Voucher.cs:6
+- enum VoucherDiscountType — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Voucher.cs:15
+- enum VoucherStatus — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Voucher.cs:21
+- class Voucher — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Voucher.cs:32
+- class AssociationRulePromoHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Campaigns/AssociationRulePromoHandler.cs:10
+- class CrmOptions — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Campaigns/CrmCampaignJob.cs:9
+- class CrmCampaignJob — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Campaigns/CrmCampaignJob.cs:25
+- class CrmCampaignRunner — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Campaigns/CrmCampaignJob.cs:76
+- class PaymentReceiptHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Campaigns/PaymentReceiptHandler.cs:10
+- record UpdateProfileRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs:13
+- record PreferencesRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs:16
+- record PreferencesResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs:18
+- record PointsAdjustmentRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs:23
+- record CustomerResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs:25
+- record LoyaltyTransactionResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs:33
+- record LoyaltySummaryResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs:35
+- class CustomerEndpoints — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs:43
+- class LoyaltyOptions — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/EventHandlers.cs:10
+- class CustomerRegisteredHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/EventHandlers.cs:31
+- class OrderPaidHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/EventHandlers.cs:51
+- class OrderCancelledLoyaltyHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/EventHandlers.cs:95
+- class LoyaltyLookup — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/EventHandlers.cs:153
+- class CustomerDataErasedHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/EventHandlers.cs:161
+- class UserProfileUpdatedHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/EventHandlers.cs:172
+- record LoyaltyRuleRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/LoyaltyRuleEndpoints.cs:12
+- record LoyaltyRuleResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/LoyaltyRuleEndpoints.cs:16
+- class LoyaltyRulesService — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/LoyaltyRuleEndpoints.cs:24
+- class LoyaltyRuleEndpoints — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/LoyaltyRuleEndpoints.cs:43
+- record RedeemPointsRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/RedemptionEndpoints.cs:15
+- record RedeemedVoucher — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/RedemptionEndpoints.cs:17
+- record PointsRedemptionResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/RedemptionEndpoints.cs:19
+- record MyVoucherResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/RedemptionEndpoints.cs:21
+- class RedemptionEndpoints — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/RedemptionEndpoints.cs:29
+- record NotificationResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/NotificationEndpoints.cs:12
+- record UnreadCountResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/NotificationEndpoints.cs:18
+- class NotificationEndpoints — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/NotificationEndpoints.cs:25
+- class OrderStatusNotificationHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/NotificationEndpoints.cs:88
+- record StaffNotificationResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/StaffNotificationEndpoints.cs:13
+- class StaffNotificationEndpoints — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/StaffNotificationEndpoints.cs:19
+- class StaffNotificationHandler — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/StaffNotificationEndpoints.cs:110
+- class StaffNotificationLimits — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/StaffNotificationEndpoints.cs:244
+- record CreateVoucherRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:20
+- record RevokeVoucherRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:25
+- record UpdateVoucherRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:28
+- record VoucherBranchRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:32
+- record AllBranchesResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:34
+- record ValidateVoucherRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:37
+- record RedeemVoucherRequest — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:39
+- record VoucherResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:42
+- record HuntVoucherResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:55
+- record VoucherQuoteResponse — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:59
+- class VoucherEndpoints — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs:66
+- record EmailMessage — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs:8
+- interface IEmailSender — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs:10
+- class EmailOptions — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs:18
+- class SmtpOptions — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs:33
+- class LoggingEmailSender — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs:55
+- class SmtpEmailSender — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs:78
+- class EmailServiceCollectionExtensions — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs:113
+- class CrmEmailTemplates — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs:138
+- class CustomerEngagementDbContext — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:9
+- class CustomerConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:32
+- class CrmCampaignSendConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:57
+- class LoyaltyTransactionConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:71
+- class VoucherConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:85
+- class MemberOrderConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:114
+- class LoyaltyRuleConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:128
+- class StaffNotificationConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:145
+- class StaffNotificationReadConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:162
+- class CustomerNotificationConfiguration — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs:172
+- class AddCustomersLoyaltyVouchers — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261011162712_AddCustomersLoyaltyVouchers.cs:9
+- class AddCustomersLoyaltyVouchers — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261011162712_AddCustomersLoyaltyVouchers.Designer.cs:16
+- class AddDrinkPreferences — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261020172519_AddDrinkPreferences.cs:9
+- class AddDrinkPreferences — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261020172519_AddDrinkPreferences.Designer.cs:17
+- class TenantLoyaltyRulesVouchers — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261020190049_TenantLoyaltyRulesVouchers.cs:9
+- class TenantLoyaltyRulesVouchers — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261020190049_TenantLoyaltyRulesVouchers.Designer.cs:17
+- class ConstraintsAndIndexes — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261021102718_ConstraintsAndIndexes.cs:8
+- class ConstraintsAndIndexes — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261021102718_ConstraintsAndIndexes.Designer.cs:17
+- class LoyaltyRedemptions — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261023083252_LoyaltyRedemptions.cs:8
+- class LoyaltyRedemptions — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261023083252_LoyaltyRedemptions.Designer.cs:17
+- class Notifications — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261024164151_Notifications.cs:9
+- class Notifications — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261024164151_Notifications.Designer.cs:17
+- class CustomerProfilePerBrand — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261101170848_CustomerProfilePerBrand.cs:8
+- class CustomerProfilePerBrand — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261101170848_CustomerProfilePerBrand.Designer.cs:17
+- class StaffNotifications — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261101183341_StaffNotifications.cs:9
+- class StaffNotifications — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261101183341_StaffNotifications.Designer.cs:17
+- class CrmAndLastPaid — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261113093517_CrmAndLastPaid.cs:9
+- class CrmAndLastPaid — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261113093517_CrmAndLastPaid.Designer.cs:17
+- class HuntVouchers — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261113175515_HuntVouchers.cs:9
+- class HuntVouchers — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261113175515_HuntVouchers.Designer.cs:17
+- class CustomerEngagementDbContextModelSnapshot — src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/CustomerEngagementDbContextModelSnapshot.cs:15
+- enum AuditScope — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/AuditLog.cs:6
+- class AuditLog — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/AuditLog.cs:19
+- enum BranchStatus — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Branch.cs:5
+- class Branch — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Branch.cs:14
+- enum ContactMessageStatus — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/ContactMessage.cs:5
+- class ContactMessage — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/ContactMessage.cs:12
+- class OtpPurposes — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/OtpCode.cs:5
+- class OtpCode — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/OtpCode.cs:12
+- enum BillingPeriod — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Subscriptions.cs:7
+- class SubscriptionPlan — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Subscriptions.cs:18
+- enum SubscriptionStatus — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Subscriptions.cs:86
+- enum SubscriptionPaymentStatus — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Subscriptions.cs:95
+- enum SubscriptionHealth — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Subscriptions.cs:104
+- class TenantSubscription — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Subscriptions.cs:124
+- class SubscriptionPayment — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Subscriptions.cs:250
+- enum TenantStatus — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Tenant.cs:6
+- class Tenant — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Tenant.cs:27
+- enum UserStatus — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/User.cs:6
+- class User — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/User.cs:22
+- class UserSession — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/UserSession.cs:9
+- record AuditLogResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Audit/AuditEndpoints.cs:15
+- class AuditEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Audit/AuditEndpoints.cs:42
+- class AuditRecordedHandler — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Audit/AuditEndpoints.cs:131
+- record RegisterRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:9
+- record VerifyRegistrationRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:12
+- record ResendRegistrationRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:14
+- record GoogleLoginRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:17
+- record SelectBrandRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:20
+- record SignUpPendingResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:23
+- record LoginRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:26
+- record RefreshTokenRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:28
+- record UpdateProfileRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:31
+- record ChangePasswordRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:33
+- record DeleteMyDataRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:36
+- record ForgotPasswordRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:38
+- record ResetPasswordRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:40
+- record VerifyResetCodeRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:43
+- record AuthResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:45
+- record MessageResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:59
+- class AuthRequestValidator — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs:61
+- class AuthEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthEndpoints.cs:17
+- record MyBranchResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/BranchSelectionEndpoints.cs:12
+- record SelectBranchRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/BranchSelectionEndpoints.cs:24
+- class BranchSelectionEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/BranchSelectionEndpoints.cs:32
+- record SessionResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/SessionEndpoints.cs:9
+- record RevokedSessionsResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/SessionEndpoints.cs:11
+- class SessionEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/SessionEndpoints.cs:17
+- class SignUpEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/SignUpEndpoints.cs:21
+- record BranchRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Branches/BranchContracts.cs:7
+- record ChangeBranchStatusRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Branches/BranchContracts.cs:9
+- record BranchResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Branches/BranchContracts.cs:11
+- class BranchRequestValidator — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Branches/BranchContracts.cs:34
+- class BranchEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Branches/BranchEndpoints.cs:18
+- class InputRules — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Common/InputRules.cs:7
+- class Tenancy — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Common/Tenancy.cs:7
+- class DevTokenEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Dev/DevTokenEndpoints.cs:10
+- record DevTokenRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Dev/DevTokenEndpoints.cs:12
+- record TenantCounts — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:11
+- record SubscriptionCounts — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:13
+- record RevenueMonth — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:15
+- record PlanShare — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:17
+- record RevenueSummary — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:19
+- record PlatformOverviewResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:22
+- record RevenueReportResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:29
+- record RevenueByPlan — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:31
+- class PlatformEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs:38
+- class OrderReceiptHandler — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Receipts/OrderReceiptHandler.cs:15
+- record MySubscriptionResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/MySubscriptionEndpoints.cs:16
+- record RenewalResult — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/MySubscriptionEndpoints.cs:19
+- class MySubscriptionEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/MySubscriptionEndpoints.cs:26
+- class PlanEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/PlanEndpoints.cs:15
+- record PlanRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:7
+- record PlanStatusRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:10
+- record PlanResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:12
+- record AssignPlanRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:33
+- record RecordPaymentRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:36
+- record SubscriptionResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:38
+- record PlanLimitsResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:62
+- record SubscriptionPaymentResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:64
+- class SubscriptionRequestValidator — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:71
+- record SubscriptionSummaryResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:125
+- record PublicPlanResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs:142
+- record ReminderRunResult — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionReminderJob.cs:11
+- class SubscriptionReminderJob — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionReminderJob.cs:18
+- class SubscriptionReminderService — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionReminderJob.cs:75
+- record TenantUsage — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionRules.cs:10
+- class SubscriptionRules — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionRules.cs:16
+- class TenantSubscriptionEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/TenantSubscriptionEndpoints.cs:18
+- record RegisterBrandRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:20
+- record RegisterBrandResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:24
+- record RejectTenantRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:26
+- record BrandProfileRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:30
+- record BrandProfileResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:32
+- record PublicBranchResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:37
+- record PublicBrandResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:39
+- record PublicBrandCardResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:43
+- record ContactRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:46
+- record ContactMessageResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:48
+- record ContactHandledRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:56
+- class BrandSelfServiceEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs:63
+- record FirstAdminRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantContracts.cs:12
+- record CreateTenantRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantContracts.cs:16
+- record UpdateTenantRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantContracts.cs:18
+- record ChangeTenantStatusRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantContracts.cs:20
+- record TenantResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantContracts.cs:23
+- class TenantRequestValidator — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantContracts.cs:70
+- class TenantEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantEndpoints.cs:17
+- class AccountRules — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/AccountRules.cs:11
+- class StaffDisplayEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/StaffDisplayEndpoints.cs:9
+- record UserResponse — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/UserContracts.cs:7
+- record CreateUserRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/UserContracts.cs:41
+- record UpdateUserRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/UserContracts.cs:45
+- record ChangeUserStatusRequest — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/UserContracts.cs:48
+- class UserRequestValidator — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/UserContracts.cs:50
+- class UserEndpoints — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/UserEndpoints.cs:19
+- class IdentityOrganizationService — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/IdentityOrganizationService.cs:6
+- class AuditLogger — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuditLogger.cs:12
+- class AuditSnapshots — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuditLogger.cs:41
+- class AuthOptions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuthOptions.cs:6
+- class SeedAdminOptions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuthOptions.cs:44
+- record IssuedTokens — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuthTokenIssuer.cs:9
+- class AuthTokenIssuer — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuthTokenIssuer.cs:12
+- record EmailMessage — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/EmailSender.cs:4
+- interface IEmailSender — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/EmailSender.cs:6
+- class LoggingEmailSender — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/EmailSender.cs:20
+- class EmailServiceCollectionExtensions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/EmailServiceCollectionExtensions.cs:3
+- class EmailTemplates — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/EmailTemplates.cs:11
+- class GoogleAuthOptions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/GoogleTokenVerifier.cs:9
+- record GoogleIdentity — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/GoogleTokenVerifier.cs:20
+- interface IGoogleTokenVerifier — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/GoogleTokenVerifier.cs:22
+- class GoogleTokenVerifier — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/GoogleTokenVerifier.cs:29
+- class PasswordService — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/Passwords.cs:9
+- class Secrets — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/Passwords.cs:29
+- class EmailOptions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/SmtpEmailSender.cs:12
+- class SmtpOptions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/SmtpEmailSender.cs:30
+- class SmtpEmailSender — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/SmtpEmailSender.cs:58
+- class SubscriptionOptions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/SubscriptionOptions.cs:6
+- record StaffBranchInfo — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/WorkforceDirectory.cs:10
+- interface IWorkforceDirectory — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/WorkforceDirectory.cs:23
+- class HttpWorkforceDirectory — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/WorkforceDirectory.cs:28
+- class AuditLogConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/AuditLogConfiguration.cs:7
+- class BranchConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/BranchConfiguration.cs:7
+- class TenantConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/BranchConfiguration.cs:26
+- class ContactMessageConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/ContactMessageConfiguration.cs:7
+- class SubscriptionPlanConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/SubscriptionConfigurations.cs:7
+- class TenantSubscriptionConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/SubscriptionConfigurations.cs:30
+- class SubscriptionPaymentConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/SubscriptionConfigurations.cs:54
+- class UserConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/UserConfiguration.cs:7
+- class UserSessionConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/UserConfiguration.cs:40
+- class OtpCodeConfiguration — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/UserConfiguration.cs:60
+- class IdentityOrganizationDbContext — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/IdentityOrganizationDbContext.cs:7
+- class IdentityOrganizationDbContextDesignFactory — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/IdentityOrganizationDbContextDesignFactory.cs:7
+- class IdentitySeeder — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/IdentitySeeder.cs:9
+- class AddBranches — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261009154540_AddBranches.cs:9
+- class AddBranches — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261009154540_AddBranches.Designer.cs:16
+- class AddUsersSessionsOtp — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261011154400_AddUsersSessionsOtp.cs:9
+- class AddUsersSessionsOtp — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261011154400_AddUsersSessionsOtp.Designer.cs:16
+- class AddTenantsAndRoles — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020154659_AddTenantsAndRoles.cs:9
+- class AddTenantsAndRoles — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020154659_AddTenantsAndRoles.Designer.cs:16
+- class AddAuditLogs — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020172512_AddAuditLogs.cs:9
+- class AddAuditLogs — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020172512_AddAuditLogs.Designer.cs:16
+- class AddSubscriptions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020181248_AddSubscriptions.cs:9
+- class AddSubscriptions — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020181248_AddSubscriptions.Designer.cs:16
+- class ConstraintsAndIndexes — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261021102704_ConstraintsAndIndexes.cs:8
+- class ConstraintsAndIndexes — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261021102704_ConstraintsAndIndexes.Designer.cs:16
+- class BrandSelfService — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261026070957_BrandSelfService.cs:9
+- class BrandSelfService — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261026070957_BrandSelfService.Designer.cs:16
+- class SignUpEmailVerification — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261031171829_SignUpEmailVerification.cs:8
+- class SignUpEmailVerification — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261031171829_SignUpEmailVerification.Designer.cs:16
+- class GlobalCustomerAccounts — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101170921_GlobalCustomerAccounts.cs:9
+- class GlobalCustomerAccounts — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101170921_GlobalCustomerAccounts.Designer.cs:16
+- class LargerLogo — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101175626_LargerLogo.cs:8
+- class LargerLogo — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101175626_LargerLogo.Designer.cs:16
+- class PlanTableLimit — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101192134_PlanTableLimit.cs:8
+- class PlanTableLimit — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101192134_PlanTableLimit.Designer.cs:16
+- class TenantPaymentAndSoftDelete — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261115110405_TenantPaymentAndSoftDelete.cs:9
+- class TenantPaymentAndSoftDelete — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261115110405_TenantPaymentAndSoftDelete.Designer.cs:16
+- class ActiveBranchOnSession — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261201064826_ActiveBranchOnSession.cs:9
+- class ActiveBranchOnSession — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261201064826_ActiveBranchOnSession.Designer.cs:16
+- class IdentityOrganizationDbContextModelSnapshot — src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/IdentityOrganizationDbContextModelSnapshot.cs:14
+- class KitchenTicket — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Domain/Entities/KitchenTicket.cs:13
+- class KitchenTicketItem — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Domain/Entities/KitchenTicket.cs:339
+- class CupSticker — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Domain/Entities/KitchenTicket.cs:379
+- enum KitchenTicketStatus — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Domain/Enums.cs:3
+- class BaristaEndpoints — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaEndpoints.cs:9
+- record AcceptTicketRequest — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaOperations.cs:13
+- record LabelSelection — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaOperations.cs:14
+- record CreateBarPrintRequest — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaOperations.cs:15
+- class BaristaOperations — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaOperations.cs:16
+- class BaristaAcceptance — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaRecords.cs:6
+- class KitchenPrintJob — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaRecords.cs:44
+- class AcceptanceMapping — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaRecords.cs:117
+- class PrintJobMapping — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaRecords.cs:131
+- interface IBarLocationDirectory — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarLocationDirectory.cs:3
+- class BarLocationDirectory — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarLocationDirectory.cs:7
+- record Table — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarLocationDirectory.cs:9
+- interface IBarOrderDirectory — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarOrderDirectory.cs:4
+- class BarOrderDirectory — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarOrderDirectory.cs:8
+- record Source — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarOrderDirectory.cs:10
+- record BarPrintLine — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrintDocument.cs:5
+- record BarPrintDocument — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrintDocument.cs:6
+- record PrinterResult — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrinter.cs:6
+- interface IBarPrinter — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrinter.cs:7
+- class VerifiedPrintAgent — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrinter.cs:11
+- record Ack — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrinter.cs:13
+- class BarPrintDispatcher — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrintWorker.cs:5
+- class BarPrintWorker — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrintWorker.cs:77
+- class CupAdmissionWriter — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupAdmissionWriter.cs:11
+- enum CupClaimState — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupClaim.cs:3
+- class CupClaim — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupClaim.cs:5
+- class CupOperation — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupOperation.cs:4
+- record CupActionRequest — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupServingEndpoints.cs:9
+- class CupServingEndpoints — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupServingEndpoints.cs:12
+- enum CupAction — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupServingUnitOfWork.cs:13
+- record CupCommand — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupServingUnitOfWork.cs:14
+- record CupEffect — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupServingUnitOfWork.cs:16
+- class CupServingUnitOfWork — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupServingUnitOfWork.cs:23
+- enum CupPreparation — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupTask.cs:6
+- enum CupService — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupTask.cs:7
+- class CupTask — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupTask.cs:10
+- class FulfillmentDispatcher — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentDispatcher.cs:9
+- class FulfillmentWorker — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentDispatcher.cs:70
+- class FulfillmentOutbox — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentOutbox.cs:4
+- record FulfillmentTransportResult — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentTransport.cs:8
+- interface IFulfillmentTransport — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentTransport.cs:9
+- class HttpFulfillmentTransport — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentTransport.cs:14
+- class EarlyPayment — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/EarlyPayment.cs:10
+- class EarlyPaymentConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/EarlyPayment.cs:17
+- class AdmissionReceipt — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenAdmission/AdmissionReceipt.cs:7
+- class AdmissionReceiptConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenAdmission/AdmissionReceipt.cs:24
+- class KitchenAdmissionEndpoints — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenAdmission/KitchenAdmissionEndpoints.cs:9
+- class KitchenAdmissionService — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenAdmission/KitchenAdmissionService.cs:12
+- record KitchenTicketItemDto — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenDtos.cs:3
+- record CupStickerDto — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenDtos.cs:9
+- record KitchenTicketDto — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenDtos.cs:21
+- record BatchCupItemDto — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenDtos.cs:41
+- record BrewingBatchDto — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenDtos.cs:51
+- record OrderReadyNotificationDto — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenDtos.cs:60
+- record UpdateKitchenTicketStatusRequest — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEndpoints.cs:13
+- record RemakeTicketRequest — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEndpoints.cs:16
+- class KitchenEndpoints — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEndpoints.cs:22
+- class TicketAccess — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEndpoints.cs:216
+- class TicketMapper — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEndpoints.cs:229
+- class TicketLookup — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEventHandlers.cs:12
+- class OrderCreatedHandler — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEventHandlers.cs:40
+- class KitchenPaymentSucceededHandler — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEventHandlers.cs:61
+- class KitchenBillRequestedHandler — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEventHandlers.cs:105
+- class KitchenOrderCancelledHandler — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEventHandlers.cs:111
+- class KitchenOrderCompletedHandler — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEventHandlers.cs:125
+- class KitchenOrderDeliveredHandler — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenOrderDeliveredHandler.cs:10
+- class KitchenStickerEndpoints — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenStickerEndpoints.cs:7
+- class KitchenTableTransferHandler — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenTableTransferHandler.cs:8
+- class KitchenTicketTransitions — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenTicketTransitions.cs:10
+- class KitchenTicketWrites — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenTicketWrites.cs:8
+- class KitchenCancellationEndpoints — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/OrderCancellation/KitchenCancellationEndpoints.cs:11
+- class KitchenCancellationReceipt — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/OrderCancellation/KitchenCancellationReceipt.cs:8
+- class KitchenCancellationMapping — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/OrderCancellation/KitchenCancellationReceipt.cs:26
+- class PickupReleaseWorker — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/PickupRelease/PickupReleaseWorker.cs:13
+- class KitchenBillPaidEndpoints — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/SessionBilling/KitchenBillPaidEndpoints.cs:12
+- class TableTransferReceiver — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/TableTransferReceiver.cs:7
+- class KitchenHub — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Hubs/KitchenHub.cs:13
+- class KitchenOperationsService — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/KitchenOperationsService.cs:6
+- class CupTaskConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/CupServing/CupServingConfigurations.cs:8
+- class CupClaimConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/CupServing/CupServingConfigurations.cs:33
+- class CupOperationConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/CupServing/CupServingConfigurations.cs:54
+- class FulfillmentOutboxConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/CupServing/CupServingConfigurations.cs:74
+- class KitchenOperationsDbContext — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/KitchenOperationsDbContext.cs:11
+- class KitchenTicketConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/KitchenOperationsDbContext.cs:43
+- class KitchenTicketItemConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/KitchenOperationsDbContext.cs:73
+- class CupStickerConfiguration — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/KitchenOperationsDbContext.cs:90
+- class KitchenOperationsDbContextDesignFactory — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/KitchenOperationsDbContextDesignFactory.cs:4
+- class KitchenTickets — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261021145859_KitchenTickets.cs:9
+- class KitchenTickets — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261021145859_KitchenTickets.Designer.cs:16
+- class TicketRemake — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261024155943_TicketRemake.cs:9
+- class TicketRemake — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261024155943_TicketRemake.Designer.cs:16
+- class KitchenAdmissionReceipts — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261106164227_KitchenAdmissionReceipts.cs:9
+- class KitchenAdmissionReceipts — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261106164227_KitchenAdmissionReceipts.Designer.cs:16
+- class KitchenCupServingFoundation — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261106183333_KitchenCupServingFoundation.cs:9
+- class KitchenCupServingFoundation — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261106183333_KitchenCupServingFoundation.Designer.cs:16
+- class QrOrdersPayFirst — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261108104113_QrOrdersPayFirst.cs:8
+- class QrOrdersPayFirst — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261108104113_QrOrdersPayFirst.Designer.cs:16
+- class KitchenEarlyPayments — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261108121518_KitchenEarlyPayments.cs:9
+- class KitchenEarlyPayments — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261108121518_KitchenEarlyPayments.Designer.cs:16
+- class KitchenBaristaWorkflow — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261114041318_KitchenBaristaWorkflow.cs:9
+- class KitchenBaristaWorkflow — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261114041318_KitchenBaristaWorkflow.Designer.cs:16
+- class TableTransferRoutingVersion — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261114164849_TableTransferRoutingVersion.cs:8
+- class TableTransferRoutingVersion — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261114164849_TableTransferRoutingVersion.Designer.cs:16
+- class KitchenSafeOrderCancellation — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261118161652_KitchenSafeOrderCancellation.cs:9
+- class KitchenSafeOrderCancellation — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261118161652_KitchenSafeOrderCancellation.Designer.cs:16
+- class KitchenLineCancellation — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261124140131_KitchenLineCancellation.cs:8
+- class KitchenLineCancellation — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261124140131_KitchenLineCancellation.Designer.cs:16
+- class KitchenPickupReleaseGate — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261130124508_KitchenPickupReleaseGate.cs:9
+- class KitchenPickupReleaseGate — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261130124508_KitchenPickupReleaseGate.Designer.cs:16
+- class KitchenOperationsDbContextModelSnapshot — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/KitchenOperationsDbContextModelSnapshot.cs:14
+- interface IKitchenNotifier — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Services/IKitchenNotifier.cs:8
+- class KitchenSignalRNotifier — src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Services/IKitchenNotifier.cs:22
+- enum CategoryStatus — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs:5
+- class Category — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs:14
+- enum SelectionType — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs:47
+- enum OptionKind — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs:57
+- class Product — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs:70
+- class OptionGroup — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs:135
+- class ProductOption — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs:195
+- class BranchProduct — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs:237
+- record BranchProductRequest — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Branches/BranchMenuEndpoints.cs:14
+- record PublicationRequest — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Branches/BranchMenuEndpoints.cs:17
+- record ChangeAvailabilityRequest — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Branches/BranchMenuEndpoints.cs:19
+- record BranchProductResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Branches/BranchMenuEndpoints.cs:21
+- record PublicationResult — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Branches/BranchMenuEndpoints.cs:24
+- class BranchMenuEndpoints — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Branches/BranchMenuEndpoints.cs:31
+- record CategoryRequest — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Categories/CategoryEndpoints.cs:11
+- record ChangeCategoryStatusRequest — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Categories/CategoryEndpoints.cs:13
+- record CategoryResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Categories/CategoryEndpoints.cs:15
+- class CategoryEndpoints — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Categories/CategoryEndpoints.cs:24
+- record ProductOptionRequest — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs:10
+- record OptionGroupRequest — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs:13
+- record ProductRequest — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs:17
+- record ProductOptionResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs:26
+- record OptionGroupResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs:28
+- record BranchPriceResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs:31
+- record ProductResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs:33
+- class ProductValidator — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs:67
+- class ProductEndpoints — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductEndpoints.cs:16
+- record MenuProductResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/PublicMenu/MenuViews.cs:12
+- record MenuCategoryResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/PublicMenu/MenuViews.cs:24
+- record BranchMenuResponse — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/PublicMenu/MenuViews.cs:26
+- class MenuViews — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/PublicMenu/MenuViews.cs:29
+- class PublicMenuEndpoints — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/PublicMenu/PublicMenuEndpoints.cs:11
+- class MenuCache — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Infrastructure/MenuChanges.cs:15
+- class MenuChangeNotifier — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Infrastructure/MenuChanges.cs:70
+- class MenuCatalogService — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/MenuCatalogService.cs:6
+- class CategoryConfiguration — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Configurations/CatalogConfigurations.cs:8
+- class ProductConfiguration — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Configurations/CatalogConfigurations.cs:21
+- class OptionGroupConfiguration — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Configurations/CatalogConfigurations.cs:54
+- class ProductOptionConfiguration — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Configurations/CatalogConfigurations.cs:69
+- class BranchProductConfiguration — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Configurations/CatalogConfigurations.cs:82
+- class MenuCatalogDbContext — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/MenuCatalogDbContext.cs:7
+- class AddMenuCatalog — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261011161406_AddMenuCatalog.cs:9
+- class AddMenuCatalog — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261011161406_AddMenuCatalog.Designer.cs:16
+- class TenantMenuAndBranchProducts — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261020185416_TenantMenuAndBranchProducts.cs:9
+- class TenantMenuAndBranchProducts — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261020185416_TenantMenuAndBranchProducts.Designer.cs:16
+- class ConstraintsAndIndexes — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261021102711_ConstraintsAndIndexes.cs:8
+- class ConstraintsAndIndexes — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261021102711_ConstraintsAndIndexes.Designer.cs:16
+- class ProductPictureUpload — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261113170918_ProductPictureUpload.cs:8
+- class ProductPictureUpload — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261113170918_ProductPictureUpload.Designer.cs:16
+- class MenuCatalogDbContextModelSnapshot — src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/MenuCatalogDbContextModelSnapshot.cs:14
+- class AssociationRule — src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/AssociationRule.cs:6
+- class Order — src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/Order.cs:12
+- class OrderBasket — src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/OrderBasket.cs:8
+- class OrderBasketItem — src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/OrderBasket.cs:45
+- class OrderItem — src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/OrderItem.cs:5
+- class OrderLineOption — src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/OrderLineOption.cs:6
+- enum OrderStatus — src/Services/Ordering/AICOS.Ordering.Api/Domain/Enums.cs:3
+- enum OrderType — src/Services/Ordering/AICOS.Ordering.Api/Domain/Enums.cs:15
+- enum PaymentStatus — src/Services/Ordering/AICOS.Ordering.Api/Domain/Enums.cs:22
+- enum PaymentMethod — src/Services/Ordering/AICOS.Ordering.Api/Domain/Enums.cs:30
+- enum RefundStatus — src/Services/Ordering/AICOS.Ordering.Api/Domain/Enums.cs:39
+- class OrderFeedback — src/Services/Ordering/AICOS.Ordering.Api/Domain/OrderFeedback.cs:7
+- class PickupSlotSetting — src/Services/Ordering/AICOS.Ordering.Api/Domain/PickupSlotSetting.cs:9
+- record EffectivePickupSlots — src/Services/Ordering/AICOS.Ordering.Api/Domain/PickupSlotSetting.cs:52
+- enum TableSessionStatus — src/Services/Ordering/AICOS.Ordering.Api/Domain/TableSession.cs:5
+- enum TableSessionCloseReason — src/Services/Ordering/AICOS.Ordering.Api/Domain/TableSession.cs:12
+- class TableSession — src/Services/Ordering/AICOS.Ordering.Api/Domain/TableSession.cs:23
+- class AprioriOptions — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriClient.cs:7
+- record AprioriRuleDto — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriClient.cs:32
+- record AprioriMineResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriClient.cs:40
+- interface IAprioriClient — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriClient.cs:45
+- class HttpAprioriClient — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriClient.cs:50
+- record AssociationRuleResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriEndpoints.cs:7
+- record AprioriRunResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriEndpoints.cs:12
+- class AprioriEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriEndpoints.cs:14
+- class AprioriMineJob — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriMineJob.cs:6
+- class AprioriMiner — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriMiner.cs:12
+- record AprioriMineResult — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriMiner.cs:154
+- class BasketUpsert — src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/BasketUpsert.cs:9
+- class FulfillmentEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/FulfillmentEndpoints.cs:9
+- class FulfillmentProjectionWriter — src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/FulfillmentProjectionWriter.cs:9
+- enum SnapshotOutcome — src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/OrderFulfillmentProjection.cs:9
+- class OrderFulfillmentProjection — src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/OrderFulfillmentProjection.cs:12
+- class FulfillmentReceipt — src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/OrderFulfillmentProjection.cs:69
+- class OrderFulfillmentConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/OrderFulfillmentProjection.cs:81
+- class FulfillmentReceiptConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/OrderFulfillmentProjection.cs:99
+- class AdmissionOutbox — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/AdmissionOutbox.cs:11
+- class AdmissionReconcileState — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/AdmissionOutbox.cs:33
+- class AdmissionProjection — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/AdmissionOutbox.cs:45
+- class AdmissionOutboxConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/AdmissionOutbox.cs:103
+- class AdmissionReconcileConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/AdmissionOutbox.cs:125
+- class KitchenAdmissionDispatcher — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionDispatcher.cs:8
+- class KitchenAdmissionReconciler — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionReconciler.cs:7
+- record AdmissionTransportResult — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionTransport.cs:9
+- interface IKitchenAdmissionTransport — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionTransport.cs:10
+- class HttpKitchenAdmissionTransport — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionTransport.cs:18
+- class KitchenAdmissionRegistration — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionWorkers.cs:5
+- class KitchenAdmissionWorker — src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionWorkers.cs:23
+- interface IKitchenCancellationClient — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/KitchenCancellationClient.cs:8
+- class KitchenCancellationClient — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/KitchenCancellationClient.cs:13
+- record LineCancellationLine — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/LineCancellationEndpoints.cs:14
+- record RequestLineCancellation — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/LineCancellationEndpoints.cs:15
+- record LineCancellationItemView — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/LineCancellationEndpoints.cs:16
+- record LineCancellationView — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/LineCancellationEndpoints.cs:17
+- class LineCancellationEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/LineCancellationEndpoints.cs:25
+- class OrderCancellationDispatcher — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationDispatcher.cs:11
+- class OrderCancellationWorker — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationDispatcher.cs:109
+- record RequestOrderCancellation — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationEndpoints.cs:13
+- record CancellationOperationView — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationEndpoints.cs:14
+- record OrderCancellationView — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationEndpoints.cs:16
+- class OrderCancellationEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationEndpoints.cs:19
+- class OrderCancellationOperation — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationOperation.cs:10
+- class OrderCancellationMapping — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationOperation.cs:47
+- class OrderCancellationRules — src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationRules.cs:12
+- class CounterOrderRequests — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/CounterOrderRequests.cs:15
+- class KitchenOrderProjection — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/KitchenOrderProjection.cs:8
+- record CreateOrderRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:10
+- record OrderItemRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:24
+- record SwitchServiceTypeRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:26
+- record CancelOrderRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:32
+- record OrderReasonRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:35
+- record OrderExceptionRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:38
+- record OrderItemOptionResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:40
+- record OrderItemResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:43
+- record OrderResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:51
+- record OrderSummary — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:96
+- record PaymentVerificationResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:131
+- record ReceiptItemDto — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:135
+- record ReceiptResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:138
+- record CreatePickupOrderRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:167
+- record PickupSlotInfo — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:175
+- record AvailablePickupSlotsResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:177
+- record OrderFeedbackRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:180
+- record ReplyFeedbackRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:182
+- record FeedbackItem — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:185
+- record OrderFeedbackResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs:187
+- class OrderCreatorEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderCreatorEndpoints.cs:9
+- class OrderDeliveryEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderDeliveryEndpoints.cs:8
+- class OrderEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEndpoints.cs:18
+- class OrderLookup — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs:15
+- class PaymentSucceededHandler — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs:22
+- class PaymentFailedHandler — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs:51
+- class PaymentRefundedHandler — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs:71
+- class PaymentRefundFailedHandler — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs:86
+- class KitchenOrderStartedHandler — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs:102
+- class KitchenOrderReadyHandler — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs:113
+- class KitchenOrderRemakeHandler — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs:124
+- class OrderOptions — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderOptions.cs:12
+- record Priced — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderOptions.cs:14
+- class OrderAccess — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderSupport.cs:15
+- class OrderEventPublisher — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderSupport.cs:63
+- class ShopTime — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderSupport.cs:179
+- record OrderChangedMessage — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderTracking.cs:14
+- record SessionClosedMessage — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderTracking.cs:30
+- class OrderTrackingHub — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderTracking.cs:38
+- interface IOrderNotifier — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderTracking.cs:77
+- class SignalROrderNotifier — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderTracking.cs:84
+- class PickupOrderEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/PickupOrderEndpoints.cs:20
+- record struct PickupHours — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/PickupOrderEndpoints.cs:369
+- class PickupOrderExpiryWorker — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/PickupOrderEndpoints.cs:380
+- class PickupRequestFingerprint — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/PickupRequestFingerprint.cs:11
+- class PickupSlotLock — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/PickupSlotLock.cs:7
+- record RecommendedProduct — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/RecommendationEndpoints.cs:12
+- record RecommendationsResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/RecommendationEndpoints.cs:14
+- class RecommendationEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/RecommendationEndpoints.cs:21
+- record TakeawaySummaryResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/TakeawaySummaryEndpoints.cs:9
+- class TakeawaySummaryEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/TakeawaySummaryEndpoints.cs:12
+- record PickupSlotRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/PickupSlots/PickupSlotEndpoints.cs:12
+- record PickupSlotSettingResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/PickupSlots/PickupSlotEndpoints.cs:14
+- class PickupSlotEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/PickupSlots/PickupSlotEndpoints.cs:24
+- class DurableTableTransferService — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/DurableTableTransferService.cs:12
+- class GuestSessionTokens — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCart.cs:12
+- record QrCartLine — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCart.cs:69
+- class QrCartStore — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCart.cs:76
+- record Meta — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCart.cs:82
+- record QrCartLineView — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCart.cs:249
+- record QrCartView — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCart.cs:254
+- class QrCartPricing — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCart.cs:256
+- class QrOperationNotFoundException — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCheckoutIdempotency.cs:13
+- class QrCheckoutIdempotency — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCheckoutIdempotency.cs:22
+- record ScanQrRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:15
+- record ScanQrResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:17
+- record AddQrCartItemRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:20
+- record SetQrCartQuantityRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:22
+- record QrCheckoutRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:25
+- record UpsertQrCartItemRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:28
+- record QrBillRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:31
+- record QrPaymentAccessResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:34
+- record QrOrderStatus — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:36
+- record QrBillOrder — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:38
+- record QrBillResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:45
+- record TableSessionSummary — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:62
+- class QrOrderEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:73
+- record QrViewer — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:129
+- class TableSessions — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:670
+- class TableSessionExpiryWorker — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs:709
+- record SeatingMember — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/SeatingLinkEndpoints.cs:12
+- record SeatingLinkView — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/SeatingLinkEndpoints.cs:13
+- record SeatingLinkRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/SeatingLinkEndpoints.cs:14
+- class SeatingLinkEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/SeatingLinkEndpoints.cs:21
+- class SeatingLinkLock — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/SeatingLinkEndpoints.cs:118
+- record SessionCloseEligibility — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/SessionCloseEligibility.cs:9
+- class TableSessionLock — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableSessionLock.cs:8
+- class TableTransferDispatcher — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferDispatcher.cs:9
+- class TableTransferWorker — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferDispatcher.cs:29
+- record TransferTableRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferEndpoints.cs:14
+- record TransferTableResponse — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferEndpoints.cs:15
+- class TableTransferEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferEndpoints.cs:17
+- class TableTransferHistoryEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferHistoryEndpoints.cs:8
+- record TransferSnapshot — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferOperation.cs:4
+- class TableTransferOperation — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferOperation.cs:5
+- class TableTransferOperationMapping — src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferOperation.cs:21
+- interface IBillSettlementClient — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/BillSettlementClient.cs:6
+- class HttpBillSettlementClient — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/BillSettlementClient.cs:13
+- interface IDiscountActorVerifier — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/DiscountActorVerifier.cs:9
+- class DiscountActorVerifier — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/DiscountActorVerifier.cs:14
+- class SessionBillCloser — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionBillCloser.cs:12
+- class SessionBillingEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionBillingEndpoints.cs:14
+- class SessionBillingWriteGuard — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionBillingWriteGuard.cs:10
+- class SessionBillQuotes — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionBillQuotes.cs:8
+- class SessionCheckout — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionCheckout.cs:7
+- class SessionCheckoutMapping — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionCheckout.cs:19
+- record DiscountAllocation — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountCalculation.cs:7
+- class SessionDiscountCalculation — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountCalculation.cs:9
+- record SetSessionDiscount — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountEndpoints.cs:14
+- record SessionDiscountView — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountEndpoints.cs:15
+- class SessionDiscountEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountEndpoints.cs:19
+- class SessionDiscountEvent — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountEvent.cs:7
+- class SessionDiscountEventMapping — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountEvent.cs:27
+- record NoChargeCloseView — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionNoChargeEndpoints.cs:13
+- record NoChargeCloseRequest — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionNoChargeEndpoints.cs:14
+- class SessionNoChargeEndpoints — src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionNoChargeEndpoints.cs:21
+- class OrderingService — src/Services/Ordering/AICOS.Ordering.Api/OrderingService.cs:6
+- class PickupSlotSettings — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261020192345_PickupSlotSettings.cs:9
+- class PickupSlotSettings — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261020192345_PickupSlotSettings.Designer.cs:16
+- class ConstraintsAndIndexes — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261021102649_ConstraintsAndIndexes.cs:8
+- class ConstraintsAndIndexes — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261021102649_ConstraintsAndIndexes.Designer.cs:16
+- class OrdersAndItems — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261021145456_OrdersAndItems.cs:9
+- class OrdersAndItems — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261021145456_OrdersAndItems.Designer.cs:16
+- class PickupOrdersAndFeedback — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024121125_PickupOrdersAndFeedback.cs:9
+- class PickupOrdersAndFeedback — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024121125_PickupOrdersAndFeedback.Designer.cs:16
+- class OrderItemOptions — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024140713_OrderItemOptions.cs:9
+- class OrderItemOptions — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024140713_OrderItemOptions.Designer.cs:16
+- class TableSessions — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024151542_TableSessions.cs:9
+- class TableSessions — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024151542_TableSessions.Designer.cs:16
+- class NoShowUnfulfillableRemake — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024160203_NoShowUnfulfillableRemake.cs:8
+- class NoShowUnfulfillableRemake — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024160203_NoShowUnfulfillableRemake.Designer.cs:16
+- class TableBillRequest — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261101173630_TableBillRequest.cs:9
+- class TableBillRequest — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261101173630_TableBillRequest.Designer.cs:16
+- class KitchenAdmissionOutbox — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261106164220_KitchenAdmissionOutbox.cs:9
+- class KitchenAdmissionOutbox — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261106164220_KitchenAdmissionOutbox.Designer.cs:16
+- class OrderingCupFulfillmentFoundation — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261106183340_OrderingCupFulfillmentFoundation.cs:9
+- class OrderingCupFulfillmentFoundation — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261106183340_OrderingCupFulfillmentFoundation.Designer.cs:16
+- class OrderBasketsAssociationRules — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113093202_OrderBasketsAssociationRules.cs:9
+- class OrderBasketsAssociationRules — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113093202_OrderBasketsAssociationRules.Designer.cs:16
+- class OrderingSessionCheckout — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113125751_OrderingSessionCheckout.cs:9
+- class OrderingSessionCheckout — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113125751_OrderingSessionCheckout.Designer.cs:16
+- class FeedbackReply — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113151937_FeedbackReply.cs:9
+- class FeedbackReply — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113151937_FeedbackReply.Designer.cs:16
+- class DurableTableTransfer — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261114164841_DurableTableTransfer.cs:9
+- class DurableTableTransfer — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261114164841_DurableTableTransfer.Designer.cs:16
+- class OrderingSessionManualDiscount — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261118143317_OrderingSessionManualDiscount.cs:9
+- class OrderingSessionManualDiscount — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261118143317_OrderingSessionManualDiscount.Designer.cs:16
+- class OrderingSafeOrderCancellation — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261118161648_OrderingSafeOrderCancellation.cs:9
+- class OrderingSafeOrderCancellation — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261118161648_OrderingSafeOrderCancellation.Designer.cs:16
+- class OrderingSeatingLink — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261124114509_OrderingSeatingLink.cs:9
+- class OrderingSeatingLink — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261124114509_OrderingSeatingLink.Designer.cs:16
+- class OrderingLineCancellation — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261124140123_OrderingLineCancellation.cs:8
+- class OrderingLineCancellation — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261124140123_OrderingLineCancellation.Designer.cs:16
+- class OrderingGuestBillLater — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261125135904_OrderingGuestBillLater.cs:8
+- class OrderingGuestBillLater — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261125135904_OrderingGuestBillLater.Designer.cs:16
+- class OrderingPickupIdempotencyFingerprint — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261130124235_OrderingPickupIdempotencyFingerprint.cs:8
+- class OrderingPickupIdempotencyFingerprint — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261130124235_OrderingPickupIdempotencyFingerprint.Designer.cs:16
+- class OrderingGuestOwner — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261205102637_OrderingGuestOwner.cs:9
+- class OrderingGuestOwner — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261205102637_OrderingGuestOwner.Designer.cs:16
+- class OrderingDbContextModelSnapshot — src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/OrderingDbContextModelSnapshot.cs:14
+- class OrderingDbContext — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:13
+- class PickupSlotSettingConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:78
+- class OrderConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:92
+- class OrderItemConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:144
+- class OrderFeedbackConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:165
+- class OrderLineOptionConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:184
+- class TableSessionConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:201
+- class OrderBasketConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:219
+- class OrderBasketItemConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:237
+- class AssociationRuleConfiguration — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs:254
+- class OrderingDbContextDesignFactory — src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContextDesignFactory.cs:5
+- record MenuOptionInfo — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:9
+- record MenuOptionGroupInfo — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:12
+- record MenuProductInfo — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:14
+- interface IMenuCatalogClient — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:17
+- record VoucherQuote — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:23
+- interface IVoucherClient — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:26
+- record RefundRequestResult — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:32
+- interface IPaymentClient — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:35
+- class ServiceCall — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:46
+- class HttpMenuCatalogClient — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:89
+- class HttpVoucherClient — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:153
+- class HttpPaymentClient — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:169
+- record TableQrInfo — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:204
+- interface ITableQrClient — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:207
+- class HttpTableQrClient — src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs:213
+- enum RefundApprover — src/Services/Payments/AICOS.Payments.Api/Domain/BrandPaymentConfig.cs:6
+- class CancellationPolicy — src/Services/Payments/AICOS.Payments.Api/Domain/BrandPaymentConfig.cs:19
+- record EffectiveCancellationPolicy — src/Services/Payments/AICOS.Payments.Api/Domain/BrandPaymentConfig.cs:66
+- class MerchantSetting — src/Services/Payments/AICOS.Payments.Api/Domain/BrandPaymentConfig.cs:78
+- enum ProviderMode — src/Services/Payments/AICOS.Payments.Api/Domain/PaymentProvider.cs:6
+- class PaymentProvider — src/Services/Payments/AICOS.Payments.Api/Domain/PaymentProvider.cs:16
+- enum PaymentStatus — src/Services/Payments/AICOS.Payments.Api/Domain/Payments.cs:5
+- enum RefundStatus — src/Services/Payments/AICOS.Payments.Api/Domain/Payments.cs:18
+- enum RefundKind — src/Services/Payments/AICOS.Payments.Api/Domain/Payments.cs:31
+- enum ProviderState — src/Services/Payments/AICOS.Payments.Api/Domain/Payments.cs:44
+- class Payment — src/Services/Payments/AICOS.Payments.Api/Domain/Payments.cs:55
+- class PaymentRefund — src/Services/Payments/AICOS.Payments.Api/Domain/Payments.cs:203
+- class PaymentWebhookEvent — src/Services/Payments/AICOS.Payments.Api/Domain/Payments.cs:305
+- class CashierShift — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierLedger.cs:9
+- class CollectionOutbox — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierLedger.cs:26
+- class CashierShiftMapping — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierLedger.cs:39
+- class CollectionOutboxMapping — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierLedger.cs:49
+- class CashierLedger — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierLedger.cs:58
+- record OpenCashierShift — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierShiftEndpoints.cs:10
+- record CloseCashierShift — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierShiftEndpoints.cs:11
+- class CashierShiftEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierShiftEndpoints.cs:12
+- interface ICashActorVerifier — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashPrecheck.cs:12
+- class HttpCashActorVerifier — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashPrecheck.cs:18
+- class CashActorFilter — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashPrecheck.cs:50
+- class CashPrecheck — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashPrecheck.cs:60
+- class CollectionDispatcher — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CollectionDispatcher.cs:12
+- record CollectionAck — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CollectionDispatcher.cs:43
+- class CollectionWorker — src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CollectionDispatcher.cs:45
+- record MerchantSettingRequest — src/Services/Payments/AICOS.Payments.Api/Features/Merchants/MerchantSettingEndpoints.cs:16
+- record MerchantSettingResponse — src/Services/Payments/AICOS.Payments.Api/Features/Merchants/MerchantSettingEndpoints.cs:20
+- record AvailablePaymentMethod — src/Services/Payments/AICOS.Payments.Api/Features/Merchants/MerchantSettingEndpoints.cs:30
+- class MerchantSettingEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Merchants/MerchantSettingEndpoints.cs:37
+- class CashCollection — src/Services/Payments/AICOS.Payments.Api/Features/Payments/CashCollection.cs:18
+- class CashReceiptMetadata — src/Services/Payments/AICOS.Payments.Api/Features/Payments/CashReceiptMetadata.cs:7
+- class MomoEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/MomoEndpoints.cs:23
+- class OnlinePaymentCreation — src/Services/Payments/AICOS.Payments.Api/Features/Payments/OnlinePaymentCreation.cs:12
+- record OrderSettlementResponse — src/Services/Payments/AICOS.Payments.Api/Features/Payments/OrderSettlementEndpoints.cs:10
+- class OrderSettlementEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/OrderSettlementEndpoints.cs:16
+- record CreatePaymentRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentEndpoints.cs:16
+- record CashPaymentRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentEndpoints.cs:19
+- record CashPaymentResponse — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentEndpoints.cs:21
+- record SimulatePaymentRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentEndpoints.cs:24
+- class PaymentEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentEndpoints.cs:30
+- record PaymentResponse — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentSupport.cs:11
+- record RefundResponse — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentSupport.cs:53
+- class PaymentAccess — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentSupport.cs:64
+- record ResolvedMerchant — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentSupport.cs:100
+- class MerchantResolver — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentSupport.cs:102
+- record PayOsWebhookResponse — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PayOsEndpoints.cs:13
+- class PayOsEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PayOsEndpoints.cs:24
+- class PayOsStaffPolicy — src/Services/Payments/AICOS.Payments.Api/Features/Payments/PayOsStaffPolicy.cs:7
+- record Discrepancy — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ReconciliationEndpoints.cs:12
+- record MethodTotals — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ReconciliationEndpoints.cs:14
+- record ReconciliationReport — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ReconciliationEndpoints.cs:16
+- record OrderForReconciliation — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ReconciliationEndpoints.cs:31
+- record OrderReconciliationRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ReconciliationEndpoints.cs:33
+- record OrderReconciliationReport — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ReconciliationEndpoints.cs:35
+- class ReconciliationEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ReconciliationEndpoints.cs:42
+- record RefundRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/RefundEndpoints.cs:19
+- record RefundDecisionRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/RefundEndpoints.cs:21
+- record RefundTransferRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/RefundEndpoints.cs:24
+- record RefundApproveRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/RefundEndpoints.cs:26
+- class RefundEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/RefundEndpoints.cs:33
+- class RefundProcessor — src/Services/Payments/AICOS.Payments.Api/Features/Payments/RefundEndpoints.cs:364
+- class TakeawayPayOsEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawayPayOsEndpoints.cs:11
+- record TakeawayQrRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawayQrEndpoints.cs:14
+- class TakeawayQrEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawayQrEndpoints.cs:17
+- class TakeawayQrRecoveryWorker — src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawayQrRecoveryWorker.cs:8
+- class TakeawaySandboxEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawaySandboxEndpoints.cs:12
+- class TransferQrEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/TransferQrEndpoints.cs:13
+- record WebhookRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/WebhookEndpoints.cs:12
+- record WebhookResponse — src/Services/Payments/AICOS.Payments.Api/Features/Payments/WebhookEndpoints.cs:14
+- class WebhookEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/WebhookEndpoints.cs:21
+- record ZaloPayTestPayment — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ZaloPayEndpoints.cs:17
+- record ZaloPayTestPayRequest — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ZaloPayEndpoints.cs:20
+- record ZaloPayTestPayResponse — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ZaloPayEndpoints.cs:23
+- record ZaloPayCallbackResponse — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ZaloPayEndpoints.cs:25
+- class ZaloPayEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Payments/ZaloPayEndpoints.cs:37
+- record CancellationPolicyRequest — src/Services/Payments/AICOS.Payments.Api/Features/Policies/CancellationPolicyEndpoints.cs:11
+- record CancellationPolicyResponse — src/Services/Payments/AICOS.Payments.Api/Features/Policies/CancellationPolicyEndpoints.cs:20
+- class CancellationPolicyEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Policies/CancellationPolicyEndpoints.cs:37
+- record CreateProviderRequest — src/Services/Payments/AICOS.Payments.Api/Features/Providers/ProviderEndpoints.cs:16
+- record UpdateProviderRequest — src/Services/Payments/AICOS.Payments.Api/Features/Providers/ProviderEndpoints.cs:20
+- record ProviderStatusRequest — src/Services/Payments/AICOS.Payments.Api/Features/Providers/ProviderEndpoints.cs:23
+- record ProviderResponse — src/Services/Payments/AICOS.Payments.Api/Features/Providers/ProviderEndpoints.cs:26
+- record EnabledProviderResponse — src/Services/Payments/AICOS.Payments.Api/Features/Providers/ProviderEndpoints.cs:41
+- class ProviderEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/Providers/ProviderEndpoints.cs:47
+- record CollectBillRequest — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillContracts.cs:5
+- record BillAttemptView — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillContracts.cs:10
+- record BillView — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillContracts.cs:13
+- class BillHistoryEndpoint — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillHistoryEndpoint.cs:8
+- interface IBillKitchenClient — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillKitchenClient.cs:5
+- class HttpBillKitchenClient — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillKitchenClient.cs:6
+- record Ack — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillKitchenClient.cs:17
+- class SessionBill — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs:5
+- class SessionBillOrder — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs:24
+- class BillAttempt — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs:30
+- class BillJournal — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs:55
+- class BillMapping — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs:68
+- class BillOrderMapping — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs:78
+- class BillAttemptMapping — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs:86
+- class BillJournalMapping — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs:100
+- class BillLedgerService — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedgerService.cs:16
+- class BillLock — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLock.cs:5
+- interface IBillOrderingClient — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillOrderingClient.cs:8
+- class HttpBillOrderingClient — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillOrderingClient.cs:14
+- record PaidAck — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillOrderingClient.cs:37
+- class BillOutboxDispatcher — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillOutboxDispatcher.cs:8
+- record Lease — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillOutboxDispatcher.cs:58
+- class BillOutboxWorker — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillOutboxDispatcher.cs:60
+- class BillPayOsService — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillPayOsService.cs:13
+- class BillWebhookReceiver — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillWebhookReceiver.cs:10
+- record ReceiptIdentity — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillWebhookReceiver.cs:12
+- class SessionBillEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/SessionBillEndpoints.cs:9
+- record SplitSlot — src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlan.cs:4
+- record SplitGroup — src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlan.cs:5
+- record SaveSplitPlan — src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlan.cs:6
+- class SplitPlan — src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlan.cs:7
+- class SplitPlanOperation — src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlan.cs:20
+- class SplitPlanMapping — src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlan.cs:30
+- class SplitPlanOperationMapping — src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlan.cs:34
+- class SplitPlanEndpoints — src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlanEndpoints.cs:10
+- record GatewayPaymentRequest — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs:8
+- record GatewayCheckout — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs:15
+- record GatewayStatus — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs:17
+- record GatewayRefundResult — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs:20
+- interface IPaymentGateway — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs:26
+- class SimulatedGateway — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs:43
+- class GatewayRegistry — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs:75
+- class WebhookSignature — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs:86
+- class MomoOptions — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Momo.cs:19
+- record MomoCredentials — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Momo.cs:47
+- class MomoSignature — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Momo.cs:66
+- class MomoGateway — src/Services/Payments/AICOS.Payments.Api/Infrastructure/Momo.cs:127
+- record OrderInfo — src/Services/Payments/AICOS.Payments.Api/Infrastructure/OrderDirectory.cs:17
+- interface IOrderDirectory — src/Services/Payments/AICOS.Payments.Api/Infrastructure/OrderDirectory.cs:23
+- class HttpOrderDirectory — src/Services/Payments/AICOS.Payments.Api/Infrastructure/OrderDirectory.cs:32
+- class OrderChecks — src/Services/Payments/AICOS.Payments.Api/Infrastructure/OrderDirectory.cs:109
+- class PaymentOrderCancelledHandler — src/Services/Payments/AICOS.Payments.Api/Infrastructure/OrderDirectory.cs:148
+- class PaymentOrderLock — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PaymentOrderLock.cs:8
+- class PaymentProcessor — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PaymentProcessor.cs:14
+- class PaymentExpiryJob — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PaymentProcessor.cs:92
+- class PayOsOptions — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOs.cs:18
+- record PayOsCredentials — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOs.cs:44
+- class PayOs — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOs.cs:63
+- class PayOsSignature — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOs.cs:115
+- enum PayOsCancelOutcome — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOs.cs:213
+- class PayOsGateway — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOs.cs:215
+- record struct LinkState — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOs.cs:316
+- class PayOsBankQr — src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOsBankQr.cs:12
+- class PaymentOptions — src/Services/Payments/AICOS.Payments.Api/Infrastructure/SecretProtector.cs:8
+- class SecretProtector — src/Services/Payments/AICOS.Payments.Api/Infrastructure/SecretProtector.cs:32
+- class ZaloPayOptions — src/Services/Payments/AICOS.Payments.Api/Infrastructure/ZaloPay.cs:20
+- class ZaloPayTestCards — src/Services/Payments/AICOS.Payments.Api/Infrastructure/ZaloPay.cs:67
+- enum Outcome — src/Services/Payments/AICOS.Payments.Api/Infrastructure/ZaloPay.cs:75
+- record ZaloPayCredentials — src/Services/Payments/AICOS.Payments.Api/Infrastructure/ZaloPay.cs:125
+- class ZaloPay — src/Services/Payments/AICOS.Payments.Api/Infrastructure/ZaloPay.cs:143
+- class ZaloPayGateway — src/Services/Payments/AICOS.Payments.Api/Infrastructure/ZaloPay.cs:215
+- class PaymentsService — src/Services/Payments/AICOS.Payments.Api/PaymentsService.cs:6
+- class AddPaymentProviders — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261020180751_AddPaymentProviders.cs:9
+- class AddPaymentProviders — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261020180751_AddPaymentProviders.Designer.cs:16
+- class CancellationPolicyAndMerchantSettings — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261020192200_CancellationPolicyAndMerchantSettings.cs:9
+- class CancellationPolicyAndMerchantSettings — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261020192200_CancellationPolicyAndMerchantSettings.Designer.cs:16
+- class PaymentsRefundsWebhooks — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261021094418_PaymentsRefundsWebhooks.cs:9
+- class PaymentsRefundsWebhooks — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261021094418_PaymentsRefundsWebhooks.Designer.cs:16
+- class ConstraintsAndIndexes — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261021102642_ConstraintsAndIndexes.cs:8
+- class ConstraintsAndIndexes — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261021102642_ConstraintsAndIndexes.Designer.cs:16
+- class PaymentSessionBills — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261113125804_PaymentSessionBills.cs:9
+- class PaymentSessionBills — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261113125804_PaymentSessionBills.Designer.cs:16
+- class CashierMoneyShifts — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261114125030_CashierMoneyShifts.cs:9
+- class CashierMoneyShifts — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261114125030_CashierMoneyShifts.Designer.cs:16
+- class BillSplitPlans — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261114164856_BillSplitPlans.cs:9
+- class BillSplitPlans — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261114164856_BillSplitPlans.Designer.cs:16
+- class RefundToBankAccount — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261115093913_RefundToBankAccount.cs:8
+- class RefundToBankAccount — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261115093913_RefundToBankAccount.Designer.cs:16
+- class PaymentsBankQrSnapshot — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261124161452_PaymentsBankQrSnapshot.cs:8
+- class PaymentsBankQrSnapshot — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261124161452_PaymentsBankQrSnapshot.Designer.cs:16
+- class PaymentsDbContextModelSnapshot — src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/PaymentsDbContextModelSnapshot.cs:14
+- class PaymentsDbContext — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContext.cs:10
+- class PaymentConfiguration — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContext.cs:38
+- class PaymentRefundConfiguration — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContext.cs:74
+- class PaymentWebhookEventConfiguration — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContext.cs:100
+- class PaymentProviderConfiguration — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContext.cs:120
+- class CancellationPolicyConfiguration — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContext.cs:142
+- class MerchantSettingConfiguration — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContext.cs:158
+- class PaymentsDbContextDesignFactory — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContextDesignFactory.cs:5
+- class PaymentsSeeder — src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsSeeder.cs:8
+- class OrderFact — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Domain/OrderFact.cs:9
+- class Facts — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Orders/OrderFactHandlers.cs:11
+- class ReportOrderCreatedHandler — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Orders/OrderFactHandlers.cs:60
+- class ReportPaymentSucceededHandler — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Orders/OrderFactHandlers.cs:66
+- class ReportPaymentRefundedHandler — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Orders/OrderFactHandlers.cs:72
+- class ReportOrderCancelledHandler — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Orders/OrderFactHandlers.cs:78
+- class ReportOrderCompletedHandler — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Orders/OrderFactHandlers.cs:84
+- class CollectionFact — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/CollectionReports.cs:11
+- class CollectionFactMapping — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/CollectionReports.cs:21
+- class CollectionReports — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/CollectionReports.cs:25
+- record RevenueTotals — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:11
+- record BranchRevenue — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:13
+- record ChainReport — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:15
+- record MethodRevenue — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:17
+- record TypeCount — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:19
+- record HourCount — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:21
+- record DayRevenue — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:23
+- record BranchReport — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:25
+- class ReportEndpoints — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:42
+- class ReportClock — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs:270
+- class OrderFacts — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/20261021151155_OrderFacts.cs:9
+- class OrderFacts — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/20261021151155_OrderFacts.Designer.cs:16
+- class ConfirmedCollectionInbox — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/20261114125038_ConfirmedCollectionInbox.cs:9
+- class ConfirmedCollectionInbox — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/20261114125038_ConfirmedCollectionInbox.Designer.cs:16
+- class ReportingAnalyticsDbContextModelSnapshot — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/ReportingAnalyticsDbContextModelSnapshot.cs:14
+- class ReportingAnalyticsDbContext — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/ReportingAnalyticsDbContext.cs:9
+- class OrderFactConfiguration — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/ReportingAnalyticsDbContext.cs:17
+- class ReportingAnalyticsDbContextDesignFactory — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/ReportingAnalyticsDbContextDesignFactory.cs:5
+- class ReportingAnalyticsService — src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/ReportingAnalyticsService.cs:6
+- enum FacilityKind — src/Services/TableReservation/AICOS.TableReservation.Api/Domain/TableFacility.cs:6
+- class TableFacility — src/Services/TableReservation/AICOS.TableReservation.Api/Domain/TableFacility.cs:23
+- enum TableStatus — src/Services/TableReservation/AICOS.TableReservation.Api/Domain/Tables.cs:6
+- class TableArea — src/Services/TableReservation/AICOS.TableReservation.Api/Domain/Tables.cs:16
+- class DiningTable — src/Services/TableReservation/AICOS.TableReservation.Api/Domain/Tables.cs:51
+- record CreateAreaRequest — src/Services/TableReservation/AICOS.TableReservation.Api/Features/Areas/AreaEndpoints.cs:11
+- record UpdateAreaRequest — src/Services/TableReservation/AICOS.TableReservation.Api/Features/Areas/AreaEndpoints.cs:13
+- record AreaResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/Areas/AreaEndpoints.cs:15
+- class AreaEndpoints — src/Services/TableReservation/AICOS.TableReservation.Api/Features/Areas/AreaEndpoints.cs:24
+- class Scope — src/Services/TableReservation/AICOS.TableReservation.Api/Features/Areas/AreaEndpoints.cs:135
+- record DiningTableRequest — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:12
+- record ChangeTableStatusRequest — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:14
+- record DiningTableResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:16
+- record FloorPlanArea — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:30
+- record FloorPlanResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:33
+- record PublicFloorPlanTable — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:36
+- record PublicFloorPlanFacility — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:39
+- record PublicFloorPlanArea — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:41
+- record PublicFloorPlanResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:44
+- record QrLookupResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:47
+- class DiningTableEndpoints — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs:54
+- record TablePlanLimits — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/PlanLimits.cs:11
+- interface IPlanLimitsClient — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/PlanLimits.cs:14
+- class HttpPlanLimitsClient — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/PlanLimits.cs:19
+- class TablePlanRules — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/PlanLimits.cs:53
+- record TableBatchRow — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:11
+- record TableBatchRequest — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:14
+- record TableBatchResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:16
+- record TablePosition — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:18
+- record TableLayoutRequest — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:21
+- record TableLayoutResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:23
+- record FloorPlanCloneRequest — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:26
+- record ClonedBranch — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:28
+- record FloorPlanCloneResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:30
+- class TableBatchEndpoints — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs:36
+- interface ITableOccupancyClient — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableOccupancyProjection.cs:6
+- class HttpTableOccupancyClient — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableOccupancyProjection.cs:7
+- class TableOccupancyProjection — src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableOccupancyProjection.cs:20
+- record FacilityRequest — src/Services/TableReservation/AICOS.TableReservation.Api/Features/Facilities/FacilityEndpoints.cs:12
+- record FacilityResponse — src/Services/TableReservation/AICOS.TableReservation.Api/Features/Facilities/FacilityEndpoints.cs:14
+- class FacilityEndpoints — src/Services/TableReservation/AICOS.TableReservation.Api/Features/Facilities/FacilityEndpoints.cs:25
+- class AddTablesReservations — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261011162143_AddTablesReservations.cs:9
+- class AddTablesReservations — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261011162143_AddTablesReservations.Designer.cs:16
+- class TenantFloorPlan — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261020185648_TenantFloorPlan.cs:9
+- class TenantFloorPlan — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261020185648_TenantFloorPlan.Designer.cs:16
+- class ConstraintsAndIndexes — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261021102726_ConstraintsAndIndexes.cs:8
+- class ConstraintsAndIndexes — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261021102726_ConstraintsAndIndexes.Designer.cs:16
+- class TableFacilities — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261129040551_TableFacilities.cs:9
+- class TableFacilities — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261129040551_TableFacilities.Designer.cs:16
+- class TableReservationDbContextModelSnapshot — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/TableReservationDbContextModelSnapshot.cs:14
+- class TableReservationDbContext — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/TableReservationDbContext.cs:8
+- class TableFacilityConfiguration — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/TableReservationDbContext.cs:19
+- class TableAreaConfiguration — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/TableReservationDbContext.cs:40
+- class DiningTableConfiguration — src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/TableReservationDbContext.cs:53
+- class TableReservationService — src/Services/TableReservation/AICOS.TableReservation.Api/TableReservationService.cs:6
+- enum PayrollPeriodStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/PayrollPeriods.cs:10
+- enum PayrollKind — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/PayrollPeriods.cs:18
+- enum PayoutMethod — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/PayrollPeriods.cs:24
+- class PayrollPeriod — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/PayrollPeriods.cs:34
+- class PayrollPeriodLine — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/PayrollPeriods.cs:158
+- enum ContractType — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:7
+- enum EmployeeStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:13
+- class Employee — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:24
+- class WorkShift — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:102
+- enum AssignmentStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:150
+- enum AttendanceReviewStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:161
+- class ShiftAssignment — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:174
+- enum ReplacementStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:398
+- enum ApplicationStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:409
+- class ReplacementShift — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:421
+- class ReplacementApplication — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:506
+- enum StaffSupportStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:544
+- enum StaffSupportAssignmentStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:555
+- class StaffSupportRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:565
+- class StaffSupportAssignment — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:643
+- class PayRule — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:691
+- enum CashClosingStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:726
+- class CashClosing — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:739
+- class CashTransaction — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:823
+- class PayrollAdjustment — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs:862
+- record AttendanceRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:13
+- record ApproveAttendanceRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:15
+- record AdjustAttendanceRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:18
+- record MarkAbsentRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:20
+- record SetAttendanceStatusRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:23
+- record ApproveRangeRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:25
+- record ApproveRangeResult — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:27
+- enum AttendanceState — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:30
+- record AttendanceRow — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:49
+- record AttendanceSummary — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:52
+- record AttendanceReportResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:64
+- class AttendanceEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs:72
+- record SubmitCashClosingRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs:15
+- record ConfirmCashClosingRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs:21
+- record ExpectedCashResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs:27
+- record CashTransactionLine — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs:39
+- record CashClosingDetailsResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs:42
+- record CashClosingResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs:50
+- class CashClosingEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs:77
+- class CashPaymentRecordedHandler — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs:368
+- record EmployeeRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs:16
+- record UpdateEmployeeRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs:18
+- record ChangeEmployeeStatusRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs:20
+- record EmployeeResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs:23
+- record WorkShiftRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs:31
+- record ChangeWorkShiftStatusRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs:33
+- record WorkShiftResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs:35
+- class EmployeeEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs:45
+- class ExcelExport — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ExcelExport.cs:10
+- record RecordRow — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ExcelExport.cs:59
+- record ManagerSalaryRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ManagerPayrollEndpoints.cs:13
+- record ManagerSalaryResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ManagerPayrollEndpoints.cs:16
+- record ManagerAdjustment — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ManagerPayrollEndpoints.cs:25
+- record FinalizeManagerPayrollRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ManagerPayrollEndpoints.cs:28
+- class ManagerPayrollEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ManagerPayrollEndpoints.cs:35
+- record PayRuleRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:15
+- record PayRuleResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:19
+- record PayrollLine — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:26
+- record PayrollAdjustmentRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:44
+- record PayrollAdjustmentResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:46
+- record PayrollTotals — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:52
+- record PayrollSummaryResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:54
+- class PayrollCalculator — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:61
+- class PayrollEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs:125
+- record FinalizePayrollRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:16
+- record RecordPayoutRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:19
+- record ReopenPayrollRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:21
+- record BankAccountRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:24
+- record PayrollWarning — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:27
+- record PayrollPeriodLineResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:29
+- record PayrollPeriodResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:39
+- record PayslipResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:69
+- class PayrollPeriodEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs:79
+- record OpenReplacementRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Replacements/ReplacementEndpoints.cs:19
+- record RegisterReplacementRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Replacements/ReplacementEndpoints.cs:21
+- record ApproveReplacementRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Replacements/ReplacementEndpoints.cs:27
+- record CancelReplacementRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Replacements/ReplacementEndpoints.cs:29
+- record ReplacementApplicationResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Replacements/ReplacementEndpoints.cs:31
+- record ReplacementShiftResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Replacements/ReplacementEndpoints.cs:34
+- class ReplacementEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Replacements/ReplacementEndpoints.cs:62
+- record MyBranchResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/MyBranchesEndpoints.cs:14
+- class MyBranchesEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/MyBranchesEndpoints.cs:31
+- record AssignShiftRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/ScheduleEndpoints.cs:14
+- record DeclineShiftRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/ScheduleEndpoints.cs:16
+- record ShiftAssignmentResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/ScheduleEndpoints.cs:18
+- class ScheduleEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/ScheduleEndpoints.cs:47
+- record CreateStaffSupportRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/StaffSupportEndpoints.cs:12
+- record AssignStaffSupportRequest — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/StaffSupportEndpoints.cs:14
+- record StaffSupportAssignmentResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/StaffSupportEndpoints.cs:16
+- record StaffSupportRequestResponse — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/StaffSupportEndpoints.cs:26
+- class StaffSupportEndpoints — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/StaffSupportEndpoints.cs:48
+- record OrderException — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/OrderExceptionDirectory.cs:8
+- interface IOrderExceptionDirectory — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/OrderExceptionDirectory.cs:19
+- class HttpOrderExceptionDirectory — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/OrderExceptionDirectory.cs:24
+- class PayrollLock — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/PayrollLock.cs:9
+- class ShopClock — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/ShopClock.cs:13
+- class EmployeeLookup — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/ShopClock.cs:29
+- class WorkforceScope — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/ShopClock.cs:42
+- class AddWorkforceScheduling — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261011162457_AddWorkforceScheduling.cs:9
+- class AddWorkforceScheduling — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261011162457_AddWorkforceScheduling.Designer.cs:16
+- class TenantReplacementPayrollCash — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261020191800_TenantReplacementPayrollCash.cs:9
+- class TenantReplacementPayrollCash — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261020191800_TenantReplacementPayrollCash.Designer.cs:16
+- class PayrollAdjustments — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261021101943_PayrollAdjustments.cs:9
+- class PayrollAdjustments — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261021101943_PayrollAdjustments.Designer.cs:16
+- class ConstraintsAndIndexes — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261021102656_ConstraintsAndIndexes.cs:8
+- class ConstraintsAndIndexes — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261021102656_ConstraintsAndIndexes.Designer.cs:16
+- class WorkShiftSoftDelete — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261108163812_WorkShiftSoftDelete.cs:9
+- class WorkShiftSoftDelete — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261108163812_WorkShiftSoftDelete.Designer.cs:16
+- class PayrollPeriods — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261113011305_PayrollPeriods.cs:9
+- class PayrollPeriods — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261113011305_PayrollPeriods.Designer.cs:16
+- class AttendanceManagerStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261113161932_AttendanceManagerStatus.cs:8
+- class AttendanceManagerStatus — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261113161932_AttendanceManagerStatus.Designer.cs:16
+- class CashHandoverAtShiftStart — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261115162626_CashHandoverAtShiftStart.cs:9
+- class CashHandoverAtShiftStart — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261115162626_CashHandoverAtShiftStart.Designer.cs:16
+- class ManagerPayroll — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261118013000_ManagerPayroll.cs:8
+- class ManagerPayroll — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261118013000_ManagerPayroll.Designer.cs:16
+- class StaffSupportRequests — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261202151044_StaffSupportRequests.cs:9
+- class StaffSupportRequests — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261202151044_StaffSupportRequests.Designer.cs:16
+- class WorkforceSchedulingDbContextModelSnapshot — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/WorkforceSchedulingDbContextModelSnapshot.cs:14
+- class WorkforceSchedulingDbContext — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:8
+- class EmployeeConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:39
+- class WorkShiftConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:61
+- class ShiftAssignmentConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:75
+- class ReplacementShiftConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:100
+- class ReplacementApplicationConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:115
+- class StaffSupportRequestConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:129
+- class StaffSupportAssignmentConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:147
+- class PayRuleConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:162
+- class CashClosingConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:181
+- class CashTransactionConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:201
+- class PayrollAdjustmentConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:214
+- class PayrollPeriodConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:231
+- class PayrollPeriodLineConfiguration — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs:252
+- class WorkforceSchedulingDbContextDesignFactory — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContextDesignFactory.cs:7
+- class WorkforceSchedulingService — src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/WorkforceSchedulingService.cs:6
+
+## Source file paths
+Authored source paths below exclude build outputs. This list makes the scanned module scope explicit.
+- src/BuildingBlocks/AICOS.BuildingBlocks/AICOS.BuildingBlocks.csproj
+- src/BuildingBlocks/AICOS.BuildingBlocks/Caching/CacheStore.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Caching/HashStore.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Domain/Entity.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Exceptions/AppExceptions.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Hosting/AicosServiceInfo.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Hosting/AuthenticationExtensions.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Hosting/ServiceDefaultsExtensions.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Http/CorrelationIdMiddleware.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Http/GlobalExceptionHandler.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Http/ServiceClientExtensions.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Http/TimeOnlyJsonConverter.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/AuditTrail.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/EventBus.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/EventBusExtensions.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/RedisEventBus.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Messaging/RedisEventBusSubscriber.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/AicosDbContext.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/AuditableEntityInterceptor.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/Paging.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Persistence/PersistenceExtensions.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/AdmissionMachineAuthentication.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/AicosSecurity.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/BillingMachineAuth.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/BranchAccess.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/BranchDirectory.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/CollectionMachineAuth.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/CurrentUser.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/FulfillmentMachineAuthentication.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/JwtOptions.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/JwtTokenService.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/OrderCancellationMachineAuth.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/TableTransferMachineAuth.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/TenantScope.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Security/UserDirectory.cs
+- src/BuildingBlocks/AICOS.BuildingBlocks/Validation/ValidationErrors.cs
+- src/BuildingBlocks/AICOS.Contracts/AICOS.Contracts.csproj
+- src/BuildingBlocks/AICOS.Contracts/Billing/CollectionReceipt.cs
+- src/BuildingBlocks/AICOS.Contracts/Billing/SessionBilling.cs
+- src/BuildingBlocks/AICOS.Contracts/Billing/SessionNoCharge.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/AssociationRuleEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/AuditEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/CashEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/DurableTableTransfer.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/IdentityEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/MenuEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/OrderDeliveredIntegrationEvent.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/OrderEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/PaymentEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/SubscriptionEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/TableTransferredIntegrationEvent.cs
+- src/BuildingBlocks/AICOS.Contracts/Events/WorkforceEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/IntegrationEvent.cs
+- src/BuildingBlocks/AICOS.Contracts/KitchenAdmission.cs
+- src/BuildingBlocks/AICOS.Contracts/OrderEvents.cs
+- src/BuildingBlocks/AICOS.Contracts/Orders/OrderCancellation.cs
+- src/BuildingBlocks/AICOS.Contracts/Serving/CupAdmission.cs
+- src/BuildingBlocks/AICOS.Contracts/Serving/CupIdentity.cs
+- src/BuildingBlocks/AICOS.Contracts/Serving/CupServingContracts.cs
+- src/Gateway/AICOS.Gateway/AICOS.Gateway.csproj
+- src/Gateway/AICOS.Gateway/appsettings.Development.json
+- src/Gateway/AICOS.Gateway/appsettings.json
+- src/Gateway/AICOS.Gateway/BearerTokenValidationMiddleware.cs
+- src/Gateway/AICOS.Gateway/PlatformHealth.cs
+- src/Gateway/AICOS.Gateway/Program.cs
+- src/Gateway/AICOS.Gateway/Properties/launchSettings.json
+- src/Gateway/AICOS.Gateway/RateLimitGroups.cs
+- src/Services/Ai/app/config.py
+- src/Services/Ai/app/feedback_rules.py
+- src/Services/Ai/app/main.py
+- src/Services/Ai/app/routers/attendance.py
+- src/Services/Ai/app/routers/chat.py
+- src/Services/Ai/app/routers/forecast.py
+- src/Services/Ai/app/routers/proxy.py
+- src/Services/Ai/app/routers/summary.py
+- src/Services/Ai/app/routers/__init__.py
+- src/Services/Ai/app/security.py
+- src/Services/Ai/app/__init__.py
+- src/Services/Ai/app/__pycache__/feedback_rules.cpython-39.pyc
+- src/Services/Ai/app/__pycache__/__init__.cpython-39.pyc
+- src/Services/Ai/Dockerfile
+- src/Services/Ai/pytest.ini
+- src/Services/Ai/railway.toml
+- src/Services/Ai/requirements-dev.txt
+- src/Services/Ai/requirements.txt
+- src/Services/Ai/tests/conftest.py
+- src/Services/Ai/tests/test_app.py
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/AICOS.CustomerEngagement.Api.csproj
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/appsettings.Development.json
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/appsettings.json
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/CustomerEngagementService.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/CrmCampaignSend.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/CustomerNotification.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Customers.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/LoyaltyRule.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/MemberOrder.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/StaffNotification.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Domain/Voucher.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Campaigns/AssociationRulePromoHandler.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Campaigns/CrmCampaignJob.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Campaigns/PaymentReceiptHandler.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Customers/CustomerEndpoints.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/EventHandlers.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/LoyaltyRuleEndpoints.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Loyalty/RedemptionEndpoints.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/NotificationEndpoints.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Notifications/StaffNotificationEndpoints.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Features/Vouchers/VoucherEndpoints.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Infrastructure/Email.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/CustomerEngagementDbContext.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261011162712_AddCustomersLoyaltyVouchers.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261011162712_AddCustomersLoyaltyVouchers.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261020172519_AddDrinkPreferences.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261020172519_AddDrinkPreferences.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261020190049_TenantLoyaltyRulesVouchers.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261020190049_TenantLoyaltyRulesVouchers.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261021102718_ConstraintsAndIndexes.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261021102718_ConstraintsAndIndexes.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261023083252_LoyaltyRedemptions.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261023083252_LoyaltyRedemptions.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261024164151_Notifications.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261024164151_Notifications.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261101170848_CustomerProfilePerBrand.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261101170848_CustomerProfilePerBrand.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261101183341_StaffNotifications.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261101183341_StaffNotifications.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261113093517_CrmAndLastPaid.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261113093517_CrmAndLastPaid.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261113175515_HuntVouchers.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/20261113175515_HuntVouchers.Designer.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Persistence/Migrations/CustomerEngagementDbContextModelSnapshot.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Program.cs
+- src/Services/CustomerEngagement/AICOS.CustomerEngagement.Api/Properties/launchSettings.json
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/AICOS.IdentityOrganization.Api.csproj
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/appsettings.Development.json
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/appsettings.json
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Branches.http
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/.gitkeep
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/AuditLog.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Branch.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/ContactMessage.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/OtpCode.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Subscriptions.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/Tenant.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/User.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Domain/UserSession.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/.gitkeep
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Audit/AuditEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthContracts.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/AuthEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/BranchSelectionEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/SessionEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Auth/SignUpEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Branches/BranchContracts.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Branches/BranchEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Common/InputRules.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Common/Tenancy.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Dev/DevTokenEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Platform/PlatformEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Receipts/OrderReceiptHandler.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/MySubscriptionEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/PlanEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionContracts.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionReminderJob.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/SubscriptionRules.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Subscriptions/TenantSubscriptionEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/BrandSelfServiceEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantContracts.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Tenants/TenantEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/AccountRules.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/StaffDisplayEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/UserContracts.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Features/Users/UserEndpoints.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/IdentityOrganizationService.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuditLogger.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuthOptions.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/AuthTokenIssuer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/EmailSender.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/EmailServiceCollectionExtensions.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/EmailTemplates.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/GoogleTokenVerifier.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/Passwords.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/SmtpEmailSender.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/SubscriptionOptions.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Infrastructure/WorkforceDirectory.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/AuditLogConfiguration.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/BranchConfiguration.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/ContactMessageConfiguration.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/SubscriptionConfigurations.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Configurations/UserConfiguration.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/IdentityOrganizationDbContext.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/IdentityOrganizationDbContextDesignFactory.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/IdentitySeeder.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261009154540_AddBranches.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261009154540_AddBranches.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261011154400_AddUsersSessionsOtp.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261011154400_AddUsersSessionsOtp.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020154659_AddTenantsAndRoles.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020154659_AddTenantsAndRoles.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020172512_AddAuditLogs.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020172512_AddAuditLogs.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020181248_AddSubscriptions.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261020181248_AddSubscriptions.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261021102704_ConstraintsAndIndexes.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261021102704_ConstraintsAndIndexes.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261026070957_BrandSelfService.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261026070957_BrandSelfService.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261031171829_SignUpEmailVerification.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261031171829_SignUpEmailVerification.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101170921_GlobalCustomerAccounts.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101170921_GlobalCustomerAccounts.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101175626_LargerLogo.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101175626_LargerLogo.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101192134_PlanTableLimit.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261101192134_PlanTableLimit.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261115110405_TenantPaymentAndSoftDelete.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261115110405_TenantPaymentAndSoftDelete.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261201064826_ActiveBranchOnSession.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/20261201064826_ActiveBranchOnSession.Designer.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Persistence/Migrations/IdentityOrganizationDbContextModelSnapshot.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Program.cs
+- src/Services/IdentityOrganization/AICOS.IdentityOrganization.Api/Properties/launchSettings.json
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/AICOS.KitchenOperations.Api.csproj
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/appsettings.Development.json
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/appsettings.json
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Domain/Entities/KitchenTicket.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Domain/Enums.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaEndpoints.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaOperations.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BaristaRecords.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarLocationDirectory.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarOrderDirectory.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrintDocument.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrinter.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/Barista/BarPrintWorker.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupAdmissionWriter.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupClaim.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupOperation.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupServingEndpoints.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupServingUnitOfWork.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/CupTask.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentDispatcher.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentOutbox.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/CupServing/FulfillmentTransport.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/EarlyPayment.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenAdmission/AdmissionReceipt.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenAdmission/KitchenAdmissionEndpoints.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenAdmission/KitchenAdmissionService.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenDtos.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEndpoints.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenEventHandlers.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenOrderDeliveredHandler.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenStickerEndpoints.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenTableTransferHandler.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenTicketTransitions.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/KitchenTicketWrites.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/OrderCancellation/KitchenCancellationEndpoints.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/OrderCancellation/KitchenCancellationReceipt.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/PickupRelease/PickupReleaseWorker.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/SessionBilling/KitchenBillPaidEndpoints.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Features/TableTransferReceiver.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Hubs/KitchenHub.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/KitchenOperationsService.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/CupServing/CupServingConfigurations.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/KitchenOperationsDbContext.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/KitchenOperationsDbContextDesignFactory.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261021145859_KitchenTickets.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261021145859_KitchenTickets.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261024155943_TicketRemake.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261024155943_TicketRemake.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261106164227_KitchenAdmissionReceipts.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261106164227_KitchenAdmissionReceipts.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261106183333_KitchenCupServingFoundation.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261106183333_KitchenCupServingFoundation.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261108104113_QrOrdersPayFirst.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261108104113_QrOrdersPayFirst.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261108121518_KitchenEarlyPayments.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261108121518_KitchenEarlyPayments.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261114041318_KitchenBaristaWorkflow.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261114041318_KitchenBaristaWorkflow.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261114164849_TableTransferRoutingVersion.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261114164849_TableTransferRoutingVersion.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261118161652_KitchenSafeOrderCancellation.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261118161652_KitchenSafeOrderCancellation.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261124140131_KitchenLineCancellation.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261124140131_KitchenLineCancellation.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261130124508_KitchenPickupReleaseGate.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/20261130124508_KitchenPickupReleaseGate.Designer.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Persistence/Migrations/KitchenOperationsDbContextModelSnapshot.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Program.cs
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Properties/launchSettings.json
+- src/Services/KitchenOperations/AICOS.KitchenOperations.Api/Services/IKitchenNotifier.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/AICOS.MenuCatalog.Api.csproj
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/appsettings.Development.json
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/appsettings.json
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Domain/Catalog.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Branches/BranchMenuEndpoints.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Categories/CategoryEndpoints.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductContracts.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/Products/ProductEndpoints.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/PublicMenu/MenuViews.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Features/PublicMenu/PublicMenuEndpoints.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Infrastructure/MenuChanges.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/MenuCatalogService.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Configurations/CatalogConfigurations.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/MenuCatalogDbContext.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261011161406_AddMenuCatalog.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261011161406_AddMenuCatalog.Designer.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261020185416_TenantMenuAndBranchProducts.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261020185416_TenantMenuAndBranchProducts.Designer.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261021102711_ConstraintsAndIndexes.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261021102711_ConstraintsAndIndexes.Designer.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261113170918_ProductPictureUpload.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/20261113170918_ProductPictureUpload.Designer.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Persistence/Migrations/MenuCatalogDbContextModelSnapshot.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Program.cs
+- src/Services/MenuCatalog/AICOS.MenuCatalog.Api/Properties/launchSettings.json
+- src/Services/Ordering/AICOS.Ordering.Api/AICOS.Ordering.Api.csproj
+- src/Services/Ordering/AICOS.Ordering.Api/appsettings.Development.json
+- src/Services/Ordering/AICOS.Ordering.Api/appsettings.json
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/AssociationRule.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/Order.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/OrderBasket.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/OrderItem.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/Entities/OrderLineOption.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/Enums.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/OrderFeedback.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/PickupSlotSetting.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Domain/TableSession.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriClient.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriMineJob.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/AprioriMiner.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Analytics/BasketUpsert.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/FulfillmentEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/FulfillmentProjectionWriter.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Fulfillment/OrderFulfillmentProjection.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/AdmissionOutbox.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionDispatcher.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionReconciler.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionTransport.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/KitchenAdmission/KitchenAdmissionWorkers.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/KitchenCancellationClient.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/LineCancellationEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationDispatcher.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationOperation.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/OrderCancellation/OrderCancellationRules.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/CounterOrderRequests.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/KitchenOrderProjection.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderContracts.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderCreatorEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderDeliveryEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderEventHandlers.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderOptions.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderSupport.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/OrderTracking.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/PickupOrderEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/PickupRequestFingerprint.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/PickupSlotLock.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/RecommendationEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Orders/TakeawaySummaryEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/PickupSlots/PickupSlotEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/DurableTableTransferService.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCart.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrCheckoutIdempotency.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/QrOrderEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/SeatingLinkEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/SessionCloseEligibility.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableSessionLock.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferDispatcher.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferHistoryEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/Qr/TableTransferOperation.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/BillSettlementClient.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/DiscountActorVerifier.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionBillCloser.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionBillingEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionBillingWriteGuard.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionBillQuotes.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionCheckout.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountCalculation.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionDiscountEvent.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Features/SessionBilling/SessionNoChargeEndpoints.cs
+- src/Services/Ordering/AICOS.Ordering.Api/OrderingService.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261020192345_PickupSlotSettings.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261020192345_PickupSlotSettings.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261021102649_ConstraintsAndIndexes.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261021102649_ConstraintsAndIndexes.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261021145456_OrdersAndItems.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261021145456_OrdersAndItems.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024121125_PickupOrdersAndFeedback.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024121125_PickupOrdersAndFeedback.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024140713_OrderItemOptions.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024140713_OrderItemOptions.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024151542_TableSessions.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024151542_TableSessions.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024160203_NoShowUnfulfillableRemake.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261024160203_NoShowUnfulfillableRemake.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261101173630_TableBillRequest.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261101173630_TableBillRequest.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261106164220_KitchenAdmissionOutbox.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261106164220_KitchenAdmissionOutbox.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261106183340_OrderingCupFulfillmentFoundation.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261106183340_OrderingCupFulfillmentFoundation.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113093202_OrderBasketsAssociationRules.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113093202_OrderBasketsAssociationRules.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113125751_OrderingSessionCheckout.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113125751_OrderingSessionCheckout.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113151937_FeedbackReply.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261113151937_FeedbackReply.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261114164841_DurableTableTransfer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261114164841_DurableTableTransfer.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261118143317_OrderingSessionManualDiscount.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261118143317_OrderingSessionManualDiscount.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261118161648_OrderingSafeOrderCancellation.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261118161648_OrderingSafeOrderCancellation.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261124114509_OrderingSeatingLink.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261124114509_OrderingSeatingLink.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261124140123_OrderingLineCancellation.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261124140123_OrderingLineCancellation.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261125135904_OrderingGuestBillLater.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261125135904_OrderingGuestBillLater.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261130124235_OrderingPickupIdempotencyFingerprint.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261130124235_OrderingPickupIdempotencyFingerprint.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261205102637_OrderingGuestOwner.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/20261205102637_OrderingGuestOwner.Designer.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/Migrations/OrderingDbContextModelSnapshot.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContext.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Persistence/OrderingDbContextDesignFactory.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Program.cs
+- src/Services/Ordering/AICOS.Ordering.Api/Properties/launchSettings.json
+- src/Services/Ordering/AICOS.Ordering.Api/Services/ServiceClients.cs
+- src/Services/Payments/AICOS.Payments.Api/AICOS.Payments.Api.csproj
+- src/Services/Payments/AICOS.Payments.Api/appsettings.Development.json
+- src/Services/Payments/AICOS.Payments.Api/appsettings.json
+- src/Services/Payments/AICOS.Payments.Api/Domain/.gitkeep
+- src/Services/Payments/AICOS.Payments.Api/Domain/BrandPaymentConfig.cs
+- src/Services/Payments/AICOS.Payments.Api/Domain/PaymentProvider.cs
+- src/Services/Payments/AICOS.Payments.Api/Domain/Payments.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/.gitkeep
+- src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierLedger.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashierShiftEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CashPrecheck.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/CashierShifts/CollectionDispatcher.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Merchants/MerchantSettingEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/CashCollection.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/CashReceiptMetadata.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/MomoEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/OnlinePaymentCreation.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/OrderSettlementEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/PaymentSupport.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/PayOsEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/PayOsStaffPolicy.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/ReconciliationEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/RefundEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawayPayOsEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawayQrEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawayQrRecoveryWorker.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/TakeawaySandboxEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/TransferQrEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/WebhookEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Payments/ZaloPayEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Policies/CancellationPolicyEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/Providers/ProviderEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillContracts.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillHistoryEndpoint.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillKitchenClient.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedger.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLedgerService.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillLock.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillOrderingClient.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillOutboxDispatcher.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillPayOsService.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/BillWebhookReceiver.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SessionBilling/SessionBillEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlan.cs
+- src/Services/Payments/AICOS.Payments.Api/Features/SplitBilling/SplitPlanEndpoints.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/Gateways.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/Momo.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/OrderDirectory.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/PaymentOrderLock.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/PaymentProcessor.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOs.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/PayOsBankQr.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/SecretProtector.cs
+- src/Services/Payments/AICOS.Payments.Api/Infrastructure/ZaloPay.cs
+- src/Services/Payments/AICOS.Payments.Api/PaymentsService.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261020180751_AddPaymentProviders.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261020180751_AddPaymentProviders.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261020192200_CancellationPolicyAndMerchantSettings.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261020192200_CancellationPolicyAndMerchantSettings.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261021094418_PaymentsRefundsWebhooks.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261021094418_PaymentsRefundsWebhooks.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261021102642_ConstraintsAndIndexes.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261021102642_ConstraintsAndIndexes.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261113125804_PaymentSessionBills.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261113125804_PaymentSessionBills.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261114125030_CashierMoneyShifts.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261114125030_CashierMoneyShifts.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261114164856_BillSplitPlans.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261114164856_BillSplitPlans.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261115093913_RefundToBankAccount.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261115093913_RefundToBankAccount.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261124161452_PaymentsBankQrSnapshot.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/20261124161452_PaymentsBankQrSnapshot.Designer.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/Migrations/PaymentsDbContextModelSnapshot.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContext.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsDbContextDesignFactory.cs
+- src/Services/Payments/AICOS.Payments.Api/Persistence/PaymentsSeeder.cs
+- src/Services/Payments/AICOS.Payments.Api/Program.cs
+- src/Services/Payments/AICOS.Payments.Api/Properties/launchSettings.json
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/AICOS.ReportingAnalytics.Api.csproj
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/appsettings.Development.json
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/appsettings.json
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Domain/.gitkeep
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Domain/OrderFact.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/.gitkeep
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Orders/OrderFactHandlers.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/CollectionReports.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Features/Reports/ReportEndpoints.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/20261021151155_OrderFacts.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/20261021151155_OrderFacts.Designer.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/20261114125038_ConfirmedCollectionInbox.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/20261114125038_ConfirmedCollectionInbox.Designer.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/Migrations/ReportingAnalyticsDbContextModelSnapshot.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/ReportingAnalyticsDbContext.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Persistence/ReportingAnalyticsDbContextDesignFactory.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Program.cs
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/Properties/launchSettings.json
+- src/Services/ReportingAnalytics/AICOS.ReportingAnalytics.Api/ReportingAnalyticsService.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/AICOS.TableReservation.Api.csproj
+- src/Services/TableReservation/AICOS.TableReservation.Api/appsettings.Development.json
+- src/Services/TableReservation/AICOS.TableReservation.Api/appsettings.json
+- src/Services/TableReservation/AICOS.TableReservation.Api/Domain/TableFacility.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Domain/Tables.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Features/Areas/AreaEndpoints.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/DiningTableEndpoints.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/PlanLimits.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableBatchEndpoints.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Features/DiningTables/TableOccupancyProjection.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Features/Facilities/FacilityEndpoints.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261011162143_AddTablesReservations.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261011162143_AddTablesReservations.Designer.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261020185648_TenantFloorPlan.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261020185648_TenantFloorPlan.Designer.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261021102726_ConstraintsAndIndexes.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261021102726_ConstraintsAndIndexes.Designer.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261129040551_TableFacilities.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/20261129040551_TableFacilities.Designer.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/Migrations/TableReservationDbContextModelSnapshot.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Persistence/TableReservationDbContext.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Program.cs
+- src/Services/TableReservation/AICOS.TableReservation.Api/Properties/launchSettings.json
+- src/Services/TableReservation/AICOS.TableReservation.Api/TableReservationService.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/AICOS.WorkforceScheduling.Api.csproj
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/appsettings.Development.json
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/appsettings.json
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/PayrollPeriods.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Domain/Workforce.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Attendance/AttendanceEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/CashClosing/CashClosingEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Employees/EmployeeEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ExcelExport.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/ManagerPayrollEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Payroll/PayrollPeriodEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Replacements/ReplacementEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/MyBranchesEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/ScheduleEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Features/Scheduling/StaffSupportEndpoints.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/OrderExceptionDirectory.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/PayrollLock.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Infrastructure/ShopClock.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261011162457_AddWorkforceScheduling.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261011162457_AddWorkforceScheduling.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261020191800_TenantReplacementPayrollCash.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261020191800_TenantReplacementPayrollCash.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261021101943_PayrollAdjustments.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261021101943_PayrollAdjustments.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261021102656_ConstraintsAndIndexes.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261021102656_ConstraintsAndIndexes.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261108163812_WorkShiftSoftDelete.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261108163812_WorkShiftSoftDelete.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261113011305_PayrollPeriods.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261113011305_PayrollPeriods.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261113161932_AttendanceManagerStatus.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261113161932_AttendanceManagerStatus.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261115162626_CashHandoverAtShiftStart.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261115162626_CashHandoverAtShiftStart.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261118013000_ManagerPayroll.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261118013000_ManagerPayroll.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261202151044_StaffSupportRequests.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/20261202151044_StaffSupportRequests.Designer.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/Migrations/WorkforceSchedulingDbContextModelSnapshot.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContext.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Persistence/WorkforceSchedulingDbContextDesignFactory.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Program.cs
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/Properties/launchSettings.json
+- src/Services/WorkforceScheduling/AICOS.WorkforceScheduling.Api/WorkforceSchedulingService.cs

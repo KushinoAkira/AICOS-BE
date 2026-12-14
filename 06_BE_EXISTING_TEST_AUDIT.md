@@ -1,0 +1,139 @@
+# 06 — Existing test audit
+
+## Frameworks and test projects
+- 4 .NET test projects in solution: AICOS.BuildingBlocks.Tests, AICOS.IdentityOrganization.Tests, AICOS.Services.IntegrationTests, AICOS.Services.SmokeTests.
+- xUnit + Microsoft.NET.Test.Sdk + FluentAssertions; EF Core InMemory; WebApplicationFactory. coverlet.collector package exists, but CI does not collect or publish coverage.
+- CI .github/workflows/ci.yml restores, builds Release, runs dotnet test AICOS.sln and uploads TRX. CI also provisions PostgreSQL and Redis.
+- Python model tests in ai-models/tests use pytest, pytest installed in CI. src/Services/Ai has pytest.ini and test_app.py; however no dedicated CI workflow for src/Services/Ai found in inspected workflows.
+
+## Local execution result (actual)
+- dotnet test AICOS.sln --no-restore --verbosity normal: FAILED before test discovery; Build FAILED, 0 warnings, 0 errors, 5.41 seconds.
+- Direct dotnet test on each of the four .NET test projects also exited 1 without test results. Diagnostic build shows workload SDK resolver/workload target resolution activity but no actionable compiler/test error. dotnet --info additionally failed while querying Windows Service Control Manager (access denied); environment/tooling is a plausible blocker, not proven sole cause.
+- python -m pytest -q tests in both ai-models and src/Services/Ai: unavailable; installed interpreter reports No module named pytest.
+- Therefore no backend test pass claim is made.
+
+## Existing test files
+C# tests identified by filename under four xUnit projects: 105 files.
+- tests/AICOS.BuildingBlocks.Tests/AuditableEntityInterceptorTests.cs
+- tests/AICOS.BuildingBlocks.Tests/ExtractTokenTests.cs
+- tests/AICOS.BuildingBlocks.Tests/JwtTokenServiceTests.cs
+- tests/AICOS.IdentityOrganization.Tests/AuditLogTests.cs
+- tests/AICOS.IdentityOrganization.Tests/AuthEndpointsTests.cs
+- tests/AICOS.IdentityOrganization.Tests/BranchEndpointsTests.cs
+- tests/AICOS.IdentityOrganization.Tests/BrandSelfServiceTests.cs
+- tests/AICOS.IdentityOrganization.Tests/EmailTests.cs
+- tests/AICOS.IdentityOrganization.Tests/LoggingEmailSenderTests.cs
+- tests/AICOS.IdentityOrganization.Tests/MySubscriptionTests.cs
+- tests/AICOS.IdentityOrganization.Tests/OrderReceiptTests.cs
+- tests/AICOS.IdentityOrganization.Tests/ProfileTests.cs
+- tests/AICOS.IdentityOrganization.Tests/StaffDisplayTests.cs
+- tests/AICOS.IdentityOrganization.Tests/SubscriptionTests.cs
+- tests/AICOS.IdentityOrganization.Tests/TenantEndpointsTests.cs
+- tests/AICOS.IdentityOrganization.Tests/UserEndpointsTests.cs
+- tests/AICOS.Services.IntegrationTests/AprioriStartupGuardTests.cs
+- tests/AICOS.Services.IntegrationTests/BaristaWorkflowTests.cs
+- tests/AICOS.Services.IntegrationTests/BarPrintAgentTests.cs
+- tests/AICOS.Services.IntegrationTests/CashierShiftTests.cs
+- tests/AICOS.Services.IntegrationTests/CashPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/CashPrecheckTests.cs
+- tests/AICOS.Services.IntegrationTests/CupServingAclInfrastructureTests.cs
+- tests/AICOS.Services.IntegrationTests/CupServingFoundationTests.cs
+- tests/AICOS.Services.IntegrationTests/CupServingGuardTests.cs
+- tests/AICOS.Services.IntegrationTests/CupServingInfrastructureTests.cs
+- tests/AICOS.Services.IntegrationTests/CupServingPersistenceTests.cs
+- tests/AICOS.Services.IntegrationTests/CustomerProfileTests.cs
+- tests/AICOS.Services.IntegrationTests/CustomerTests.cs
+- tests/AICOS.Services.IntegrationTests/DiscountActorTests.cs
+- tests/AICOS.Services.IntegrationTests/DiscountReviewClientTests.cs
+- tests/AICOS.Services.IntegrationTests/ExpiryWorkerConfigurationTests.cs
+- tests/AICOS.Services.IntegrationTests/FirstTableOrderTests.cs
+- tests/AICOS.Services.IntegrationTests/ItemTransferCompatibilityTests.cs
+- tests/AICOS.Services.IntegrationTests/KitchenAdmissionRecoveryTests.cs
+- tests/AICOS.Services.IntegrationTests/KitchenRemakeTests.cs
+- tests/AICOS.Services.IntegrationTests/KitchenTests.cs
+- tests/AICOS.Services.IntegrationTests/LineCancellationTests.cs
+- tests/AICOS.Services.IntegrationTests/LoyaltyRedemptionTests.cs
+- tests/AICOS.Services.IntegrationTests/MenuExpansionTests.cs
+- tests/AICOS.Services.IntegrationTests/MenuTests.cs
+- tests/AICOS.Services.IntegrationTests/MergeCupCompatibilityTests.cs
+- tests/AICOS.Services.IntegrationTests/MobileCounterTests.cs
+- tests/AICOS.Services.IntegrationTests/MomoTests.cs
+- tests/AICOS.Services.IntegrationTests/NotificationTests.cs
+- tests/AICOS.Services.IntegrationTests/OrderClosingTests.cs
+- tests/AICOS.Services.IntegrationTests/OrderOptionTests.cs
+- tests/AICOS.Services.IntegrationTests/OrderTests.cs
+- tests/AICOS.Services.IntegrationTests/OrderTrackingTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentConfigTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentFlowTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentMainCompatibilityTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentOrderTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentPendingSafetyTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentProviderTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentReconciliationTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentRefundTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentResponseBankQrTests.cs
+- tests/AICOS.Services.IntegrationTests/PaymentSettlementTests.cs
+- tests/AICOS.Services.IntegrationTests/PayOsBankQrTests.cs
+- tests/AICOS.Services.IntegrationTests/PayOsBillPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/PayOsBillTests.cs
+- tests/AICOS.Services.IntegrationTests/PayOsTests.cs
+- tests/AICOS.Services.IntegrationTests/PickupOrderTests.cs
+- tests/AICOS.Services.IntegrationTests/PickupPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/PickupSlotLockTests.cs
+- tests/AICOS.Services.IntegrationTests/PickupSlotTests.cs
+- tests/AICOS.Services.IntegrationTests/QrGuestBillLaterTests.cs
+- tests/AICOS.Services.IntegrationTests/QrIdempotentCheckoutTests.cs
+- tests/AICOS.Services.IntegrationTests/QrOrderTests.cs
+- tests/AICOS.Services.IntegrationTests/ReportTests.cs
+- tests/AICOS.Services.IntegrationTests/SafeCancellationMigrationPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/SafeOrderCancellationPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/SafeOrderCancellationTests.cs
+- tests/AICOS.Services.IntegrationTests/SeatingLinkTests.cs
+- tests/AICOS.Services.IntegrationTests/SessionBillFlowTests.cs
+- tests/AICOS.Services.IntegrationTests/SessionBillOccupancyTests.cs
+- tests/AICOS.Services.IntegrationTests/SessionBillPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/SessionBillProjectionPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/SessionBillServedRuleTests.cs
+- tests/AICOS.Services.IntegrationTests/SessionDiscountPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/SessionDiscountTests.cs
+- tests/AICOS.Services.IntegrationTests/SessionNoChargeCloseTests.cs
+- tests/AICOS.Services.IntegrationTests/StaffNotificationTests.cs
+- tests/AICOS.Services.IntegrationTests/StaffOperationsInfrastructureTests.cs
+- tests/AICOS.Services.IntegrationTests/TableTests.cs
+- tests/AICOS.Services.IntegrationTests/TableTransferAndSplitTests.cs
+- tests/AICOS.Services.IntegrationTests/TakeawayPayOsTests.cs
+- tests/AICOS.Services.IntegrationTests/TakeawayQrTests.cs
+- tests/AICOS.Services.IntegrationTests/TakeawaySandboxPostgresTests.cs
+- tests/AICOS.Services.IntegrationTests/TakeawaySandboxTests.cs
+- tests/AICOS.Services.IntegrationTests/TakeawaySummaryTests.cs
+- tests/AICOS.Services.IntegrationTests/WorkforceCashClosingTests.cs
+- tests/AICOS.Services.IntegrationTests/WorkforceManagerPayrollTests.cs
+- tests/AICOS.Services.IntegrationTests/WorkforcePayrollAdjustmentTests.cs
+- tests/AICOS.Services.IntegrationTests/WorkforcePayrollPeriodTests.cs
+- tests/AICOS.Services.IntegrationTests/WorkforcePayrollTests.cs
+- tests/AICOS.Services.IntegrationTests/WorkforceReplacementTests.cs
+- tests/AICOS.Services.IntegrationTests/WorkforceReviewTests.cs
+- tests/AICOS.Services.IntegrationTests/WorkforceTests.cs
+- tests/AICOS.Services.IntegrationTests/ZaloPayTests.cs
+- tests/AICOS.Services.SmokeTests/GatewayTests.cs
+- tests/AICOS.Services.SmokeTests/PlatformHealthTests.cs
+- tests/AICOS.Services.SmokeTests/RateLimitTests.cs
+- tests/AICOS.Services.SmokeTests/ServiceSmokeTests.cs
+
+AI tests:
+- ai-models/tests/eval_guest_chat.py
+- ai-models/tests/test_apriori.py
+- ai-models/tests/test_catalog_isolation.py
+- ai-models/tests/test_guardrails.py
+- ai-models/tests/test_rules_analyzer.py
+- src/Services/Ai/tests/conftest.py
+- src/Services/Ai/tests/test_app.py
+
+## Coverage and quality observations
+- No checked-in coverage summary/threshold or CI coverage artifact; coverlet is a dependency only.
+- BuildingBlocks unit tests: JWT creation/claims, bearer token extraction, audit interceptor.
+- Identity tests: auth/session flows, tenants/branches/users, self-service brand, audit, profile, subscription, email and receipt.
+- Services.IntegrationTests covers many real flows: ordering/QR/idempotency/cancellation/session bill, payments/providers/refunds/reconciliation, kitchen/remake/admission, workforce/payroll/cash/attendance, menu/table, customer/loyalty/notification/reporting.
+- SmokeTests cover service/gateway startup, health, gateway and rate limits.
+- AI model tests cover Apriori, catalog tenant isolation, guardrails and rules analyzer; evaluation script is not a unit test.
+- The project suite is integration-heavy. Important pure rules without clearly separated unit suites include CommonRules, BranchAccess, payment transition matrix, idempotency key boundaries, cancellation rules, voucher eligibility and webhook signing/replay matrix.

@@ -14,6 +14,8 @@
     <UserSecretsId>aicos-be</UserSecretsId>
     <!-- CI turns this on with: dotnet build -p:TreatWarningsAsErrors=true -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Coverage scope for every `dotnet test` (EF migrations excluded, see coverage.runsettings). -->
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)coverage.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 
 </Project>

@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta, timezone
 
 import jwt
+from fastapi import Response
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
 from app.main import app
+from app.routers import proxy
 
 client = TestClient(app)
 settings = get_settings()
@@ -41,8 +43,23 @@ def test_correlation_id_generated_and_preserved():
     assert echoed.headers["X-Correlation-Id"] == "abc-123"
 
 
-def test_chat_is_open_to_guests():
-    assert client.post(f"{PREFIX}/chat").status_code == 501
+def test_chat_is_open_to_guests(monkeypatch):
+    forwarded = []
+
+    async def forward(method, path, request):
+        forwarded.append((method, path))
+        return Response(status_code=200)
+
+    monkeypatch.setattr(proxy, "_forward", forward)
+
+    assert client.post(f"{PREFIX}/chat").status_code == 200
+    assert forwarded == [("POST", "/api/v1/ai/chat")]
+
+
+def test_chat_reports_unavailable_models(monkeypatch):
+    monkeypatch.setattr(proxy, "AI_MODELS_URL", "http://127.0.0.1:9")
+
+    assert client.post(f"{PREFIX}/chat").status_code == 503
 
 
 def test_forecast_requires_authentication():

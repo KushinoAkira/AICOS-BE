@@ -1,5 +1,5 @@
 """LLM provider chain with key rotation, short timeouts and a circuit breaker:
-Groq (several keys) -> DeepSeek -> Ollama (local) -> None (caller falls back to a template answer)."""
+Groq (several keys) -> Gemini -> DeepSeek -> Ollama (opt-in, local) -> None (caller falls back to a template answer)."""
 from __future__ import annotations
 
 import logging
@@ -15,6 +15,9 @@ import common.tls  # noqa: F401  (local CA bundle, if any)
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 log = logging.getLogger("aicos.llm")
+
+# Gemini exposes an OpenAI-compatible endpoint, so it reuses the same request code as Groq / DeepSeek.
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
 
 
 @dataclass
@@ -49,7 +52,7 @@ def _keys(name: str) -> list[str]:
 class LlmChain:
     def __init__(self, timeout: float = 12.0):
         self.timeout = timeout
-        self.breakers = {"groq": Breaker(), "deepseek": Breaker(), "ollama": Breaker()}
+        self.breakers = {"groq": Breaker(), "gemini": Breaker(), "deepseek": Breaker(), "ollama": Breaker()}
 
     async def _openai_style(self, client: httpx.AsyncClient, base: str, key: str, model: str, messages: list[dict], max_tokens: int) -> str:
         body: dict = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
@@ -64,6 +67,7 @@ class LlmChain:
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             attempts: list[tuple[str, list]] = [
                 ("groq", [("https://api.groq.com/openai/v1", k, groq_model) for k in _keys("GROQ_API_KEY")]),
+                ("gemini", [(GEMINI_BASE, k, os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")) for k in _keys("GEMINI_API_KEY")]),
                 ("deepseek", [("https://api.deepseek.com", k, "deepseek-chat") for k in _keys("DEEPSEEK_API_KEY")]),
             ]
             for provider, candidates in attempts:
@@ -78,14 +82,15 @@ class LlmChain:
                     except Exception as exc:
                         log.warning("%s failed: %s", provider, type(exc).__name__)
                         self.breakers[provider].bad()
-            ollama = os.environ.get("OLLAMA_URL", "")
-            if ollama and self.breakers["ollama"].allow():
+            # Local small models (e.g. Qwen 3B) are too weak for customer answers: Ollama runs only when OLLAMA_MODEL is set on purpose.
+            ollama, ollama_model = os.environ.get("OLLAMA_URL", ""), os.environ.get("OLLAMA_MODEL", "")
+            if ollama and ollama_model and self.breakers["ollama"].allow():
                 t0 = time.perf_counter()
                 try:
                     # A local model on CPU answers far slower than the cloud APIs: it gets its own, longer timeout and a capped answer length.
                     res = await client.post(
                         f"{ollama.rstrip('/')}/api/chat",
-                        json={"model": os.environ.get("OLLAMA_MODEL", "qwen2.5:3b"), "messages": messages, "stream": False,
+                        json={"model": ollama_model, "messages": messages, "stream": False,
                               "keep_alive": os.environ.get("OLLAMA_KEEP_ALIVE", "30m"), "options": {"num_predict": max_tokens, "temperature": 0.2}},
                         timeout=float(os.environ.get("OLLAMA_TIMEOUT", "60")),
                     )

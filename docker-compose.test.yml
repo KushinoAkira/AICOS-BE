@@ -1,0 +1,121 @@
+# Isolated test stack for System / E2E / NFR runs. Separate project name, containers, volumes and ports from the dev stack.
+#
+#   scripts/init-test-env.ps1
+#   docker compose --env-file .env.test -f docker-compose.yml -f docker-compose.test.yml up -d --build
+#   docker compose --env-file .env.test -f docker-compose.yml -f docker-compose.test.yml down -v   # erases TEST data only
+#
+# Always pass --env-file .env.test and both -f files. Without them compose reads the developer .env and the dev stack.
+name: aicos-test
+
+x-test-service: &test
+  container_name: !reset null
+  restart: "no"
+
+services:
+  postgres:
+    <<: *test
+    ports: !override ["127.0.0.1:55432:5432"]
+  redis:
+    <<: *test
+    ports: !override ["127.0.0.1:56379:6379"]
+  pgadmin:
+    <<: *test
+    ports: !override ["127.0.0.1:55050:80"]
+  gateway:
+    <<: *test
+    ports: !override ["127.0.0.1:18080:8080"]
+  identity:
+    <<: *test
+    ports: !override ["127.0.0.1:15101:8080"]
+    environment:
+      Email__Smtp__Host: ""
+      Email__Smtp__Username: ""
+      Email__Smtp__Password: ""
+      Google__ClientId: ""
+  menu:
+    <<: *test
+    ports: !override ["127.0.0.1:15102:8080"]
+  table:
+    <<: *test
+    ports: !override ["127.0.0.1:15103:8080"]
+    environment:
+      SessionBilling__Enabled: "true"
+      SessionBilling__MachineKey: ${SESSION_BILLING_MACHINE_KEY:?run scripts/init-test-env.ps1}
+  order:
+    <<: *test
+    ports: !override ["127.0.0.1:15104:8080"]
+    environment:
+      SessionBilling__Enabled: "true"
+      SessionBilling__MachineKey: ${SESSION_BILLING_MACHINE_KEY:?run scripts/init-test-env.ps1}
+      OrderCancellation__GuardEnabled: "true"
+      OrderCancellation__MachineKey: ${ORDER_CANCELLATION_MACHINE_KEY:?run scripts/init-test-env.ps1}
+      TableTransfer__Enabled: "true"
+      TableTransfer__MachineKey: ${TABLE_TRANSFER_MACHINE_KEY:?run scripts/init-test-env.ps1}
+      SessionDiscount__Enabled: "true"
+      SessionDiscount__GuardEnabled: "true"
+      SessionNoChargeClose__Enabled: "true"
+      TableSeatingLink__Enabled: "true"
+      TableTransfer__DispatcherEnabled: "true"
+      OrderCancellation__Enabled: "true"
+      OrderCancellation__DispatcherEnabled: "true"
+      OrderLineCancellation__Enabled: "true"
+      Apriori__BackgroundEnabled: "false"
+      BackgroundJobs__ExpiryEnabled: "true"
+      Ordering__Pickup__HoldMinutes: ${PICKUP_HOLD_MINUTES:-2}
+      Ordering__Pickup__OpenTime: ${PICKUP_OPEN_TIME:-00:00}
+      Ordering__Pickup__CloseTime: ${PICKUP_CLOSE_TIME:-23:59}
+  payment:
+    <<: *test
+    ports: !override ["127.0.0.1:15105:8080"]
+    environment:
+      SessionBilling__Enabled: "true"
+      SessionBilling__MachineKey: ${SESSION_BILLING_MACHINE_KEY:?run scripts/init-test-env.ps1}
+      CashierShifts__Enabled: "true"
+      CashierShifts__MachineKey: ${CASHIER_SHIFTS_MACHINE_KEY:?run scripts/init-test-env.ps1}
+      CashierShifts__DispatcherEnabled: "true"
+      CashierShifts__RequireOpenForCash: "false"
+      SplitBill__Enabled: "true"
+      BackgroundJobs__ExpiryEnabled: "true"
+      Payments__AllowSimulation: "true"
+      Payments__PayOs__ClientId: ""
+      Payments__PayOs__ApiKey: ""
+      Payments__PayOs__ChecksumKey: ""
+      Payments__Momo__PartnerCode: ""
+      Payments__Momo__AccessKey: ""
+      Payments__Momo__SecretKey: ""
+      Payments__ZaloPay__AppId: ""
+      Payments__ZaloPay__Key1: ""
+      Payments__ZaloPay__Key2: ""
+  kitchen:
+    <<: *test
+    ports: !override ["127.0.0.1:15107:8080"]
+    environment:
+      SessionBilling__Enabled: "true"
+      SessionBilling__MachineKey: ${SESSION_BILLING_MACHINE_KEY:?run scripts/init-test-env.ps1}
+      OrderCancellation__GuardEnabled: "true"
+      OrderCancellation__MachineKey: ${ORDER_CANCELLATION_MACHINE_KEY:?run scripts/init-test-env.ps1}
+      TableTransfer__Enabled: "true"
+      TableTransfer__MachineKey: ${TABLE_TRANSFER_MACHINE_KEY:?run scripts/init-test-env.ps1}
+      BaristaWorkflow__Enabled: "true"
+      BaristaWorkflow__WorkerEnabled: "false"
+  workforce:
+    <<: *test
+    ports: !override ["127.0.0.1:15108:8080"]
+  reporting:
+    <<: *test
+    ports: !override ["127.0.0.1:15109:8080"]
+    environment:
+      CashierShifts__Enabled: "true"
+      CashierShifts__MachineKey: ${CASHIER_SHIFTS_MACHINE_KEY:?run scripts/init-test-env.ps1}
+  customer:
+    <<: *test
+    ports: !override ["127.0.0.1:15110:8080"]
+  ai:
+    <<: *test
+    ports: !override ["127.0.0.1:15111:8000"]
+    environment:
+      GROQ_API_KEY: ""
+      DEEPSEEK_API_KEY: ""
+      # Unreachable on purpose: AI calls take the deterministic fallback path.
+      AI_MODELS_URL: http://127.0.0.1:9
+      AI_MODELS_TIMEOUT: "2"
