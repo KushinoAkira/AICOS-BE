@@ -20,7 +20,7 @@ internal sealed class OrderFactConfiguration : IEntityTypeConfiguration<OrderFac
     {
         builder.ToTable("order_facts", t =>
         {
-            t.HasCheckConstraint("ck_order_facts_amounts", "total_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0");
+            t.HasCheckConstraint("ck_order_facts_amounts", "total_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND discount_amount >= 0 AND cancelled_amount >= 0");
         });
         builder.HasKey(f => f.Id);
         builder.Property(f => f.Id).ValueGeneratedNever();
@@ -29,6 +29,11 @@ internal sealed class OrderFactConfiguration : IEntityTypeConfiguration<OrderFac
         builder.Property(f => f.TotalAmount).HasPrecision(18, 0);
         builder.Property(f => f.PaidAmount).HasPrecision(18, 0);
         builder.Property(f => f.RefundedAmount).HasPrecision(18, 0);
+        builder.Property(f => f.DiscountAmount).HasPrecision(18, 0);
+        builder.Property(f => f.CancelledAmount).HasPrecision(18, 0);
+        builder.Property(f => f.PromotionCode).HasMaxLength(50);
+        builder.Property(f => f.CancelReason).HasMaxLength(500);
+        builder.OwnsMany(f => f.Items, items => items.ToJson("items"));
         builder.Ignore(f => f.IsPaid);
         builder.Ignore(f => f.Counts);
 

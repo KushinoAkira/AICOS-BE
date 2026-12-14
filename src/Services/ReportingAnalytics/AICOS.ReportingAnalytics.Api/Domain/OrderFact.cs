@@ -33,6 +33,19 @@ public sealed class OrderFact : AuditableEntity<Guid>, IBranchScoped
 
     public DateTime? CompletedAtUtc { get; private set; }
 
+    /// <summary>What the voucher took off the order (the total is what was left to pay).</summary>
+    public decimal DiscountAmount { get; private set; }
+
+    public string? PromotionCode { get; private set; }
+
+    public string? CancelReason { get; private set; }
+
+    /// <summary>The value of the order when it was cancelled.</summary>
+    public decimal CancelledAmount { get; private set; }
+
+    /// <summary>The lines of the order; empty for an order created before they were recorded.</summary>
+    public List<OrderFactItem> Items { get; private set; } = [];
+
     private OrderFact()
     {
     }
@@ -49,11 +62,14 @@ public sealed class OrderFact : AuditableEntity<Guid>, IBranchScoped
     /// <summary>An order that was cancelled and never paid never counts as an order.</summary>
     public bool Counts => !(CancelledAtUtc is not null && PaidAtUtc is null);
 
-    public void Placed(string orderType, decimal total, DateTime placedAtUtc)
+    public void Placed(string orderType, decimal total, DateTime placedAtUtc, decimal discountAmount = 0, string? promotionCode = null, IEnumerable<OrderFactItem>? items = null)
     {
         OrderType = orderType;
         TotalAmount = total;
         PlacedAtUtc = placedAtUtc;
+        DiscountAmount = Math.Max(0, discountAmount);
+        PromotionCode = string.IsNullOrWhiteSpace(promotionCode) ? null : promotionCode.Trim();
+        Items = items?.ToList() ?? [];
     }
 
     public void Paid(string method, decimal amount, DateTime paidAtUtc)
@@ -69,7 +85,15 @@ public sealed class OrderFact : AuditableEntity<Guid>, IBranchScoped
 
     public void Refunded(decimal totalRefunded) => RefundedAmount = Math.Max(RefundedAmount, totalRefunded);
 
-    public void Cancelled(DateTime at) => CancelledAtUtc ??= at;
+    public void Cancelled(DateTime at, string? reason = null, decimal amount = 0)
+    {
+        CancelledAtUtc ??= at;
+        CancelReason = string.IsNullOrWhiteSpace(reason) ? CancelReason : reason.Trim();
+        CancelledAmount = amount > 0 ? amount : CancelledAmount;
+    }
 
     public void Completed(DateTime at) => CompletedAtUtc ??= at;
 }
+
+/// <summary>One line of an order as the reports need it. Category is empty when the menu could not name it.</summary>
+public sealed record OrderFactItem(Guid ProductId, string Name, string? Category, int Qty, decimal UnitPrice);
