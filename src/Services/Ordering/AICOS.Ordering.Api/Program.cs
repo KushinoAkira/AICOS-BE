@@ -95,6 +95,7 @@ api.MapOrderCancellations();
 api.MapLineCancellations();
 api.MapSessionNoCharge();
 api.MapSeatingLink();
+api.MapTableMerge();
 
 app.MapHub<OrderTrackingHub>("/hubs/orders");
 

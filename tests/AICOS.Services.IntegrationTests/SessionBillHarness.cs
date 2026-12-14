@@ -43,7 +43,7 @@ public sealed class SessionBillHarness : IDisposable
     public bool EnableSafeCancellation;
     public bool EnableNoChargeClose;
     public bool EnableLineCancellation;
-    public bool EnableSeatingLink;
+    public bool EnableSeatingLink, EnableTableMerge, EnableAdmissionCapture;
     public bool RequireServedBeforeCollect;
     public AICOS.Ordering.Api.Features.OrderCancellation.IKitchenCancellationClient? CancellationClient;
     public IDiscountActorVerifier? DiscountActor;
@@ -75,6 +75,8 @@ public sealed class SessionBillHarness : IDisposable
         ["SessionNoChargeClose:Enabled"] = EnableNoChargeClose.ToString(),
         ["OrderLineCancellation:Enabled"] = EnableLineCancellation.ToString(),
         ["TableSeatingLink:Enabled"] = EnableSeatingLink.ToString(),
+        ["TableMerge:Enabled"] = EnableTableMerge.ToString(),
+        ["KitchenAdmission:CaptureEnabled"] = EnableAdmissionCapture.ToString(),
         ["BaristaWorkflow:Enabled"] = EnableSafeCancellation.ToString(),
         ["BaristaWorkflow:WorkerEnabled"] = "false",
         ["SessionBilling:MachineKey"] = MachineKey,

@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AICOS.Ordering.Api.Features.Qr;
 public static class TableTransferHistoryEndpoints
 {
-    static object View(TableTransferOperation x)=>new{SourceCode=JsonSerializer.Deserialize<TransferSnapshot>(x.OrderIdsJson)!.SourceCode,x.Id,x.SessionId,x.ActorId,x.SourceTableId,TableId=x.TargetTableId,TableCode=x.TargetCode,x.BranchId,x.CreatedAtUtc,x.Version,x.SyncedAtUtc,SyncStatus=x.SyncedAtUtc==null?"PENDING_SYNC":"COMPLETED",OrderIds=JsonSerializer.Deserialize<TransferSnapshot>(x.OrderIdsJson)!.OrderIds};
+    static object View(TableTransferOperation x)=>new{SourceCode=JsonSerializer.Deserialize<TransferSnapshot>(x.OrderIdsJson)!.SourceCode,x.Id,x.SessionId,x.ActorId,x.SourceTableId,TableId=x.TargetTableId,TableCode=x.TargetCode,x.BranchId,x.CreatedAtUtc,x.Version,x.SyncedAtUtc,Kind=JsonSerializer.Deserialize<TransferSnapshot>(x.OrderIdsJson)!.Kind??(JsonSerializer.Deserialize<TransferSnapshot>(x.OrderIdsJson)!.MergedSessionId==null?"TRANSFER":"MERGE"),MergedSessionId=JsonSerializer.Deserialize<TransferSnapshot>(x.OrderIdsJson)!.MergedSessionId,SourceSessionId=JsonSerializer.Deserialize<TransferSnapshot>(x.OrderIdsJson)!.SourceSessionId,SyncStatus=x.SyncedAtUtc==null?"PENDING_SYNC":"COMPLETED",OrderIds=JsonSerializer.Deserialize<TransferSnapshot>(x.OrderIdsJson)!.OrderIds};
     public static void MapTransferHistory(this RouteGroupBuilder api)
     {
         var g=api.MapGroup("/qr").RequireAuthorization(p=>p.RequireRole(OrderAccess.CounterRoles)).AddEndpointFilter(async(c,next)=>c.HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("TableTransfer:Enabled")?await next(c):Results.StatusCode(503));
