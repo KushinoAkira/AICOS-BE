@@ -11,7 +11,7 @@ public sealed record MenuOptionInfo(Guid Id, string Name, decimal PriceDelta, bo
 /// <summary>An option group of a product (size, sugar, toppings): pick one or several, possibly required.</summary>
 public sealed record MenuOptionGroupInfo(Guid Id, string Name, bool IsMultiple, bool IsRequired, int? MaxSelections, IReadOnlyList<MenuOptionInfo> Options);
 
-public sealed record MenuProductInfo(Guid Id, string Name, decimal Price, IReadOnlyList<MenuOptionGroupInfo>? OptionGroups = null);
+public sealed record MenuProductInfo(Guid Id, string Name, decimal Price, IReadOnlyList<MenuOptionGroupInfo>? OptionGroups = null, string? Category = null);
 
 /// <summary>Menu Service: what a branch sells and at which price. Prices always come from here, never from the client request.</summary>
 public interface IMenuCatalogClient
@@ -108,7 +108,7 @@ internal sealed class HttpMenuCatalogClient(HttpClient http) : IMenuCatalogClien
                     if (available)
                     {
                         var id = product.GetProperty("id").GetGuid();
-                        products[id] = new MenuProductInfo(id, product.GetProperty("name").GetString() ?? string.Empty, product.GetProperty("price").GetDecimal(), ParseGroups(product));
+                        products[id] = new MenuProductInfo(id, product.GetProperty("name").GetString() ?? string.Empty, product.GetProperty("price").GetDecimal(), ParseGroups(product), category.TryGetProperty("name", out var categoryName) && categoryName.ValueKind == JsonValueKind.String ? categoryName.GetString() : null);
                     }
                 }
             }

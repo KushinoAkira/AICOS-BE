@@ -1,6 +1,6 @@
 namespace AICOS.Contracts.Events;
 
-public record OrderItemDto(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity, string? Note);
+public record OrderItemDto(Guid ProductId, string ProductName, decimal UnitPrice, int Quantity, string? Note, string? Category = null);
 
 /// <summary>
 /// Published by Order Service when an order is placed. Kitchen turns it into a preparation ticket; Reporting records it.
@@ -23,7 +23,9 @@ public record OrderCreatedIntegrationEvent(
     IReadOnlyList<OrderItemDto> Items,
     DateTime CreatedAtUtc,
     bool PayFirst = false,
-    string FulfillmentMode = "WholeOrder") : IntegrationEvent;
+    string FulfillmentMode = "WholeOrder",
+    decimal DiscountAmount = 0,
+    string? PromotionCode = null) : IntegrationEvent;
 
 /// <summary>
 /// Published when an order is cancelled. <see cref="WasPaid"/> tells whether money has to go back (an exception, handled with a refund).

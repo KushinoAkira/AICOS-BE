@@ -12,7 +12,22 @@ public sealed record RevenueTotals(int Orders, int PaidOrders, decimal GrossReve
 
 public sealed record BranchRevenue(Guid BranchId, string BranchName, int Orders, int PaidOrders, decimal GrossRevenue, decimal Refunded, decimal NetRevenue, decimal AverageOrderValue, double RevenueShare);
 
-public sealed record ChainReport(DateOnly From, DateOnly To, RevenueTotals Totals, List<BranchRevenue> Branches);
+public sealed record ProductSales(Guid ProductId, string Name, string Category, int Qty, decimal Revenue);
+
+public sealed record CategorySales(string Category, int Qty, decimal Revenue, double Share);
+
+public sealed record DiscountCode(string Code, int Orders, decimal Amount);
+
+public sealed record DiscountSummary(int Orders, decimal Amount, List<DiscountCode> ByCode);
+
+public sealed record CancelReasonCount(string Reason, int Orders);
+
+public sealed record CancelledSummary(int Orders, double Rate, decimal Value, List<CancelReasonCount> ByReason);
+
+/// <summary>What was sold, which vouchers were used and what was cancelled in a period.</summary>
+public sealed record InsightsReport(List<ProductSales> Products, List<CategorySales> Categories, DiscountSummary Discount, CancelledSummary Cancelled);
+
+public sealed record ChainReport(DateOnly From, DateOnly To, RevenueTotals Totals, List<BranchRevenue> Branches, List<DayRevenue> Days);
 
 public sealed record MethodRevenue(string Method, int Orders, decimal GrossRevenue, decimal Refunded, decimal NetRevenue, double Share);
 
@@ -51,6 +66,7 @@ public static class ReportEndpoints
         group.MapGet("/chain/export", ChainExportAsync).RequireAuthorization(AicosPolicies.AdminOnly);
         group.MapGet("/branch", BranchAsync);
         group.MapGet("/branch/export", BranchExportAsync);
+        group.MapGet("/insights", InsightsAsync);
         group.MapGet("/payment-methods", PaymentMethodsAsync);
         group.MapGet("/peak-hours", PeakHoursAsync);
     }
@@ -78,13 +94,14 @@ public static class ReportEndpoints
         var all = Totals(facts, startUtc, endUtc);
         rows = rows.Select(r => r with { RevenueShare = all.NetRevenue == 0 ? 0 : Math.Round((double)(r.NetRevenue / all.NetRevenue) * 100, 1) })
             .OrderByDescending(r => r.NetRevenue).ThenBy(r => r.BranchName).ToList();
-        return new ChainReport(fromDate, toDate, all, rows);
+        return new ChainReport(fromDate, toDate, all, rows, Days(facts, startUtc, endUtc, clock));
     }
 
     private static async Task<IResult> ChainExportAsync(
         ReportingAnalyticsDbContext db, ICurrentUser user, IBranchDirectory directory, ReportClock clock, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var report = await BuildChainAsync(db, user, directory, clock, from, to, ct);
+        var facts = await FactsOfAsync(db, user, clock, null, from, to, ct);
         var csv = new StringBuilder("Branch,Orders,Paid orders,Gross revenue,Refunded,Net revenue,Average order value,Revenue share %\n");
         foreach (var b in report.Branches)
         {
@@ -93,6 +110,7 @@ public static class ReportEndpoints
 
         csv.AppendLine(string.Join(',', "TOTAL", report.Totals.Orders, report.Totals.PaidOrders, N(report.Totals.GrossRevenue), N(report.Totals.Refunded), N(report.Totals.NetRevenue),
             N(report.Totals.AverageOrderValue), "100"));
+        AppendInsights(csv, Insights(facts.Facts, facts.StartUtc, facts.EndUtc));
         return File(csv, $"chain-{report.From:yyyyMMdd}-{report.To:yyyyMMdd}.csv");
     }
 
@@ -120,6 +138,7 @@ public static class ReportEndpoints
         ReportingAnalyticsDbContext db, ICurrentUser user, IBranchDirectory directory, ReportClock clock, Guid? branchId, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var report = await BuildBranchAsync(db, user, directory, clock, branchId, from, to, ct);
+        var facts = await FactsOfAsync(db, user, clock, report.BranchId, from, to, ct);
         var csv = new StringBuilder();
         csv.AppendLine($"Branch,{Escape(report.BranchName)}");
         csv.AppendLine($"Period,{report.From:yyyy-MM-dd},{report.To:yyyy-MM-dd}");
@@ -146,7 +165,84 @@ public static class ReportEndpoints
             csv.AppendLine($"{d.Date:yyyy-MM-dd},{d.Orders},{N(d.GrossRevenue)}");
         }
 
+        AppendInsights(csv, Insights(facts.Facts, facts.StartUtc, facts.EndUtc));
         return File(csv, $"branch-{report.From:yyyyMMdd}-{report.To:yyyyMMdd}.csv");
+    }
+
+    // ------------------------------------------------------------------ insights
+    private static async Task<InsightsReport> InsightsAsync(
+        ReportingAnalyticsDbContext db, ICurrentUser user, IBranchDirectory directory, ReportClock clock, Guid? branchId, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var (facts, startUtc, endUtc, _) = await ScopedAsync(db, user, directory, clock, branchId, from, to, ct);
+        return Insights(facts, startUtc, endUtc);
+    }
+
+    private static async Task<(List<OrderFact> Facts, DateTime StartUtc, DateTime EndUtc)> FactsOfAsync(
+        ReportingAnalyticsDbContext db, ICurrentUser user, ReportClock clock, Guid? branch, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var (_, _, startUtc, endUtc) = clock.Range(from, to);
+        return (await LoadAsync(db, TenantScope.Require(user), branch, startUtc, endUtc, ct), startUtc, endUtc);
+    }
+
+    public const string NoCategory = "Khác";
+    public const string NoReason = "Không ghi lý do";
+    public const string NoCode = "Không rõ mã";
+
+    /// <summary>
+    /// Best sellers, categories, vouchers and cancellations of the orders placed in the period. Sold items and vouchers come from orders that were
+    /// not cancelled; a cancelled order is any with a cancel time, paid or not, and the rate is measured against every order placed.
+    /// </summary>
+    internal static InsightsReport Insights(List<OrderFact> facts, DateTime startUtc, DateTime endUtc)
+    {
+        var placed = facts.Where(f => f.PlacedAtUtc >= startUtc && f.PlacedAtUtc < endUtc).ToList();
+        var sold = placed.Where(f => f.CancelledAtUtc is null).ToList();
+        var cancelled = placed.Where(f => f.CancelledAtUtc is not null).ToList();
+
+        var products = sold.SelectMany(f => f.Items)
+            .GroupBy(i => i.ProductId)
+            .Select(g => new ProductSales(g.Key, g.First().Name, CategoryOf(g.First().Category), g.Sum(i => i.Qty), g.Sum(i => i.Qty * i.UnitPrice)))
+            .OrderByDescending(p => p.Qty).ThenByDescending(p => p.Revenue).ThenBy(p => p.Name).ToList();
+
+        var categoryRows = products.GroupBy(p => p.Category).Select(g => (Category: g.Key, Qty: g.Sum(p => p.Qty), Revenue: g.Sum(p => p.Revenue))).ToList();
+        var categoryTotal = categoryRows.Sum(c => c.Revenue);
+        var categories = categoryRows.OrderByDescending(c => c.Revenue).ThenBy(c => c.Category)
+            .Select(c => new CategorySales(c.Category, c.Qty, c.Revenue, categoryTotal == 0 ? 0 : Math.Round((double)(c.Revenue / categoryTotal) * 100, 1))).ToList();
+
+        var discounted = sold.Where(f => f.DiscountAmount > 0).ToList();
+        var byCode = discounted.GroupBy(f => string.IsNullOrWhiteSpace(f.PromotionCode) ? NoCode : f.PromotionCode!)
+            .Select(g => new DiscountCode(g.Key, g.Count(), g.Sum(f => f.DiscountAmount))).OrderByDescending(c => c.Amount).ThenBy(c => c.Code).ToList();
+
+        var byReason = cancelled.GroupBy(f => string.IsNullOrWhiteSpace(f.CancelReason) ? NoReason : f.CancelReason!)
+            .Select(g => new CancelReasonCount(g.Key, g.Count())).OrderByDescending(r => r.Orders).ThenBy(r => r.Reason).ToList();
+
+        return new InsightsReport(
+            products, categories,
+            new DiscountSummary(discounted.Count, discounted.Sum(f => f.DiscountAmount), byCode),
+            new CancelledSummary(cancelled.Count, placed.Count == 0 ? 0 : Math.Round((double)cancelled.Count / placed.Count * 100, 1),
+                cancelled.Sum(f => f.CancelledAmount > 0 ? f.CancelledAmount : f.TotalAmount), byReason));
+    }
+
+    private static string CategoryOf(string? category) => string.IsNullOrWhiteSpace(category) ? NoCategory : category;
+
+    private static void AppendInsights(StringBuilder csv, InsightsReport r)
+    {
+        csv.AppendLine();
+        csv.AppendLine("Discount orders,Discount amount");
+        csv.AppendLine(string.Join(',', r.Discount.Orders, N(r.Discount.Amount)));
+        csv.AppendLine("Voucher code,Orders,Discount amount");
+        foreach (var c in r.Discount.ByCode)
+        {
+            csv.AppendLine(string.Join(',', Escape(c.Code), c.Orders, N(c.Amount)));
+        }
+
+        csv.AppendLine();
+        csv.AppendLine("Cancelled orders,Cancel rate %,Cancelled value");
+        csv.AppendLine(string.Join(',', r.Cancelled.Orders, N(r.Cancelled.Rate), N(r.Cancelled.Value)));
+        csv.AppendLine("Cancel reason,Orders");
+        foreach (var c in r.Cancelled.ByReason)
+        {
+            csv.AppendLine(string.Join(',', Escape(c.Reason), c.Orders));
+        }
     }
 
     // ------------------------------------------------------------------ methods and peak hours (the whole chain for a Brand Admin who names no branch)

@@ -7,6 +7,7 @@ using AICOS.Ordering.Api.Domain;
 using AICOS.Ordering.Api.Domain.Entities;
 using AICOS.Ordering.Api.Domain.Enums;
 using AICOS.Ordering.Api.Persistence;
+using AICOS.Ordering.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace AICOS.Ordering.Api.Features.Orders;
@@ -60,7 +61,7 @@ internal static class OrderAccess
 }
 
 /// <summary>Sends the order events. A failure to publish is logged and never fails the change that already happened.</summary>
-public sealed class OrderEventPublisher(IEventBus bus, IOrderNotifier notifier, ILogger<OrderEventPublisher> logger)
+public sealed class OrderEventPublisher(IEventBus bus, IOrderNotifier notifier, IMenuCatalogClient menu, ILogger<OrderEventPublisher> logger)
 {
     /// <summary>The changes a member is told about with a stored notification; the others (created, preparing, delivered) only move the live screen.</summary>
     private static readonly HashSet<string> NotifiedKinds = ["Paid", "Ready", "Completed", "Cancelled", "NoShow", "Unfulfillable", "Remake"];
@@ -100,11 +101,27 @@ public sealed class OrderEventPublisher(IEventBus bus, IOrderNotifier notifier, 
         return text.Length == 0 ? null : text.Length <= 300 ? text : text[..300];
     }
 
+    /// <summary>The menu category of each product, for the reports. A menu that cannot be reached leaves the categories empty; the order is never held back.</summary>
+    private async Task<IReadOnlyList<OrderItemDto>> ItemsWithCategoryAsync(Order o, CancellationToken ct)
+    {
+        var items = Items(o);
+        try
+        {
+            var products = await menu.GetSellableProductsAsync(o.BranchId, ct);
+            return items.Select(i => products.TryGetValue(i.ProductId, out var p) && !string.IsNullOrWhiteSpace(p.Category) ? i with { Category = p.Category } : i).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Menu categories unavailable for order {OrderId}; reported without categories.", o.Id);
+            return items;
+        }
+    }
+
     public async Task CreatedAsync(Order o, CancellationToken ct)
     {
         await SafeAsync(new OrderCreatedIntegrationEvent(
-            o.TenantId, o.Id, o.OrderCode, o.BranchId, o.CashierId, o.CustomerId, o.TableId, o.TableNumber, o.Type.ToString(), o.FinalAmount, o.IsPaid, o.PickupSlotStartUtc, Items(o), o.CreatedAtUtc,
-            PayFirst: o.PayFirst, FulfillmentMode: o.FulfillmentMode), ct);
+            o.TenantId, o.Id, o.OrderCode, o.BranchId, o.CashierId, o.CustomerId, o.TableId, o.TableNumber, o.Type.ToString(), o.FinalAmount, o.IsPaid, o.PickupSlotStartUtc, await ItemsWithCategoryAsync(o, ct), o.CreatedAtUtc,
+            PayFirst: o.PayFirst, FulfillmentMode: o.FulfillmentMode, DiscountAmount: o.DiscountAmount, PromotionCode: o.PromotionCode), ct);
         await ChangedAsync(o, "Created", ct);
     }
 

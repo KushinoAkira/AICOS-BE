@@ -60,7 +60,8 @@ internal static class Facts
 public sealed class ReportOrderCreatedHandler(ReportingAnalyticsDbContext db) : IIntegrationEventHandler<OrderCreatedIntegrationEvent>
 {
     public Task HandleAsync(OrderCreatedIntegrationEvent @event, CancellationToken cancellationToken) =>
-        Facts.ApplyAsync(db, @event.TenantId, @event.BranchId, @event.OrderId, f => f.Placed(@event.OrderType, @event.TotalAmount, @event.CreatedAtUtc), cancellationToken);
+        Facts.ApplyAsync(db, @event.TenantId, @event.BranchId, @event.OrderId, f => f.Placed(@event.OrderType, @event.TotalAmount, @event.CreatedAtUtc, @event.DiscountAmount, @event.PromotionCode,
+            @event.Items.Select(i => new OrderFactItem(i.ProductId, i.ProductName, i.Category, i.Quantity, i.UnitPrice))), cancellationToken);
 }
 
 public sealed class ReportPaymentSucceededHandler(ReportingAnalyticsDbContext db) : IIntegrationEventHandler<PaymentSucceededEvent>
@@ -78,7 +79,7 @@ public sealed class ReportPaymentRefundedHandler(ReportingAnalyticsDbContext db)
 public sealed class ReportOrderCancelledHandler(ReportingAnalyticsDbContext db) : IIntegrationEventHandler<OrderCancelledIntegrationEvent>
 {
     public Task HandleAsync(OrderCancelledIntegrationEvent @event, CancellationToken cancellationToken) =>
-        Facts.ApplyAsync(db, @event.TenantId, @event.BranchId, @event.OrderId, f => f.Cancelled(@event.CancelledAtUtc), cancellationToken);
+        Facts.ApplyAsync(db, @event.TenantId, @event.BranchId, @event.OrderId, f => f.Cancelled(@event.CancelledAtUtc, @event.Reason, @event.TotalAmount), cancellationToken);
 }
 
 public sealed class ReportOrderCompletedHandler(ReportingAnalyticsDbContext db) : IIntegrationEventHandler<OrderCompletedIntegrationEvent>

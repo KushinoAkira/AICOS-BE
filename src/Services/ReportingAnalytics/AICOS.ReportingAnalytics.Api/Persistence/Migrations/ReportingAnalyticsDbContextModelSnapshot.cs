@@ -33,6 +33,16 @@ namespace AICOS.ReportingAnalytics.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<decimal>("CancelledAmount")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasColumnName("cancelled_amount");
+
                     b.Property<DateTime?>("CancelledAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cancelled_at_utc");
@@ -48,6 +58,11 @@ namespace AICOS.ReportingAnalytics.Api.Persistence.Migrations
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasColumnName("discount_amount");
 
                     b.Property<string>("OrderType")
                         .IsRequired()
@@ -72,6 +87,11 @@ namespace AICOS.ReportingAnalytics.Api.Persistence.Migrations
                     b.Property<DateTime?>("PlacedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("placed_at_utc");
+
+                    b.Property<string>("PromotionCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("promotion_code");
 
                     b.Property<decimal>("RefundedAmount")
                         .HasPrecision(18)
@@ -106,7 +126,7 @@ namespace AICOS.ReportingAnalytics.Api.Persistence.Migrations
 
                     b.ToTable("order_facts", "reporting", t =>
                         {
-                            t.HasCheckConstraint("ck_order_facts_amounts", "total_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0");
+                            t.HasCheckConstraint("ck_order_facts_amounts", "total_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND discount_amount >= 0 AND cancelled_amount >= 0");
                         });
                 });
 
@@ -154,6 +174,48 @@ namespace AICOS.ReportingAnalytics.Api.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_collection_fact_amount", "amount > 0");
                         });
+                });
+
+            modelBuilder.Entity("AICOS.ReportingAnalytics.Api.Domain.OrderFact", b =>
+                {
+                    b.OwnsMany("AICOS.ReportingAnalytics.Api.Domain.OrderFactItem", "Items", b1 =>
+                        {
+                            b1.Property<Guid>("OrderFactId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("Category")
+                                .HasColumnType("text");
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasColumnType("text");
+
+                            b1.Property<Guid>("ProductId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<int>("Qty")
+                                .HasColumnType("integer");
+
+                            b1.Property<decimal>("UnitPrice")
+                                .HasColumnType("numeric");
+
+                            b1.HasKey("OrderFactId", "Id")
+                                .HasName("pk_order_facts");
+
+                            b1.ToTable("order_facts", "reporting");
+
+                            b1.ToJson("items");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderFactId")
+                                .HasConstraintName("fk_order_facts_order_facts_order_fact_id");
+                        });
+
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

@@ -184,8 +184,104 @@ public sealed class ReportTests : IDisposable
         lines[0].Should().StartWith("Branch,Orders,Paid orders");
         lines.Should().Contain("\"Quận 1\",3,2,160000,20000,140000,80000,77.8");
         lines.Should().Contain(l => l.StartsWith("\"'=Quận 3\""));                                                 // the leading = is neutralised
-        lines[^1].Should().StartWith("TOTAL,4,3,200000,20000,180000");
+        lines.Should().Contain(l => l.StartsWith("TOTAL,4,3,200000,20000,180000"));
+        lines.Should().Contain("Cancelled orders,Cancel rate %,Cancelled value").And.Contain("Discount orders,Discount amount");
         (await branch.Content.ReadAsStringAsync()).Should().Contain("Payment method,Orders").And.Contain("Cash").And.Contain("10:00,2");
         await _manager1.GetAsync($"{Reports}/chain/export?{Day}").ShouldBe(403);
+    }
+
+    // ------------------------------------------------------------------ insights
+    private Task PlaceItemsAsync(Guid order, Guid branch, decimal total, DateTime at, decimal discount, string? code, params OrderItemDto[] items) =>
+        _f.HandleAsync(new OrderCreatedIntegrationEvent(_tenant, order, "ORD-" + order.ToString()[..4], branch, null, null, null, null, "Takeaway", total, false, null, items, at,
+            DiscountAmount: discount, PromotionCode: code));
+
+    private static readonly Guid Latte = Guid.NewGuid();
+    private static readonly Guid Tea = Guid.NewGuid();
+    private static readonly Guid Cake = Guid.NewGuid();
+
+    private async Task SeedInsightsAsync()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var c = Guid.NewGuid();
+        var d = Guid.NewGuid();
+        var e = Guid.NewGuid();
+        await PlaceItemsAsync(a, _b1, 90_000, Local(9), 10_000, "SALE10", new OrderItemDto(Latte, "Latte", 50_000, 2, null, "Cà phê"));
+        await PlaceItemsAsync(b, _b1, 60_000, Local(10), 0, null, new OrderItemDto(Latte, "Latte", 50_000, 1, null, "Cà phê"), new OrderItemDto(Tea, "Trà đào", 10_000, 1, null, "Trà"));
+        await PlaceItemsAsync(c, _b1, 70_000, Local(11), 0, null, new OrderItemDto(Cake, "Bánh", 70_000, 1, null));
+        await _f.HandleAsync(new OrderCancelledIntegrationEvent(_tenant, c, _b1, null, "Hết hàng", false, [], Local(11, 5), TotalAmount: 70_000));
+        await PlaceItemsAsync(d, _b1, 20_000, Local(12), 0, null, new OrderItemDto(Tea, "Trà đào", 20_000, 1, null, "Trà"));
+        await PayAsync(d, _b1, 20_000, "Cash", Local(12, 1));
+        await _f.HandleAsync(new OrderCancelledIntegrationEvent(_tenant, d, _b1, null, " ", true, [], Local(12, 30), TotalAmount: 20_000));     // paid, then cancelled
+        await PlaceItemsAsync(e, _b2, 40_000, Local(15), 0, null, new OrderItemDto(Tea, "Trà đào", 10_000, 4, null, "Trà"));
+    }
+
+    [Fact]
+    public async Task Insights_list_best_sellers_categories_vouchers_and_cancellations()
+    {
+        await SeedInsightsAsync();
+
+        var r = await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/insights?{Day}");
+
+        var products = r.GetProperty("products").EnumerateArray().ToList();
+        products.Select(p => p.GetProperty("name").GetString()).Should().Equal("Trà đào", "Latte");                          // 5 cups of tea, 3 of latte; the cancelled cake is left out
+        (products[0].GetProperty("qty").GetInt32(), products[0].GetProperty("revenue").GetDecimal(), products[0].GetProperty("category").GetString()).Should().Be((5, 50_000m, "Trà"));
+        (products[1].GetProperty("qty").GetInt32(), products[1].GetProperty("revenue").GetDecimal()).Should().Be((3, 150_000m));
+
+        var categories = r.GetProperty("categories").EnumerateArray().ToList();
+        categories.Select(c => c.GetProperty("category").GetString()).Should().Equal("Cà phê", "Trà");
+        categories[0].GetProperty("share").GetDouble().Should().Be(75);
+        categories[1].GetProperty("share").GetDouble().Should().Be(25);
+
+        var discount = r.GetProperty("discount");
+        (discount.GetProperty("orders").GetInt32(), discount.GetProperty("amount").GetDecimal()).Should().Be((1, 10_000m));
+        var code = discount.GetProperty("byCode")[0];
+        (code.GetProperty("code").GetString(), code.GetProperty("orders").GetInt32(), code.GetProperty("amount").GetDecimal()).Should().Be(("SALE10", 1, 10_000m));
+
+        var cancelled = r.GetProperty("cancelled");
+        (cancelled.GetProperty("orders").GetInt32(), cancelled.GetProperty("rate").GetDouble(), cancelled.GetProperty("value").GetDecimal()).Should().Be((2, 40, 90_000m));   // 2 of 5 orders
+        var reasons = cancelled.GetProperty("byReason").EnumerateArray().Select(x => (x.GetProperty("reason").GetString(), x.GetProperty("orders").GetInt32())).ToList();
+        reasons.Should().BeEquivalentTo(new[] { ("Hết hàng", 1), ("Không ghi lý do", 1) });
+    }
+
+    [Fact]
+    public async Task A_product_without_a_category_is_filed_under_Khac_and_events_without_items_still_work()
+    {
+        await PlaceItemsAsync(Guid.NewGuid(), _b1, 70_000, Local(9), 0, null, new OrderItemDto(Cake, "Bánh", 70_000, 1, null));
+        await PlaceAsync(Guid.NewGuid(), _b1, 10_000, Local(10));                                                       // an old event: no items, no discount
+
+        var r = await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/insights?{Day}");
+
+        r.GetProperty("categories")[0].GetProperty("category").GetString().Should().Be("Khác");
+        r.GetProperty("products").GetArrayLength().Should().Be(1);
+        r.GetProperty("cancelled").GetProperty("rate").GetDouble().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Insights_follow_the_branch_scope_and_the_period_limit()
+    {
+        await SeedInsightsAsync();
+
+        var b2 = await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/insights?{Day}&branchId={_b2}");
+        b2.GetProperty("products").GetArrayLength().Should().Be(1);
+        b2.GetProperty("cancelled").GetProperty("orders").GetInt32().Should().Be(0);
+
+        (await _manager2.GetFromJsonAsync<JsonElement>($"{Reports}/insights?{Day}")).GetProperty("products").GetArrayLength().Should().Be(1);
+        (await _manager1.GetFromJsonAsync<JsonElement>($"{Reports}/insights?{Day}")).GetProperty("products").GetArrayLength().Should().Be(2);
+        await _manager1.GetAsync($"{Reports}/insights?{Day}&branchId={_b2}").ShouldBe(403);
+        (await _otherAdmin.GetFromJsonAsync<JsonElement>($"{Reports}/insights?{Day}")).GetProperty("products").GetArrayLength().Should().Be(0);
+        await _admin.GetAsync($"{Reports}/insights?from=2026-01-01&to=2026-12-31").ShouldBe(400);
+        await _f.CreateClient().GetAsync($"{Reports}/insights?{Day}").ShouldBe(401);
+    }
+
+    [Fact]
+    public async Task The_chain_report_adds_up_its_days_over_all_branches()
+    {
+        await SeedAsync();
+
+        var days = (await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/chain?{Day}")).GetProperty("days").EnumerateArray().ToList();
+
+        days.Should().ContainSingle();
+        (days[0].GetProperty("orders").GetInt32(), days[0].GetProperty("grossRevenue").GetDecimal()).Should().Be((4, 200_000m));
     }
 }
