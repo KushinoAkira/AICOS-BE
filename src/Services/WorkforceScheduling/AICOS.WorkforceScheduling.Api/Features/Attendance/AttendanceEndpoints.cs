@@ -75,6 +75,9 @@ public static class AttendanceEndpoints
 
     public const int EarlyCheckInMinutes = 15;
     public const int MinIntervalMinutes = 5;
+    // Demo override: ATTENDANCE_MIN_INTERVAL_SECONDS (e.g. 10) shortens the gap between check-in and check-out. Default stays 5 minutes.
+    private static readonly int MinIntervalSeconds =
+        int.TryParse(Environment.GetEnvironmentVariable("ATTENDANCE_MIN_INTERVAL_SECONDS"), out var sec) && sec >= 0 ? sec : MinIntervalMinutes * 60;
     public const int MaxReportDays = 62;
 
     public static void MapAttendanceEndpoints(this RouteGroupBuilder api)
@@ -501,13 +504,13 @@ public static class AttendanceEndpoints
 
     private static async Task EnsureMinIntervalAsync(WorkforceSchedulingDbContext db, Guid employeeId, DateTime nowUtc, CancellationToken ct)
     {
-        var since = nowUtc.AddMinutes(-MinIntervalMinutes);
+        var since = nowUtc.AddSeconds(-MinIntervalSeconds);
         var recent = await db.ShiftAssignments.AnyAsync(a => a.EmployeeId == employeeId
                                                              && ((a.CheckInAtUtc != null && a.CheckInAtUtc > since)
                                                                  || (a.CheckOutAtUtc != null && a.CheckOutAtUtc > since)), ct);
         if (recent)
         {
-            throw new BusinessRuleException("attendance.too_soon", $"Attendance actions must be at least {MinIntervalMinutes} minutes apart.");
+            throw new BusinessRuleException("attendance.too_soon", $"Attendance actions must be at least {MinIntervalSeconds} seconds apart.");
         }
     }
 }

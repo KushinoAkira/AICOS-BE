@@ -169,7 +169,8 @@ public static class StaffSupportEndpoints
 
         // Two managers can click within the same second. Lock the request row so the second one
         // counts the seats the first one already took, instead of both reading "still open".
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        return await InTransactionAsync(db, ct, async tx =>
+        {
         await LockRequestAsync(db, request.Id, ct);
         await db.Entry(request).ReloadAsync(ct);
         if (request.Status != StaffSupportStatus.Open)
@@ -199,13 +200,15 @@ public static class StaffSupportEndpoints
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return (await MapAsync(db, branches, [request], ct))[0];
+        });
     }
 
     private static async Task<StaffSupportRequestResponse> WithdrawAsync(
         Guid id, Guid assignmentId, WorkforceSchedulingDbContext db, ICurrentUser user, IBranchDirectory branches, CancellationToken ct)
     {
         var request = await FindVisibleAsync(db, user, id, ct);
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        return await InTransactionAsync(db, ct, async tx =>
+        {
         await LockRequestAsync(db, request.Id, ct);
         await db.Entry(request).ReloadAsync(ct);
         if (request.Status == StaffSupportStatus.Cancelled)
@@ -225,6 +228,7 @@ public static class StaffSupportEndpoints
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return (await MapAsync(db, branches, [request], ct))[0];
+        });
     }
 
     private static async Task<StaffSupportRequestResponse> CancelAsync(
@@ -236,7 +240,8 @@ public static class StaffSupportEndpoints
             throw new ForbiddenException("Only the branch that asked can cancel the request.", "branch.forbidden");
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        return await InTransactionAsync(db, ct, async tx =>
+        {
         await LockRequestAsync(db, request.Id, ct);
         await db.Entry(request).ReloadAsync(ct);
         if (request.Status == StaffSupportStatus.Cancelled)
@@ -254,7 +259,16 @@ public static class StaffSupportEndpoints
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return (await MapAsync(db, branches, [request], ct))[0];
+        });
     }
+
+    /// <summary>Runs the work as one retriable unit: the DbContext uses a retrying execution strategy, which rejects a bare BeginTransaction.</summary>
+    private static Task<T> InTransactionAsync<T>(WorkforceSchedulingDbContext db, CancellationToken ct, Func<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction, Task<T>> work)
+        => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            return await work(tx);
+        });
 
     /// <summary>Hold the request row until this transaction commits, so two assigns cannot both pass the headcount check.</summary>
     private static async Task LockRequestAsync(WorkforceSchedulingDbContext db, Guid id, CancellationToken ct)
