@@ -156,6 +156,12 @@ public enum AssignmentStatus
 
     /// <summary>An approved replacement employee works this shift instead (UC-30). The original is not paid for it.</summary>
     Replaced,
+
+    /// <summary>The employee registered for this shift themselves; it waits for the Branch Manager to approve (becomes Confirmed) or reject.</summary>
+    Requested,
+
+    /// <summary>The Branch Manager rejected the employee's registration.</summary>
+    Rejected,
 }
 
 public enum AttendanceReviewStatus
@@ -177,6 +183,16 @@ public sealed class ShiftAssignment : AuditableEntity<Guid>, IBranchScoped
 
     private ShiftAssignment()
     {
+    }
+
+    /// <summary>A shift the employee registered for themselves: it only counts once the Branch Manager approves it.</summary>
+    public static ShiftAssignment Register(Guid tenantId, Guid branchId, Guid employeeId, WorkShift shift, DateOnly workDate)
+    {
+        var assignment = new ShiftAssignment(tenantId, branchId, employeeId, shift, workDate)
+        {
+            Status = AssignmentStatus.Requested,
+        };
+        return assignment;
     }
 
     public ShiftAssignment(Guid tenantId, Guid branchId, Guid employeeId, WorkShift shift, DateOnly workDate)
@@ -272,6 +288,36 @@ public sealed class ShiftAssignment : AuditableEntity<Guid>, IBranchScoped
     {
         EnsureStatus(AssignmentStatus.Assigned, "confirmed");
         Status = AssignmentStatus.Confirmed;
+    }
+
+    /// <summary>The Branch Manager accepts the employee's registration: the shift is now confirmed.</summary>
+    public void ApproveRegistration()
+    {
+        EnsureStatus(AssignmentStatus.Requested, "approved");
+        Status = AssignmentStatus.Confirmed;
+    }
+
+    public void RejectRegistration(string? reason)
+    {
+        EnsureStatus(AssignmentStatus.Requested, "rejected");
+        Status = AssignmentStatus.Rejected;
+        DeclineReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+    }
+
+    /// <summary>The Branch Manager moves the shift to another template or date (times are copied from the template again).</summary>
+    public void Reschedule(WorkShift shift, DateOnly workDate)
+    {
+        if (CheckInAtUtc is not null || ReviewStatus == AttendanceReviewStatus.Approved
+            || Status is AssignmentStatus.Declined or AssignmentStatus.Replaced or AssignmentStatus.Rejected)
+        {
+            throw new BusinessRuleException("shift.invalid_status", "This shift can no longer be edited.");
+        }
+
+        WorkShiftId = shift.Id;
+        BranchId = shift.BranchId;
+        WorkDate = workDate;
+        StartTime = shift.StartTime;
+        EndTime = shift.EndTime;
     }
 
     public void Decline(string reason)

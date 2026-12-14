@@ -15,6 +15,14 @@ public sealed record AssignShiftRequest(Guid? EmployeeId, Guid? WorkShiftId, Dat
 
 public sealed record DeclineShiftRequest(string? Reason);
 
+/// <summary>An employee registers themselves for a shift template on a date; the Branch Manager approves or rejects it.</summary>
+public sealed record RegisterShiftRequest(Guid? WorkShiftId, DateOnly? WorkDate);
+
+public sealed record RejectRegistrationRequest(string? Reason);
+
+/// <summary>The Branch Manager moves a registered or assigned shift to another template and/or date (same employee).</summary>
+public sealed record EditShiftAssignmentRequest(Guid? WorkShiftId, DateOnly? WorkDate);
+
 public sealed record ShiftAssignmentResponse(
     Guid Id,
     Guid BranchId,
@@ -55,7 +63,12 @@ public static class ScheduleEndpoints
         assignments.MapGet("/mine", MineAsync).RequireAuthorization(AicosPolicies.Staff);
         assignments.MapGet("/{id:guid}", GetAsync).RequireAuthorization(AicosPolicies.Staff).WithName("GetShiftAssignment");
         assignments.MapPost("/", AssignAsync).RequireAuthorization(AicosPolicies.Management);
+        assignments.MapPut("/{id:guid}", EditAsync).RequireAuthorization(AicosPolicies.Management);
         assignments.MapDelete("/{id:guid}", RemoveAsync).RequireAuthorization(AicosPolicies.Management);
+        assignments.MapPost("/{id:guid}/approve", ApproveRegistrationAsync).RequireAuthorization(AicosPolicies.Management);
+        assignments.MapPost("/{id:guid}/reject", RejectRegistrationAsync).RequireAuthorization(AicosPolicies.Management);
+        assignments.MapPost("/register", RegisterAsync).RequireAuthorization(AicosPolicies.Staff);
+        assignments.MapDelete("/{id:guid}/registration", WithdrawRegistrationAsync).RequireAuthorization(AicosPolicies.Staff);
         assignments.MapPost("/{id:guid}/confirm", ConfirmAsync).RequireAuthorization(AicosPolicies.Staff);
         assignments.MapPost("/{id:guid}/decline", DeclineAsync).RequireAuthorization(AicosPolicies.Staff);
     }
@@ -103,19 +116,7 @@ public static class ScheduleEndpoints
         var errors = new ValidationErrors();
         CommonRules.RequiredId(errors, "EmployeeId", r.EmployeeId, "Employee");
         CommonRules.RequiredId(errors, "WorkShiftId", r.WorkShiftId, "Work shift");
-        if (r.WorkDate is null)
-        {
-            errors.Add("WorkDate", "Work date is required (yyyy-MM-dd).");
-        }
-        else if (r.WorkDate < shop.Today)
-        {
-            errors.Add("WorkDate", "Cannot schedule a shift in the past.");
-        }
-        else if (r.WorkDate > shop.Today.AddDays(MaxDaysAhead))
-        {
-            errors.Add("WorkDate", $"Shifts can be scheduled at most {MaxDaysAhead} days ahead.");
-        }
-
+        ValidateDate(errors, r.WorkDate, shop);
         errors.ThrowIfAny();
 
         var employee = await EmployeeEndpoints.FindAsync(db, user, r.EmployeeId!.Value, ct);
@@ -142,6 +143,93 @@ public static class ScheduleEndpoints
         db.ShiftAssignments.Add(assignment);
         await db.SaveChangesAsync(ct);
         return Results.CreatedAtRoute("GetShiftAssignment", new { id = assignment.Id }, (await MapAsync(db, [assignment], ct))[0]);
+    }
+
+    /// <summary>Approve a registration: re-checks overlap and weekly hours, because other shifts may have been added since.</summary>
+    private static async Task<ShiftAssignmentResponse> ApproveRegistrationAsync(
+        Guid id, WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, IConfiguration config, CancellationToken ct)
+    {
+        var assignment = await FindAsync(db, user, id, ct);
+        if (assignment.Status != AssignmentStatus.Requested)
+        {
+            throw new BusinessRuleException("shift.invalid_status", $"A shift in status {assignment.Status} cannot be approved.");
+        }
+
+        EnsureNotOver(assignment.WorkDate, assignment.EndTime, shop);
+        await EnsureCanWorkAsync(db, config, assignment.EmployeeId, assignment.WorkDate, assignment.StartTime, assignment.EndTime, assignment.Id, ct);
+        assignment.ApproveRegistration();
+        await db.SaveChangesAsync(ct);
+        return (await MapAsync(db, [assignment], ct))[0];
+    }
+
+    private static async Task<ShiftAssignmentResponse> RejectRegistrationAsync(
+        Guid id, RejectRegistrationRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.MaxLength(errors, "Reason", r.Reason, "Reason", 500);
+        errors.ThrowIfAny();
+
+        var assignment = await FindAsync(db, user, id, ct);
+        assignment.RejectRegistration(r.Reason);
+        await db.SaveChangesAsync(ct);
+        return (await MapAsync(db, [assignment], ct))[0];
+    }
+
+    /// <summary>The manager changes the shift template and/or date of an existing assignment or registration.</summary>
+    private static async Task<ShiftAssignmentResponse> EditAsync(
+        Guid id, EditShiftAssignmentRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, IConfiguration config, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.RequiredId(errors, "WorkShiftId", r.WorkShiftId, "Work shift");
+        ValidateDate(errors, r.WorkDate, shop);
+        errors.ThrowIfAny();
+
+        var assignment = await FindAsync(db, user, id, ct);
+        var employee = await EmployeeEndpoints.FindAsync(db, user, assignment.EmployeeId, ct);
+        var shift = await EmployeeEndpoints.FindShiftAsync(db, user, r.WorkShiftId!.Value, ct);
+        if (employee.BranchId != shift.BranchId && !CanWorkAcrossBranches(user))
+        {
+            throw new ValidationFailedException("WorkShiftId", "The shift belongs to a different branch than the employee.");
+        }
+
+        if (!shift.IsActive)
+        {
+            throw new ValidationFailedException("WorkShiftId", "The shift template is inactive.");
+        }
+
+        var counts = ShiftAssignment.ActiveStatuses.Contains(assignment.Status) || assignment.Status == AssignmentStatus.Requested;
+        if (counts)
+        {
+            await EnsureCanWorkAsync(db, config, assignment.EmployeeId, r.WorkDate!.Value, shift.StartTime, shift.EndTime, assignment.Id, ct);
+        }
+
+        assignment.Reschedule(shift, r.WorkDate!.Value);
+        await db.SaveChangesAsync(ct);
+        return (await MapAsync(db, [assignment], ct))[0];
+    }
+
+    private static void ValidateDate(ValidationErrors errors, DateOnly? workDate, ShopClock shop)
+    {
+        if (workDate is null)
+        {
+            errors.Add("WorkDate", "Work date is required (yyyy-MM-dd).");
+        }
+        else if (workDate < shop.Today)
+        {
+            errors.Add("WorkDate", "Cannot schedule a shift in the past.");
+        }
+        else if (workDate > shop.Today.AddDays(MaxDaysAhead))
+        {
+            errors.Add("WorkDate", $"Shifts can be scheduled at most {MaxDaysAhead} days ahead.");
+        }
+    }
+
+    private static void EnsureNotOver(DateOnly workDate, TimeOnly endTime, ShopClock shop)
+    {
+        if (shop.ToUtc(workDate, endTime) <= shop.UtcNow)
+        {
+            throw new BusinessRuleException("shift.over", "That shift is already over.");
+        }
     }
 
     private static async Task<IResult> RemoveAsync(Guid id, WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, CancellationToken ct)
@@ -186,6 +274,60 @@ public static class ScheduleEndpoints
             .OrderBy(a => a.WorkDate).ThenBy(a => a.StartTime)
             .ToListAsync(ct);
         return await MapAsync(db, items, ct);
+    }
+
+    /// <summary>
+    /// The employee registers for a shift of their own branch. Nothing is scheduled until the Branch Manager approves it,
+    /// so the manager no longer has to add every shift by hand.
+    /// </summary>
+    private static async Task<IResult> RegisterAsync(
+        RegisterShiftRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, IConfiguration config, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.RequiredId(errors, "WorkShiftId", r.WorkShiftId, "Work shift");
+        ValidateDate(errors, r.WorkDate, shop);
+        errors.ThrowIfAny();
+
+        var me = await EmployeeLookup.CurrentAsync(db, user, ct);
+        if (me.Status != EmployeeStatus.Active)
+        {
+            throw new ValidationFailedException("EmployeeId", "The employee is inactive.");
+        }
+
+        var tenantId = TenantScope.Require(user);
+        var shift = await db.WorkShifts.FirstOrDefaultAsync(s => s.Id == r.WorkShiftId && s.TenantId == tenantId && s.DeletedAtUtc == null, ct)
+            ?? throw new NotFoundException("Work shift", r.WorkShiftId!.Value);
+        if (shift.BranchId != me.BranchId)
+        {
+            throw new NotFoundException("Work shift", shift.Id); // staff only register for the shifts of their own branch
+        }
+
+        if (!shift.IsActive)
+        {
+            throw new ValidationFailedException("WorkShiftId", "The shift template is inactive.");
+        }
+
+        EnsureNotOver(r.WorkDate!.Value, shift.EndTime, shop);
+        await EnsureCanWorkAsync(db, config, me.Id, r.WorkDate!.Value, shift.StartTime, shift.EndTime, null, ct);
+
+        var assignment = ShiftAssignment.Register(me.TenantId, shift.BranchId, me.Id, shift, r.WorkDate!.Value);
+        db.ShiftAssignments.Add(assignment);
+        await db.SaveChangesAsync(ct);
+        return Results.CreatedAtRoute("GetShiftAssignment", new { id = assignment.Id }, (await MapAsync(db, [assignment], ct))[0]);
+    }
+
+    /// <summary>The employee takes back a registration the manager has not decided yet.</summary>
+    private static async Task<IResult> WithdrawRegistrationAsync(Guid id, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
+    {
+        var assignment = await FindOwnAsync(db, user, id, ct);
+        if (assignment.Status != AssignmentStatus.Requested)
+        {
+            throw new BusinessRuleException("shift.invalid_status", "Only a registration that is still waiting for approval can be withdrawn.");
+        }
+
+        db.ShiftAssignments.Remove(assignment);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
     }
 
     private static async Task<ShiftAssignmentResponse> GetAsync(Guid id, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
@@ -244,7 +386,7 @@ public static class ScheduleEndpoints
         var weekEnd = weekStart.AddDays(6);
         var week = await db.ShiftAssignments.AsNoTracking()
             .Where(a => a.EmployeeId == employeeId && a.Id != excludeAssignmentId && a.WorkDate >= weekStart && a.WorkDate <= weekEnd
-                        && ShiftAssignment.ActiveStatuses.Contains(a.Status))
+                        && (ShiftAssignment.ActiveStatuses.Contains(a.Status) || a.Status == AssignmentStatus.Requested))
             .ToListAsync(ct);
 
         if (week.Any(a => a.WorkDate == date && a.Overlaps(start, end)))
