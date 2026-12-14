@@ -20,6 +20,7 @@ from common.menu import MENU
 from common.pairings import partners_for
 from common.policy_kb import INJECTION_REFUSE, RECIPE_REFUSE, SYSTEM_POLICY
 from rag.llm import LlmChain
+from rag.scope import is_off_topic, out_of_scope_reply
 from rag.retriever import Retriever
 from reco.predict import Recommender
 
@@ -415,6 +416,7 @@ class Barista:
         message: str,
         history: list[str] | None = None,
         catalog: Catalog | None = None,
+        best_sellers: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         text = mask(message.strip())
@@ -466,6 +468,10 @@ class Barista:
                 low,
             )
         )
+        # Out of scope (politics, homework, crypto...): say so politely and point to what the shop really sells most.
+        if not (taste_ask or diet_ask) and is_off_topic(text, items, intent, conf):
+            route["intent"] = "out_of_scope"
+            return done(**out_of_scope_reply(shop.get("name"), items, best_sellers, history), handoff=False)
         if conf < 0.28:
             if taste_ask or diet_ask:
                 intent, conf = ("allergy_diet" if diet_ask and not taste_ask else "recommend"), max(conf, 0.45)
@@ -517,7 +523,7 @@ class Barista:
             if compared:
                 return done(compared["reply"], compared["suggestions"], handoff=False)
             if gf.wants_bestseller(text):
-                return done(**gf.bestseller_reply(items, history), handoff=False)
+                return done(**gf.bestseller_reply(items, history, best_sellers), handoff=False)
             toppings_ans = gf.topping_reply(text, items)
             if toppings_ans:
                 return done(toppings_ans["reply"], toppings_ans["suggestions"], handoff=False)
