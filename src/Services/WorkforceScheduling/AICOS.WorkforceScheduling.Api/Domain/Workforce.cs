@@ -74,6 +74,21 @@ public sealed class Employee : AuditableEntity<Guid>, IBranchScoped
 
     public bool IsManager => Role == "BranchManager";
 
+    public const decimal BaseSalaryMax = 1_000_000_000m;
+    public const decimal HourlyRateMax = 10_000_000m;
+
+    /// <summary>Monthly base salary of a full-time employee. Null: the brand-wide day rate of the pay rules applies.</summary>
+    public decimal? BaseSalary { get; private set; }
+
+    /// <summary>Hourly rate of a part-time employee. Null: the brand-wide hourly rate of the pay rules applies.</summary>
+    public decimal? HourlyRate { get; private set; }
+
+    public void SetPay(decimal? baseSalary, decimal? hourlyRate)
+    {
+        BaseSalary = baseSalary;
+        HourlyRate = hourlyRate;
+    }
+
     public void SetMonthlySalary(decimal amount) => MonthlySalary = amount;
 
     public const int BankNameMaxLength = 50;
@@ -690,15 +705,24 @@ public sealed class StaffSupportAssignment : AuditableEntity<Guid>
 /// </summary>
 public sealed class PayRule : AuditableEntity<Guid>
 {
+    public const int DefaultStandardWorkingDays = 26;
+    public const decimal DefaultSundayOvertimeMultiplier = 2.0m;
+    public const decimal DefaultInsuranceRate = 0.105m;
+
     private PayRule()
     {
     }
 
-    public PayRule(Guid tenantId, decimal fullTimeDayRate, decimal partTimeHourRate, decimal replacementHourRate, decimal overtimeAfterHours, decimal overtimeMultiplier)
+    public PayRule(
+        Guid tenantId, decimal fullTimeDayRate, decimal partTimeHourRate, decimal replacementHourRate, decimal overtimeAfterHours, decimal overtimeMultiplier,
+        int standardWorkingDays = DefaultStandardWorkingDays, decimal sundayOvertimeMultiplier = DefaultSundayOvertimeMultiplier,
+        bool insuranceEnabled = true, decimal insuranceRate = DefaultInsuranceRate, decimal fullTimeAllowance = 0)
     {
         Id = Guid.NewGuid();
         TenantId = tenantId;
-        Update(fullTimeDayRate, partTimeHourRate, replacementHourRate, overtimeAfterHours, overtimeMultiplier);
+        Update(
+            fullTimeDayRate, partTimeHourRate, replacementHourRate, overtimeAfterHours, overtimeMultiplier,
+            standardWorkingDays, sundayOvertimeMultiplier, insuranceEnabled, insuranceRate, fullTimeAllowance);
     }
 
     public Guid TenantId { get; private set; }
@@ -713,13 +737,35 @@ public sealed class PayRule : AuditableEntity<Guid>
 
     public decimal OvertimeMultiplier { get; private set; }
 
-    public void Update(decimal fullTimeDayRate, decimal partTimeHourRate, decimal replacementHourRate, decimal overtimeAfterHours, decimal overtimeMultiplier)
+    /// <summary>The working days of a month a full-time base salary is divided by (26 by default).</summary>
+    public int StandardWorkingDays { get; private set; } = DefaultStandardWorkingDays;
+
+    /// <summary>Overtime multiplier of a Sunday. Public holidays are not distinguished: the brand has no holiday calendar yet.</summary>
+    public decimal SundayOvertimeMultiplier { get; private set; } = DefaultSundayOvertimeMultiplier;
+
+    /// <summary>Whether the employee's insurance share is deducted from a full-time base salary.</summary>
+    public bool InsuranceEnabled { get; private set; } = true;
+
+    public decimal InsuranceRate { get; private set; } = DefaultInsuranceRate;
+
+    /// <summary>A fixed monthly allowance of every full-time employee that has a base salary (VND).</summary>
+    public decimal FullTimeAllowance { get; private set; }
+
+    public void Update(
+        decimal fullTimeDayRate, decimal partTimeHourRate, decimal replacementHourRate, decimal overtimeAfterHours, decimal overtimeMultiplier,
+        int standardWorkingDays = DefaultStandardWorkingDays, decimal sundayOvertimeMultiplier = DefaultSundayOvertimeMultiplier,
+        bool insuranceEnabled = true, decimal insuranceRate = DefaultInsuranceRate, decimal fullTimeAllowance = 0)
     {
         FullTimeDayRate = fullTimeDayRate;
         PartTimeHourRate = partTimeHourRate;
         ReplacementHourRate = replacementHourRate;
         OvertimeAfterHours = overtimeAfterHours;
         OvertimeMultiplier = overtimeMultiplier;
+        StandardWorkingDays = standardWorkingDays;
+        SundayOvertimeMultiplier = sundayOvertimeMultiplier;
+        InsuranceEnabled = insuranceEnabled;
+        InsuranceRate = insuranceRate;
+        FullTimeAllowance = fullTimeAllowance;
     }
 }
 
@@ -863,11 +909,20 @@ public sealed class PayrollAdjustment : AuditableEntity<Guid>, IBranchScoped
 {
     public const int ReasonMaxLength = 300;
 
+    /// <summary>The sign of an amount that fits a category: Bonus and Allowance add, Penalty and Advance deduct, Other is either.</summary>
+    public static bool SignFits(AdjustmentCategory category, decimal amount) => category switch
+    {
+        AdjustmentCategory.Bonus or AdjustmentCategory.Allowance => amount > 0,
+        AdjustmentCategory.Penalty or AdjustmentCategory.Advance => amount < 0,
+        _ => amount != 0,
+    };
+
     private PayrollAdjustment()
     {
     }
 
-    public PayrollAdjustment(Guid tenantId, Guid branchId, Guid employeeId, DateOnly workDate, decimal amount, string reason)
+    public PayrollAdjustment(
+        Guid tenantId, Guid branchId, Guid employeeId, DateOnly workDate, decimal amount, string reason, AdjustmentCategory category = AdjustmentCategory.Other)
     {
         Id = Guid.NewGuid();
         TenantId = tenantId;
@@ -876,7 +931,10 @@ public sealed class PayrollAdjustment : AuditableEntity<Guid>, IBranchScoped
         WorkDate = workDate;
         Amount = amount;
         Reason = reason;
+        Category = category;
     }
+
+    public AdjustmentCategory Category { get; private set; } = AdjustmentCategory.Other;
 
     public Guid TenantId { get; private set; }
 
@@ -889,6 +947,49 @@ public sealed class PayrollAdjustment : AuditableEntity<Guid>, IBranchScoped
 
     /// <summary>VND; positive adds to the pay, negative deducts.</summary>
     public decimal Amount { get; private set; }
+
+    public string Reason { get; private set; } = string.Empty;
+}
+
+/// <summary>What an adjustment is for. Bonus and Allowance are positive amounts, Penalty and Advance negative; Other keeps either sign.</summary>
+public enum AdjustmentCategory
+{
+    Other,
+    Bonus,
+    Penalty,
+    Advance,
+    Allowance,
+}
+
+/// <summary>
+/// A day of paid leave of a full-time employee: counted as a paid working day in the payroll of the period that covers the date, whether or
+/// not there is attendance that day. Locked once the period is finalized, like an adjustment.
+/// </summary>
+public sealed class PaidLeaveDay : AuditableEntity<Guid>, IBranchScoped
+{
+    public const int ReasonMaxLength = 300;
+
+    private PaidLeaveDay()
+    {
+    }
+
+    public PaidLeaveDay(Guid tenantId, Guid branchId, Guid employeeId, DateOnly date, string reason)
+    {
+        Id = Guid.NewGuid();
+        TenantId = tenantId;
+        BranchId = branchId;
+        EmployeeId = employeeId;
+        Date = date;
+        Reason = reason;
+    }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid BranchId { get; private set; }
+
+    public Guid EmployeeId { get; private set; }
+
+    public DateOnly Date { get; private set; }
 
     public string Reason { get; private set; } = string.Empty;
 }

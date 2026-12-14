@@ -31,6 +31,8 @@ public sealed class WorkforceSchedulingDbContext(DbContextOptions<WorkforceSched
 
     public DbSet<PayrollAdjustment> PayrollAdjustments => Set<PayrollAdjustment>();
 
+    public DbSet<PaidLeaveDay> PaidLeaveDays => Set<PaidLeaveDay>();
+
     public DbSet<PayrollPeriod> PayrollPeriods => Set<PayrollPeriod>();
 
     public DbSet<PayrollPeriodLine> PayrollPeriodLines => Set<PayrollPeriodLine>();
@@ -51,6 +53,8 @@ internal sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
         builder.Property(e => e.BankAccountNumber).HasMaxLength(Employee.BankAccountNumberMaxLength);
         builder.Property(e => e.BankAccountName).HasMaxLength(Employee.BankAccountNameMaxLength);
         builder.Property(e => e.MonthlySalary).HasPrecision(14, 2);
+        builder.Property(e => e.BaseSalary).HasPrecision(14, 2);
+        builder.Property(e => e.HourlyRate).HasPrecision(14, 2);
         builder.Ignore(e => e.IsManager);
         builder.Ignore(e => e.HasBankAccount);
         builder.HasIndex(e => e.UserId).IsUnique();
@@ -167,6 +171,9 @@ internal sealed class PayRuleConfiguration : IEntityTypeConfiguration<PayRule>
         {
             t.HasCheckConstraint("ck_pay_rules_rates_positive", "full_time_day_rate > 0 AND part_time_hour_rate > 0 AND replacement_hour_rate > 0");
             t.HasCheckConstraint("ck_pay_rules_overtime_range", "overtime_after_hours BETWEEN 1 AND 24 AND overtime_multiplier BETWEEN 1 AND 5");
+            t.HasCheckConstraint(
+                "ck_pay_rules_salary_range",
+                "standard_working_days BETWEEN 1 AND 31 AND sunday_overtime_multiplier BETWEEN 1 AND 5 AND insurance_rate BETWEEN 0 AND 0.5 AND full_time_allowance >= 0");
         });
         builder.Property(r => r.Id).ValueGeneratedNever();
         builder.Property(r => r.FullTimeDayRate).HasPrecision(14, 2);
@@ -174,6 +181,11 @@ internal sealed class PayRuleConfiguration : IEntityTypeConfiguration<PayRule>
         builder.Property(r => r.ReplacementHourRate).HasPrecision(14, 2);
         builder.Property(r => r.OvertimeAfterHours).HasPrecision(5, 2);
         builder.Property(r => r.OvertimeMultiplier).HasPrecision(5, 2);
+        builder.Property(r => r.StandardWorkingDays).HasDefaultValue(PayRule.DefaultStandardWorkingDays);
+        builder.Property(r => r.SundayOvertimeMultiplier).HasPrecision(5, 2).HasDefaultValue(PayRule.DefaultSundayOvertimeMultiplier);
+        builder.Property(r => r.InsuranceEnabled).HasDefaultValue(true);
+        builder.Property(r => r.InsuranceRate).HasPrecision(6, 4).HasDefaultValue(PayRule.DefaultInsuranceRate);
+        builder.Property(r => r.FullTimeAllowance).HasPrecision(14, 0).HasDefaultValue(0m);
         builder.HasIndex(r => r.TenantId).IsUnique();
     }
 }
@@ -223,8 +235,23 @@ internal sealed class PayrollAdjustmentConfiguration : IEntityTypeConfiguration<
         builder.Property(a => a.Id).ValueGeneratedNever();
         builder.Property(a => a.Amount).HasPrecision(14, 0);
         builder.Property(a => a.Reason).HasMaxLength(PayrollAdjustment.ReasonMaxLength).IsRequired();
+        builder.Property(a => a.Category).HasConversion<string>().HasMaxLength(20).HasDefaultValue(AdjustmentCategory.Other);
         builder.HasIndex(a => new { a.TenantId, a.BranchId, a.WorkDate });
         builder.HasIndex(a => new { a.EmployeeId, a.WorkDate });
+    }
+}
+
+internal sealed class PaidLeaveDayConfiguration : IEntityTypeConfiguration<PaidLeaveDay>
+{
+    public void Configure(EntityTypeBuilder<PaidLeaveDay> builder)
+    {
+        builder.ToTable("paid_leave_days");
+        builder.HasKey(d => d.Id);
+        builder.Property(d => d.Id).ValueGeneratedNever();
+        builder.Property(d => d.Reason).HasMaxLength(PaidLeaveDay.ReasonMaxLength).IsRequired();
+        builder.HasOne<Employee>().WithMany().HasForeignKey(d => d.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(d => new { d.EmployeeId, d.Date }).IsUnique();
+        builder.HasIndex(d => new { d.TenantId, d.BranchId, d.Date });
     }
 }
 
@@ -266,6 +293,11 @@ internal sealed class PayrollPeriodLineConfiguration : IEntityTypeConfiguration<
         builder.Property(l => l.ReplacementPay).HasPrecision(14, 0);
         builder.Property(l => l.Adjustments).HasPrecision(14, 0);
         builder.Property(l => l.GrossPay).HasPrecision(14, 0);
+        builder.Property(l => l.Allowance).HasPrecision(14, 0).HasDefaultValue(0m);
+        builder.Property(l => l.Bonus).HasPrecision(14, 0).HasDefaultValue(0m);
+        builder.Property(l => l.InsuranceDeduction).HasPrecision(14, 0).HasDefaultValue(0m);
+        builder.Property(l => l.Penalty).HasPrecision(14, 0).HasDefaultValue(0m);
+        builder.Property(l => l.Advance).HasPrecision(14, 0).HasDefaultValue(0m);
         builder.Property(l => l.NetPay).HasPrecision(14, 0);
         builder.Property(l => l.BankName).HasMaxLength(Employee.BankNameMaxLength);
         builder.Property(l => l.BankAccountNumber).HasMaxLength(Employee.BankAccountNumberMaxLength);

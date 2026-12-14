@@ -251,8 +251,8 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         bytes.Take(3).Should().Equal(0xEF, 0xBB, 0xBF);                              // UTF-8 byte-order mark
         var lines = Encoding.UTF8.GetString(bytes).TrimStart('﻿').Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r')).ToList();
         lines[0].Should().StartWith("Employee,Contract,Worked days");
-        lines[1].Should().StartWith("\"'=HYPERLINK(\"\"http://evil\"\")\",FullTime,1,5,0,0,0,0,300000,0,0,0,300000");
-        lines[2].Should().StartWith("TOTAL").And.EndWith("300000,0,0,0,300000");
+        lines[1].Should().StartWith("\"'=HYPERLINK(\"\"http://evil\"\")\",FullTime,1,0,1,5,0,0,0,0,300000,0,0,0,0,0,0,0,0,300000,0,300000");
+        lines[2].Should().StartWith("TOTAL").And.EndWith("300000,0,0,0,0,0,0,0,0,300000,0,300000");
 
         await Manager.GetAsync($"{Payroll}/export").ShouldBe(400);
     }
