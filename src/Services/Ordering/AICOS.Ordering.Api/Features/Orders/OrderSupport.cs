@@ -125,6 +125,10 @@ public sealed class OrderEventPublisher(IEventBus bus, IOrderNotifier notifier, 
         await ChangedAsync(o, "Created", ct);
     }
 
+    /// <summary>Sends the products of an existing order to Reporting only (see <see cref="OrderItemsBackfillIntegrationEvent"/>).</summary>
+    public async Task ItemsBackfillAsync(Order o, CancellationToken ct) =>
+        await SafeAsync(new OrderItemsBackfillIntegrationEvent(o.TenantId, o.Id, o.BranchId, await ItemsWithCategoryAsync(o, ct)), ct);
+
     public async Task CancelledAsync(Order o, bool wasPaid, CancellationToken ct)
     {
         await SafeAsync(new OrderCancelledIntegrationEvent(

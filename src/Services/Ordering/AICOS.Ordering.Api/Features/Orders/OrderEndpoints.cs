@@ -35,6 +35,7 @@ public static class OrderEndpoints
             .RequireAuthorization(AicosPolicies.Staff);
         group.MapGet("/mine", MineAsync).RequireAuthorization(b => b.RequireRole(AicosRoles.Customer));
         group.MapGet("/exceptions", ExceptionsAsync).RequireAuthorization(AicosPolicies.Management);
+        group.MapPost("/reporting-backfill", ReportingBackfillAsync).RequireAuthorization(AicosPolicies.Management);
         group.MapGet("/by-code/{orderCode}/receipt", ReceiptByCodeAsync).RequireAuthorization(b => b.RequireRole(OrderAccess.CounterRoles));
         group.MapGet("/{id:guid}", GetAsync).RequireAuthorization();
         group.MapGet("/{id:guid}/payment", PaymentAsync).RequireAuthorization();
@@ -424,6 +425,35 @@ public static class OrderEndpoints
         CommonRules.Required(errors, "Reason", r.Reason, "Reason", 250);
         errors.ThrowIfAny();
         return r.Reason!.Trim();
+    }
+
+    // ------------------------------------------------------------------ reporting backfill
+    /// <summary>
+    /// Sends the products of existing orders to Reporting, which fills the items of facts that have none (orders placed before it kept them).
+    /// Nothing is changed here or in Reporting beyond those empty items, so it can be repeated and run in pieces: <paramref name="offset"/> and
+    /// <paramref name="limit"/> move through the orders of the period, oldest first.
+    /// </summary>
+    private static async Task<IResult> ReportingBackfillAsync(
+        OrderingDbContext db, ICurrentUser user, ShopTime clock, OrderEventPublisher events, Guid? branchId, DateOnly? from, DateOnly? to, int? offset, int? limit, CancellationToken ct)
+    {
+        var tenantId = TenantScope.Require(user);
+        var query = db.Orders.AsNoTracking().Include(o => o.Items).Where(o => o.TenantId == tenantId && o.Items.Any());
+        var branch = BranchAccess.ResolveFilter(user, branchId);
+        if (branch is not null)
+        {
+            query = query.Where(o => o.BranchId == branch);
+        }
+
+        query = ApplyRange(query, clock, from, to, false);
+        var take = Math.Clamp(limit ?? 100, 1, 500);
+        var skip = Math.Max(0, offset ?? 0);
+        var orders = await query.OrderBy(o => o.CreatedAtUtc).ThenBy(o => o.Id).Skip(skip).Take(take).AsSplitQuery().ToListAsync(ct);
+        foreach (var order in orders)
+        {
+            await events.ItemsBackfillAsync(order, ct);
+        }
+
+        return Results.Ok(new { sent = orders.Count, nextOffset = skip + orders.Count, done = orders.Count < take });
     }
 
     // ------------------------------------------------------------------ exceptions (FR-30)

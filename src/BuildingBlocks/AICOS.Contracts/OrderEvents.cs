@@ -28,6 +28,12 @@ public record OrderCreatedIntegrationEvent(
     string? PromotionCode = null) : IntegrationEvent;
 
 /// <summary>
+/// The products of an order placed before Reporting kept them. Only Reporting listens: it fills the items of an order fact that has none and
+/// never changes anything else, so Kitchen and the other services are not told the order is new again.
+/// </summary>
+public record OrderItemsBackfillIntegrationEvent(Guid TenantId, Guid OrderId, Guid BranchId, IReadOnlyList<OrderItemDto> Items) : IntegrationEvent;
+
+/// <summary>
 /// Published when an order is cancelled. <see cref="WasPaid"/> tells whether money has to go back (an exception, handled with a refund).
 /// Customer Service uses <see cref="PromotionCode"/> to give an unused voucher back (unpaid order) and <see cref="CustomerId"/> and <see cref="TotalAmount"/> to take the points back (paid order).
 /// </summary>

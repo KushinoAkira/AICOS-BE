@@ -22,6 +22,7 @@ builder.Services.AddIntegrationEventHandler<PaymentSucceededEvent, ReportPayment
 builder.Services.AddIntegrationEventHandler<PaymentRefundedEvent, ReportPaymentRefundedHandler>();
 builder.Services.AddIntegrationEventHandler<OrderCancelledIntegrationEvent, ReportOrderCancelledHandler>();
 builder.Services.AddIntegrationEventHandler<OrderCompletedIntegrationEvent, ReportOrderCompletedHandler>();
+builder.Services.AddIntegrationEventHandler<OrderItemsBackfillIntegrationEvent, ReportOrderItemsBackfillHandler>();
 
 var app = builder.Build();
 
