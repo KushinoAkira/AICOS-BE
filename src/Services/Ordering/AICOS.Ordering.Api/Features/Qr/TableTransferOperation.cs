@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace AICOS.Ordering.Api.Features.Qr;
-public sealed record TransferSnapshot(string SourceCode,Guid[] OrderIds);
+public sealed record TransferSnapshot(string SourceCode,Guid[] OrderIds,Guid? MergedSessionId=null,string? Kind=null,Guid? SourceSessionId=null,bool OpenedTarget=false);
 public sealed class TableTransferOperation
 {
     public Guid Id {get;set;}

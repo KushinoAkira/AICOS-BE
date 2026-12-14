@@ -386,6 +386,46 @@ public class Order : AuditableEntity<Guid>, IBranchScoped
         }
     }
 
+    /// <summary>
+    /// Takes some units of already served lines out of this order into a NEW order for another table ("tách món"): the new order keeps the
+    /// prices, options and notes, and the status and times of this one, so it is served and unpaid like this one. Money is conserved: what
+    /// leaves this order is what the new order holds. The caller moves a whole order instead when every line leaves.
+    /// </summary>
+    public Order SplitOffServed(IReadOnlyCollection<(Guid ItemId, int Quantity)> lines, Guid tableSessionId, Guid tableId, string tableCode, DateTime now)
+    {
+        RequireWholeOrderOperation();
+        if (IsVoided || IsPaid || DeliveredAtUtc is null || RefundedAmount > 0 || RemakeCount != 0)
+            throw new ConflictException("Only a served, unpaid order can be split.", "split.not_served");
+        if (!string.IsNullOrWhiteSpace(PromotionCode) || DiscountAmount > 0)
+            throw new ConflictException("An order with a discount cannot be split.", "split.order_discount");
+        if (lines.Count == 0 || lines.Select(l => l.ItemId).Distinct().Count() != lines.Count)
+            throw new ConflictException("Choose each line once.", "split.lines_invalid");
+        foreach (var (itemId, quantity) in lines)
+        {
+            var item = _items.FirstOrDefault(i => i.Id == itemId) ?? throw new ConflictException("The order has no such line.", "split.lines_invalid");
+            if (quantity <= 0 || quantity > item.Quantity) throw new ConflictException("Move between one unit and the whole line.", "split.lines_invalid");
+        }
+        if (_items.Sum(i => i.Quantity) - lines.Sum(l => l.Quantity) <= 0)
+            throw new ConflictException("Nothing would remain; move the whole order instead.", "split.whole_order");
+
+        var copy = new Order(TenantId, BranchId, Type, now, CashierId, CustomerId, tableId, tableCode, null, PaymentMethod, Note);
+        copy.AttachToTableSession(tableSessionId);
+        copy.GuestBillLater = GuestBillLater;
+        copy.GuestOwnerId = GuestOwnerId;
+        copy.Status = Status;
+        copy.ReadyAtUtc = ReadyAtUtc;
+        copy.DeliveredAtUtc = DeliveredAtUtc;
+        copy.DeliveredBy = DeliveredBy;
+        foreach (var (itemId, quantity) in lines)
+        {
+            var item = _items.First(i => i.Id == itemId);
+            copy._items.Add(new OrderItem(copy.Id, item.ProductId, item.ProductName, item.UnitPrice, quantity, item.Note,
+                item.Options.Select(o => new OrderLineOption(o.OptionId, o.GroupName, o.Name, o.PriceDelta))));
+            if (quantity == item.Quantity) _items.Remove(item); else item.SplitQuantity(quantity);
+        }
+        return copy;
+    }
+
     /// <summary>A manager cancels a paid order. The money goes back through a refund request that is tracked as <see cref="RefundStatus"/>.</summary>
     public void CancelPaidOrderAsException(string reason, Guid? by, DateTime now)
     {

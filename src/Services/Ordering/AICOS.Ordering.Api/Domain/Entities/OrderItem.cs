@@ -72,6 +72,13 @@ public class OrderItem : Entity<Guid>
     /// </summary>
     public int? OriginalQuantity { get; private set; }
 
+    /// <summary>Part of the line left for another order (a split): the quantity drops and nothing is recorded as cancelled.</summary>
+    public void SplitQuantity(int moved)
+    {
+        if (moved <= 0 || moved >= Quantity) throw new ArgumentOutOfRangeException(nameof(moved), "Move between one unit and all but one unit of the line.");
+        Quantity -= moved;
+    }
+
     /// <summary>Cancel part of the line. At least one unit must remain; cancelling everything is a whole-order cancellation.</summary>
     public void CancelQuantity(int cancel)
     {

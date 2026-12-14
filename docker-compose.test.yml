@@ -55,6 +55,7 @@ services:
       SessionDiscount__GuardEnabled: "true"
       SessionNoChargeClose__Enabled: "true"
       TableSeatingLink__Enabled: "true"
+      TableMerge__Enabled: "true"
       TableTransfer__DispatcherEnabled: "true"
       OrderCancellation__Enabled: "true"
       OrderCancellation__DispatcherEnabled: "true"
