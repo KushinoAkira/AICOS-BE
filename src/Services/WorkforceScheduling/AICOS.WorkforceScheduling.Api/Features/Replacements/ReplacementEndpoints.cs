@@ -109,7 +109,31 @@ public static class ReplacementEndpoints
         }
 
         var items = await query.OrderBy(r => r.WorkDate).ThenBy(r => r.StartTime).Take(200).ToListAsync(ct);
+        if (!isManager && (user.IsInRole(AicosRoles.Barista) || user.IsInRole(AicosRoles.Cashier)))
+        {
+            items = await OnlyOfMyRoleAsync(db, user, items, ct);
+        }
         return await MapAsync(db, user, items, ct);
+    }
+
+    /// <summary>
+    /// A barista or a cashier is only shown the replacement shifts they may take: those of their own role, and the ones with no original
+    /// employee. Registering for another role's shift is refused (replacement.role_mismatch), so listing them only invites a wrong tap.
+    /// </summary>
+    private static async Task<List<ReplacementShift>> OnlyOfMyRoleAsync(
+        WorkforceSchedulingDbContext db, ICurrentUser user, List<ReplacementShift> items, CancellationToken ct)
+    {
+        var me = await EmployeeLookup.CurrentAsync(db, user, ct);
+        var originalIds = items.Where(i => i.OriginalAssignmentId != null).Select(i => i.OriginalAssignmentId!.Value).Distinct().ToList();
+        var roles = await db.ShiftAssignments.AsNoTracking()
+            .Where(a => originalIds.Contains(a.Id))
+            .Join(db.Employees.AsNoTracking(), a => a.EmployeeId, e => e.Id, (a, e) => new { a.Id, e.Role })
+            .ToDictionaryAsync(x => x.Id, x => x.Role, ct);
+        return items
+            .Where(i => i.OriginalAssignmentId is not { } id
+                        || !roles.TryGetValue(id, out var role)
+                        || string.Equals(role, me.Role, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
     private static async Task<ReplacementShiftResponse> GetAsync(Guid id, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
