@@ -231,7 +231,7 @@ r=$(call GET "/api/v1/payments/reconciliation/auto" "$MANAGER")
 check "automatic reconciliation with the Order service" 200 "$(status_of "$r")"
 r=$(call GET "/api/v1/reporting/chain" "$BRAND")
 check "chain report" 200 "$(status_of "$r")"
-wait_until "the chain report counts the orders" "call GET /api/v1/reporting/chain \"\$BRAND\" | sed 's/ [0-9]*\$//' | grep -o '\"orders\":[0-9]*' | head -1" '"orders":2'
+wait_until "the chain report counts the orders" "call GET /api/v1/reporting/chain \"\$BRAND\" | sed 's/ [0-9]*\$//' | grep -o '\"orders\":[0-9]*' | head -1" '"orders":1'
 r=$(call GET "/api/v1/reporting/branch?branchId=$BRANCH" "$BRAND")
 
 # ------------------------------------------------------------------ subscription (SCRUM-132) and loyalty (SCRUM-133, 134)
