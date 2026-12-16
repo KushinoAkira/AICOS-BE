@@ -27,6 +27,19 @@ public sealed record CancelledSummary(int Orders, double Rate, decimal Value, Li
 /// <summary>What was sold, which vouchers were used and what was cancelled in a period.</summary>
 public sealed record InsightsReport(List<ProductSales> Products, List<CategorySales> Categories, DiscountSummary Discount, CancelledSummary Cancelled);
 
+/// <summary>From the price list down to the money taken: list price of what was paid, what vouchers took off, and what the shop received.</summary>
+public sealed record RevenueBreakdown(decimal ListRevenue, decimal Discount, decimal NetRevenue, int PaidOrders);
+
+/// <summary>Orders that were paid and then cancelled; the money went back outside the system, so it is not revenue.</summary>
+public sealed record PaidThenCancelled(int Orders, decimal Amount);
+
+/// <summary>Weekday 1 (Monday) to 7 (Sunday); Days is how many such days the period holds, so a weekday can be shown as an average.</summary>
+public sealed record WeekdaySales(int Weekday, int Days, int Orders, decimal Revenue);
+
+public sealed record TypeSales(string OrderType, int Orders, decimal Revenue);
+
+public sealed record FinanceReport(DateOnly From, DateOnly To, RevenueBreakdown Breakdown, PaidThenCancelled PaidThenCancelled, List<WeekdaySales> Weekdays, List<TypeSales> OrderTypes);
+
 public sealed record ChainReport(DateOnly From, DateOnly To, RevenueTotals Totals, List<BranchRevenue> Branches, List<DayRevenue> Days);
 
 public sealed record MethodRevenue(string Method, int Orders, decimal GrossRevenue, decimal Refunded, decimal NetRevenue, double Share);
@@ -67,6 +80,7 @@ public static class ReportEndpoints
         group.MapGet("/branch", BranchAsync);
         group.MapGet("/branch/export", BranchExportAsync);
         group.MapGet("/insights", InsightsAsync);
+        group.MapGet("/finance", FinanceAsync);
         group.MapGet("/payment-methods", PaymentMethodsAsync);
         group.MapGet("/peak-hours", PeakHoursAsync);
     }
@@ -245,6 +259,45 @@ public static class ReportEndpoints
         }
     }
 
+    // ------------------------------------------------------------------ finance
+    private static async Task<FinanceReport> FinanceAsync(
+        ReportingAnalyticsDbContext db, ICurrentUser user, IBranchDirectory directory, ReportClock clock, Guid? branchId, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var (facts, startUtc, endUtc, _) = await ScopedAsync(db, user, directory, clock, branchId, from, to, ct);
+        var (fromDate, toDate, _, _) = clock.Range(from, to);
+        return Finance(facts, startUtc, endUtc, clock, fromDate, toDate);
+    }
+
+    internal static FinanceReport Finance(List<OrderFact> facts, DateTime startUtc, DateTime endUtc, ReportClock clock, DateOnly from, DateOnly to)
+    {
+        var paid = facts.Where(f => PaidIn(f, startUtc, endUtc)).ToList();
+        var net = paid.Sum(f => f.PaidAmount);
+        var discount = paid.Sum(f => f.DiscountAmount);
+        var breakdown = new RevenueBreakdown(net + discount, discount, net, paid.Count);
+
+        var cancelledPaid = facts.Where(f => f.PaidAtUtc >= startUtc && f.PaidAtUtc < endUtc && f.CancelledAtUtc is not null).ToList();
+
+        var placed = facts.Where(f => Placed(f, startUtc, endUtc)).ToList();
+        var dayCount = new int[8];
+        for (var day = from; day <= to; day = day.AddDays(1))
+        {
+            dayCount[WeekdayOf(day)]++;
+        }
+
+        var weekdays = Enumerable.Range(1, 7).Select(w => new WeekdaySales(
+            w, dayCount[w],
+            placed.Count(f => WeekdayOf(DateOnly.FromDateTime(clock.ToLocal(f.PlacedAtUtc!.Value))) == w),
+            paid.Where(f => WeekdayOf(DateOnly.FromDateTime(clock.ToLocal(f.PaidAtUtc!.Value))) == w).Sum(f => f.PaidAmount))).ToList();
+
+        var types = placed.GroupBy(f => f.OrderType).Select(g => g.Key).Union(paid.Select(f => f.OrderType)).Distinct()
+            .Select(t => new TypeSales(t, placed.Count(f => f.OrderType == t), paid.Where(f => f.OrderType == t).Sum(f => f.PaidAmount)))
+            .OrderByDescending(t => t.Revenue).ThenByDescending(t => t.Orders).ThenBy(t => t.OrderType).ToList();
+
+        return new FinanceReport(from, to, breakdown, new PaidThenCancelled(cancelledPaid.Count, cancelledPaid.Sum(f => f.PaidAmount)), weekdays, types);
+    }
+
+    private static int WeekdayOf(DateOnly day) => day.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)day.DayOfWeek;
+
     // ------------------------------------------------------------------ methods and peak hours (the whole chain for a Brand Admin who names no branch)
     private static async Task<List<MethodRevenue>> PaymentMethodsAsync(
         ReportingAnalyticsDbContext db, ICurrentUser user, IBranchDirectory directory, ReportClock clock, Guid? branchId, DateOnly? from, DateOnly? to, CancellationToken ct)
@@ -290,7 +343,8 @@ public static class ReportEndpoints
 
     private static bool Placed(OrderFact f, DateTime startUtc, DateTime endUtc) => f.Counts && f.PlacedAtUtc >= startUtc && f.PlacedAtUtc < endUtc;
 
-    private static bool PaidIn(OrderFact f, DateTime startUtc, DateTime endUtc) => f.PaidAtUtc >= startUtc && f.PaidAtUtc < endUtc;
+    /// <summary>Money taken in the period. A paid order that was cancelled later is not revenue: the money was handed back outside the system.</summary>
+    private static bool PaidIn(OrderFact f, DateTime startUtc, DateTime endUtc) => f.CancelledAtUtc is null && f.PaidAtUtc >= startUtc && f.PaidAtUtc < endUtc;
 
     private static RevenueTotals Totals(List<OrderFact> facts, DateTime startUtc, DateTime endUtc)
     {

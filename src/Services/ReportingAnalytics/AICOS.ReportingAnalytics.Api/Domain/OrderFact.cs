@@ -59,8 +59,8 @@ public sealed class OrderFact : AuditableEntity<Guid>, IBranchScoped
 
     public bool IsPaid => PaidAtUtc is not null;
 
-    /// <summary>An order that was cancelled and never paid never counts as an order.</summary>
-    public bool Counts => !(CancelledAtUtc is not null && PaidAtUtc is null);
+    /// <summary>A cancelled order is not a sale, paid or not: a paid one is given back outside the system.</summary>
+    public bool Counts => CancelledAtUtc is null;
 
     public void Placed(string orderType, decimal total, DateTime placedAtUtc, decimal discountAmount = 0, string? promotionCode = null, IEnumerable<OrderFactItem>? items = null)
     {

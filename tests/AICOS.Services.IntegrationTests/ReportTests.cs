@@ -305,4 +305,36 @@ public sealed class ReportTests : IDisposable
         products.Should().BeEquivalentTo(new Dictionary<string, int> { ["Latte"] = 1, ["Trà đào"] = 1 });
         (await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/chain?{Day}")).GetProperty("days")[0].GetProperty("orders").GetInt32().Should().Be(2);
     }
+    [Fact]
+    public async Task Finance_splits_list_price_discount_and_money_taken_and_leaves_out_paid_orders_that_were_cancelled()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var d = Guid.NewGuid();
+        await PlaceItemsAsync(a, _b1, 90_000, Local(9), 10_000, "SALE10", new OrderItemDto(Latte, "Latte", 50_000, 2, null, "Cà phê"));
+        await PayAsync(a, _b1, 90_000, "Cash", Local(9, 5));
+        await PlaceItemsAsync(b, _b1, 60_000, Local(10), 0, null, new OrderItemDto(Tea, "Trà đào", 60_000, 1, null, "Trà"));
+        await PayAsync(b, _b1, 60_000, "Momo", Local(10, 5));
+        await PlaceItemsAsync(d, _b1, 20_000, Local(12), 0, null, new OrderItemDto(Tea, "Trà đào", 20_000, 1, null, "Trà"));
+        await PayAsync(d, _b1, 20_000, "Cash", Local(12, 1));
+        await _f.HandleAsync(new OrderCancelledIntegrationEvent(_tenant, d, _b1, null, "Khách đổi ý", true, [], Local(12, 30), TotalAmount: 20_000));
+
+        var r = await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/finance?{Day}");
+
+        var breakdown = r.GetProperty("breakdown");
+        (breakdown.GetProperty("listRevenue").GetDecimal(), breakdown.GetProperty("discount").GetDecimal(), breakdown.GetProperty("netRevenue").GetDecimal(), breakdown.GetProperty("paidOrders").GetInt32())
+            .Should().Be((160_000m, 10_000m, 150_000m, 2));
+        var cancelled = r.GetProperty("paidThenCancelled");
+        (cancelled.GetProperty("orders").GetInt32(), cancelled.GetProperty("amount").GetDecimal()).Should().Be((1, 20_000m));
+
+        var monday = r.GetProperty("weekdays")[0];
+        (monday.GetProperty("weekday").GetInt32(), monday.GetProperty("days").GetInt32(), monday.GetProperty("orders").GetInt32(), monday.GetProperty("revenue").GetDecimal()).Should().Be((1, 1, 2, 150_000m));
+        r.GetProperty("weekdays").GetArrayLength().Should().Be(7);
+        var type = r.GetProperty("orderTypes").EnumerateArray().Single();
+        (type.GetProperty("orderType").GetString(), type.GetProperty("orders").GetInt32(), type.GetProperty("revenue").GetDecimal()).Should().Be(("Takeaway", 2, 150_000m));
+
+        var totals = (await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/chain?{Day}")).GetProperty("totals");
+        (totals.GetProperty("orders").GetInt32(), totals.GetProperty("grossRevenue").GetDecimal()).Should().Be((2, 150_000m));
+        await _manager2.GetAsync($"{Reports}/finance?{Day}&branchId={_b1}").ShouldBe(403);
+    }
 }
