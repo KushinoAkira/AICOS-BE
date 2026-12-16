@@ -45,7 +45,7 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
             throw new ValidationFailedException("request", "Session, Bill identity, fingerprint and Idempotency-Key (8-80 characters) are required.");
         if (method is "Cash" or "Transfer" && (!request.ConfirmReceived || request.AmountTendered is null || request.AmountTendered != decimal.Truncate(request.AmountTendered.Value)
             || request.AmountTendered > 100_000_000m))
-            throw new ValidationFailedException("ConfirmReceived", "Cashier must explicitly confirm whole VND received.");
+            throw new ValidationFailedException("ConfirmReceived", "Thu ngân cần xác nhận số tiền (VND nguyên) đã nhận.");
         var keyHash = BillIdentity.Hash($"{tenant}:{actor}:{key}");
         var requestHash = BillIdentity.Hash(JsonSerializer.Serialize(new { id, method, request }));
         var replay = await db.BillAttempts.AsNoTracking().FirstOrDefaultAsync(a => a.TenantId == tenant && a.KeyHash == keyHash, ct);
@@ -57,11 +57,11 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
         }
         var quote = await ordering.QuoteAsync(request.SessionId, ct);
         Scope(quote, user);
-        if (quote.Fingerprint != request.Fingerprint) throw new ConflictException("Bill contents changed. Reload before collecting.", "billing.stale");
+        if (quote.Fingerprint != request.Fingerprint) throw new ConflictException("Hóa đơn đã thay đổi. Tải lại trước khi thu tiền.", "billing.stale");
         if (quote.Total <= 0 || quote.Total > 100_000_000 || quote.Total != decimal.Truncate(quote.Total))
             throw new ConflictException("Zero/invalid total requires a separate authorized workflow.", "billing.amount");
         if (method is "Cash" or "Transfer" && request.AmountTendered < quote.Total)
-            throw new ValidationFailedException("AmountTendered", "Insufficient cash received.");
+            throw new ValidationFailedException("AmountTendered", "Số tiền nhận chưa đủ.");
         // "Transfer": the cashier saw the money in the bank app and confirms it, like cash but without a drawer. Only where the fixed transfer QR exists.
         if (method == "Transfer" && !await PayOsStaffPolicy.AvailableAsync(db, protector, payOsOptions.Value, tenant, quote.BranchId, ct))
             throw new DependencyUnavailableException("verified-transfer-channel");
@@ -78,7 +78,7 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
         // A guest is paying one of these rounds online right now: wait for that code to be paid or to run out, before anything is frozen.
         var quoted = quote.Orders.Select(o => o.OrderId).ToArray();
         if (await db.Payments.AnyAsync(p => p.TenantId == tenant && quoted.Contains(p.OrderId) && p.Status == PaymentStatus.Pending && p.ExpiresAtUtc > Now, ct))
-            throw new ConflictException("A guest is paying a round of this table online. Wait for it before collecting.", "payment.online_pending");
+            throw new ConflictException("Khách đang thanh toán online một lượt gọi món của bàn này. Chờ xong rồi thu.", "payment.online_pending");
         // Freeze commits in Ordering BEFORE local collection. No distributed transaction.
         // A crash after freeze is recovered using the same deterministic bill id and fingerprint.
         quote = await ordering.FreezeAsync(request.SessionId, new(tenant, quote.BranchId, id, request.Fingerprint), ct);
@@ -97,20 +97,20 @@ public sealed class BillLedgerService(PaymentsDbContext db, IBillOrderingClient 
             }
             var bill = await db.SessionBills.FirstOrDefaultAsync(b => b.Id == id && b.TenantId == tenant, ct);
             if (bill is not null && (bill.Status != "UNPAID" || bill.NeedsReconciliation || bill.Fingerprint != quote.Fingerprint))
-                throw new ConflictException("Bill is paid or requires reconciliation.", "billing.not_collectible");
+                throw new ConflictException("Hóa đơn đã thanh toán hoặc cần đối soát.", "billing.not_collectible");
             if (await db.BillAttempts.AnyAsync(a => a.BillId == id && a.Status == "PENDING", ct))
-                throw new ConflictException("Resolve the existing QR first.", "payment.online_pending");
+                throw new ConflictException("Hóa đơn đang có mã QR chờ thanh toán. Hủy mã QR trước khi thu theo cách khác.", "payment.online_pending");
             // A failed payOS attempt keeps the bill until it is reconciled or released, except one that never got a payment link or QR (payOS was
             // unreachable when it was created): nobody was ever shown a way to pay it, so no money can be on its way.
             if (await db.BillAttempts.AnyAsync(a => a.BillId == id && a.Provider == PaymentProvider.PayOsCode
                 && !(a.Status == "FAILED" && (a.ProviderReference == BillAttempt.ReleasedMarker
                     || (a.CheckoutUrl == null && a.BankQrPayload == null))), ct))
-                throw new ConflictException("Reconcile the existing bank attempt before another collection.", "payment.online_pending");
+                throw new ConflictException("Hóa đơn có giao dịch ngân hàng cần đối soát trước khi thu tiếp.", "payment.online_pending");
             var orderIds = quote.Orders.Select(o => o.OrderId).ToArray();
             var legacy = await db.Payments.AsNoTracking().Where(p => p.TenantId == tenant && orderIds.Contains(p.OrderId)).ToListAsync(ct);
             // A guest is paying one of these rounds online right now: wait for that code to be paid or to run out first.
             if (legacy.Any(p => p.Status == PaymentStatus.Pending && p.ExpiresAtUtc > Now))
-                throw new ConflictException("A guest is paying a round of this table online. Wait for it before collecting.", "payment.online_pending");
+                throw new ConflictException("Khách đang thanh toán online một lượt gọi món của bàn này. Chờ xong rồi thu.", "payment.online_pending");
             if (legacy.Any(p => p.IsPaid || p.RequiresReconciliation || p.RefundedAmount > 0))
                 throw new ConflictException("Legacy money must be reconciled before collecting a bill.", "billing.legacy_payment");
             if (bill is null)

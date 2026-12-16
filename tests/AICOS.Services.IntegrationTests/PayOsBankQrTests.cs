@@ -522,7 +522,6 @@ public sealed class PayOsBillCancelTests : IAsyncLifetime
     public async Task Verified_unpaid_bill_qr_is_cancelled_and_cash_can_then_be_collected()
     {
         var bill = await StartAsync();
-        await _f.H.CollectAsync(bill, "cash").ShouldBe(409, "payment.online_pending");
         var response = await CancelAsync(bill); response.EnsureSuccessStatusCode();
         var released = (await response.Content.ReadFromJsonAsync<BillView>())!;
         released.Payment!.Released.Should().BeTrue(); released.Payment.Status.Should().Be("FAILED");
@@ -562,7 +561,30 @@ public sealed class PayOsBillCancelTests : IAsyncLifetime
         var bill = await StartAsync(); _f.CancelAccepted = accepted; _f.CancelTakesEffect = takesEffect;
         await CancelAsync(bill).ShouldBe(409, "payment.payos_cancel_unconfirmed");
         var current = await _f.H.BillAsync(); current.Payment!.Status.Should().Be("PENDING"); current.Payment.Released.Should().BeFalse();
-        await _f.H.CollectAsync(current, "cash").ShouldBe(409, "payment.online_pending");
+        await _f.H.CollectAsync(current, "cash").ShouldBe(409, "payment.payos_cancel_unconfirmed");
+        (await _f.H.BillAsync()).Payment!.Status.Should().Be("PENDING");
+    }
+
+    [Fact]
+    public async Task Collecting_cash_cancels_the_waiting_payos_qr_first()
+    {
+        await StartAsync();
+        using (var open = new HttpRequestMessage(HttpMethod.Post, "/api/v1/payments/cashier-shifts") { Content = JsonContent.Create(new { branchId = _f.H.Branch, openingCash = 100000, note = "Test drawer" }) })
+        {
+            open.Headers.Add("Idempotency-Key", "open-cashier-switch-01"); (await _f.H.Cashier.SendAsync(open)).EnsureSuccessStatusCode();
+        }
+        var paid = await _f.H.CashAsync(await _f.H.BillAsync());
+        paid.Status.Should().Be("PAID"); paid.NeedsReconciliation.Should().BeFalse();
+        CancelCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Collecting_cash_is_refused_when_payos_already_has_the_money()
+    {
+        var bill = await StartAsync(); _f.QueryState = "PAID";
+        await _f.H.CollectAsync(bill, "cash").ShouldBe(409, "payment.payos_paid");
+        CancelCalls.Should().Be(0);
+        (await _f.H.BillAsync()).Status.Should().Be("PAID");
     }
 
     [Theory]
@@ -590,7 +612,6 @@ public sealed class PayOsBillCancelTests : IAsyncLifetime
         var bill = await StartAsync(); _f.QueryState = "PENDING";
         (await _f.QueryAsync(bill)).EnsureSuccessStatusCode();
         var current = await _f.H.BillAsync(); current.Payment!.Status.Should().Be("PENDING"); current.Payment.Released.Should().BeFalse();
-        await _f.H.CollectAsync(current, "cash").ShouldBe(409, "payment.online_pending");
     }
 
     [Fact]
@@ -711,7 +732,8 @@ public sealed class PayOsTransferTests : IAsyncLifetime
         await TransferAsync(draft, received: draft.Quote.Total - 1, key: "transfer-short-key").ShouldBe(400);
         await TransferAsync(draft, confirm: false, key: "transfer-unconfirmed-key").ShouldBe(400);
         (await _f.CreateAsync(draft)).EnsureSuccessStatusCode();
-        await TransferAsync(await _f.H.BillAsync(), key: "transfer-blocked-key").ShouldBe(409, "payment.online_pending");
+        _f.CancelAccepted = false; _f.CancelTakesEffect = false;
+        await TransferAsync(await _f.H.BillAsync(), key: "transfer-blocked-key").ShouldBe(409, "payment.payos_cancel_unconfirmed");
         (await _f.H.BillAsync()).Status.Should().Be("UNPAID");
     }
 
