@@ -49,6 +49,7 @@ builder.Services.AddHostedService<TakeawayQrRecoveryWorker>();
 builder.Services.AddScoped<RefundProcessor>();
 builder.Services.AddHostedService<PaymentExpiryJob>();
 builder.Services.AddAicosBranchDirectory(builder.Configuration);   // asks Identity whether a branch belongs to the brand
+builder.Services.AddAicosServiceClient<IPlanCatalog, HttpPlanCatalog>(builder.Configuration, "Identity");   // the fee of a plan paid at registration
 builder.Services.AddAicosServiceClient<IOrderDirectory, HttpOrderDirectory>(builder.Configuration, "Order");   // checks the order before taking money for it
 builder.Services.AddIntegrationEventHandler<OrderCancelledIntegrationEvent, PaymentOrderCancelledHandler>();
 
@@ -82,6 +83,7 @@ api.MapCashierShifts();
 api.MapSplitPlans();
 api.MapWebhookEndpoints();
 api.MapPayOsEndpoints();
+api.MapPlanPaymentEndpoints();
 api.MapMomoEndpoints();
 api.MapZaloPayEndpoints();
 api.MapRefundEndpoints();

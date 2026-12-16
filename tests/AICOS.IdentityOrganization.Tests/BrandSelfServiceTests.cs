@@ -5,6 +5,7 @@ using AICOS.BuildingBlocks.Persistence;
 using AICOS.BuildingBlocks.Security;
 using AICOS.Contracts.Events;
 using AICOS.IdentityOrganization.Api.Domain;
+using AICOS.IdentityOrganization.Api.Infrastructure;
 using AICOS.IdentityOrganization.Api.Features.Auth;
 using AICOS.IdentityOrganization.Api.Features.Branches;
 using AICOS.IdentityOrganization.Api.Features.Subscriptions;
@@ -243,6 +244,57 @@ public sealed class BrandSelfServiceTests : IDisposable
 
         (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{tenant.Id}", Json))!.Status.Should().Be(TenantStatus.Active);
         (await LoginAsync("x@example.com")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private async Task<PlanResponse> NewPlanAsync(decimal fee = 490_000) =>
+        (await (await _superAdmin.PostAsJsonAsync($"{Base}/subscription-plans", new PlanRequest("Gói Quán", "Basic", fee, BillingPeriod.Monthly, 1, 10, null), Json)).Content.ReadFromJsonAsync<PlanResponse>(Json))!;
+
+    private Task<HttpResponseMessage> RegisterOnPlanAsync(Guid planId, string? reference, string code = "quan-x", string email = "x@example.com") =>
+        _anonymous.PostAsJsonAsync($"{Base}/auth/register-brand",
+            new RegisterBrandRequest("Quán X", code, "Chủ", email, null, "Brand1234", "Brand1234", null, planId, reference), Json);
+
+    [Fact]
+    public async Task A_plan_fee_paid_by_bank_transfer_is_checked_before_the_registration_is_accepted_and_kept_as_confirmed()
+    {
+        var plan = await NewPlanAsync();
+        const string reference = "9007199254000001";
+
+        (await RegisterOnPlanAsync(plan.Id, reference)).StatusCode.Should().Be(HttpStatusCode.BadRequest);   // payOS does not know it
+
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Pending);
+        (await RegisterOnPlanAsync(plan.Id, reference)).StatusCode.Should().Be(HttpStatusCode.BadRequest);   // not paid yet
+
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Failed);
+        (await RegisterOnPlanAsync(plan.Id, reference)).StatusCode.Should().Be(HttpStatusCode.BadRequest);   // cancelled or expired
+
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Paid);
+        (await RegisterOnPlanAsync(plan.Id, reference)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var tenant = (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Base}/tenants?status=Pending", Json))!.Items.Single(t => t.Code == "quan-x");
+        tenant.PaymentClaimReference.Should().Be("payos:" + reference);
+    }
+
+    [Fact]
+    public async Task One_plan_payment_registers_only_one_brand()
+    {
+        var plan = await NewPlanAsync();
+        const string reference = "9007199254000002";
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Paid);
+
+        (await RegisterOnPlanAsync(plan.Id, reference)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var again = await RegisterOnPlanAsync(plan.Id, reference, "quan-y", "y@example.com");
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ErrorCodeAsync(again)).Should().Be("tenant.payment_already_used");
+    }
+
+    [Fact]
+    public async Task When_the_payment_is_required_a_paid_plan_cannot_be_registered_without_one_but_a_free_plan_can()
+    {
+        _factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<SubscriptionOptions>>().Value.RequirePlanPayment = true;
+        var paid = await NewPlanAsync();
+        var free = (await (await _superAdmin.PostAsJsonAsync($"{Base}/subscription-plans", new PlanRequest("Gói Thử", "Trial", 0, BillingPeriod.Monthly, 1, 3, null), Json)).Content.ReadFromJsonAsync<PlanResponse>(Json))!;
+
+        (await RegisterOnPlanAsync(paid.Id, null)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await RegisterOnPlanAsync(free.Id, null, "quan-z", "z@example.com")).StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
     // ------------------------------------------------------------------ the profile and the public page

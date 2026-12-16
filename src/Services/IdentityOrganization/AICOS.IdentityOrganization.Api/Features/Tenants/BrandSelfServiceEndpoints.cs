@@ -84,7 +84,8 @@ public static partial class BrandSelfServiceEndpoints
 
     // ------------------------------------------------------------------ registration and review
     private static async Task<IResult> RegisterBrandAsync(
-        RegisterBrandRequest r, IdentityOrganizationDbContext db, PasswordService passwords, AuditLogger audit, IEventBus bus, IEmailSender email, ILoggerFactory loggers, CancellationToken ct)
+        RegisterBrandRequest r, IdentityOrganizationDbContext db, PasswordService passwords, AuditLogger audit, IEventBus bus, IEmailSender email, ILoggerFactory loggers,
+        IPlanPaymentDirectory planPayments, IOptions<SubscriptionOptions> subscriptions, CancellationToken ct)
     {
         var errors = new ValidationErrors();
         CommonRules.Required(errors, nameof(r.BrandName), r.BrandName, "Brand name", Tenant.NameMaxLength);
@@ -100,10 +101,13 @@ public static partial class BrandSelfServiceEndpoints
         InputRules.NewPassword(errors, nameof(r.Password), r.Password, nameof(r.ConfirmPassword), r.ConfirmPassword);
         CommonRules.MaxLength(errors, nameof(r.PaymentReference), r.PaymentReference, "Payment reference", 80);
         errors.ThrowIfAny();
-        if (r.PlanId is not null && !await db.SubscriptionPlans.AnyAsync(p => p.Id == r.PlanId && p.IsActive && p.DeletedAtUtc == null, ct))
+        var plan = r.PlanId is null ? null : await db.SubscriptionPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == r.PlanId && p.IsActive && p.DeletedAtUtc == null, ct);
+        if (r.PlanId is not null && plan is null)
         {
             throw new ValidationFailedException(nameof(r.PlanId), "That plan is not on sale.");
         }
+
+        var paymentReference = await ConfirmPlanPaymentAsync(r, plan, db, planPayments, subscriptions.Value, ct);
 
         var code = Tenant.NormalizeCode(r.Code!);
         if (await db.Tenants.AnyAsync(t => t.Code == code, ct))
@@ -114,7 +118,7 @@ public static partial class BrandSelfServiceEndpoints
         await AccountRules.EnsureUniqueAsync(db, r.Email!, username: null, excludeUserId: null, ct);
 
         var tenant = Tenant.Register(r.BrandName!, code, r.Description);
-        tenant.RequestPlan(r.PlanId, r.PaymentReference);
+        tenant.RequestPlan(r.PlanId, paymentReference);
         var owner = new User(r.OwnerFullName!, r.Email!, username: null, r.Phone, AicosRoles.BrandAdmin, branchId: null, tenant.Id);
         owner.SetPassword(passwords.Hash(owner, r.Password!), mustChangePassword: false);
         db.Tenants.Add(tenant);
@@ -126,6 +130,51 @@ public static partial class BrandSelfServiceEndpoints
         await SafeMailAsync(email, loggers, EmailTemplates.BrandRegistrationReceived(owner.Email, owner.FullName, tenant.Name), ct);
         return Results.Created($"/api/v1/identity/public/brands/{code}", new RegisterBrandResponse(
             tenant.Id, tenant.Code, tenant.Status, "Registration received. You can sign in once the platform team approves it and confirms the payment."));
+    }
+
+    /// <summary>
+    /// The reference of the payment to keep with the registration. A reference that is a payOS plan payment must be paid in full for exactly
+    /// this plan (Payments asks payOS) and may be used by one registration only; with <c>Subscriptions:RequirePlanPayment</c> a paid plan
+    /// cannot be registered without one. Any other reference is the older simulated payment and is kept as typed.
+    /// </summary>
+    private static async Task<string?> ConfirmPlanPaymentAsync(
+        RegisterBrandRequest r, SubscriptionPlan? plan, IdentityOrganizationDbContext db, IPlanPaymentDirectory planPayments, SubscriptionOptions options, CancellationToken ct)
+    {
+        var reference = string.IsNullOrWhiteSpace(r.PaymentReference) ? null : r.PaymentReference.Trim();
+        var needsPayment = plan is { Fee: > 0 };
+        if (reference is null || !PlanPaymentReference.IsPlanPaymentReference(reference))
+        {
+            if (options.RequirePlanPayment && needsPayment)
+            {
+                throw new ValidationFailedException(nameof(r.PaymentReference), "Pay the plan fee by bank transfer before registering.");
+            }
+
+            return reference;
+        }
+
+        if (plan is null || !needsPayment)
+        {
+            throw new ValidationFailedException(nameof(r.PaymentReference), "That plan has no fee to pay.");
+        }
+
+        var confirmed = PlanPaymentReference.Confirmed(reference);
+        if (await db.Tenants.AnyAsync(t => t.PaymentClaimReference == confirmed, ct))
+        {
+            throw new ConflictException("That payment was already used to register a brand.", "tenant.payment_already_used");
+        }
+
+        var state = await planPayments.GetAsync(reference, plan.Id, ct);
+        if (state != PlanPaymentState.Paid)
+        {
+            throw new ValidationFailedException(nameof(r.PaymentReference), state switch
+            {
+                PlanPaymentState.Failed => "That payment link was cancelled or expired. Pay again.",
+                PlanPaymentState.Pending => "The plan fee has not arrived yet. Finish the bank transfer and try again.",
+                _ => "That payment reference is not valid for this plan.",
+            });
+        }
+
+        return confirmed;
     }
 
     private static async Task<TenantResponse> ApproveAsync(

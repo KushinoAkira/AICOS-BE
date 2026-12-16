@@ -15,6 +15,7 @@ public static class RateLimitGroups
         "/api/v1/identity/auth/reset-password/verify",
         "/api/v1/identity/auth/register-brand",   // open to anyone, creates a tenant and an account
         "/api/v1/identity/public/contact",        // open to anyone, writes to the database
+        "/api/v1/payments/plan-payments",         // open to anyone, creates a payOS link
     ];
 
     private const string ChatPrefix = "/api/v1/ai/chat";

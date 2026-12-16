@@ -45,6 +45,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<IGoogleTokenVerifier, GoogleTokenVerifier>(c => c.Timeout = TimeSpan.FromSeconds(10));
 // The shift plan of Workforce decides which branches a staff member may sign in at (BR-05 / BR-12).
 builder.Services.AddAicosServiceClient<IWorkforceDirectory, HttpWorkforceDirectory>(builder.Configuration, "Workforce");
+// A brand owner pays the plan fee by bank transfer (payOS) before registering; Payments says whether it arrived.
+builder.Services.AddAicosServiceClient<IPlanPaymentDirectory, HttpPlanPaymentDirectory>(builder.Configuration, "Payment");
 
 var app = builder.Build();
 

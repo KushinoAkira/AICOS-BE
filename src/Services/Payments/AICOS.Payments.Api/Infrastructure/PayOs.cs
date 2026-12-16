@@ -27,6 +27,9 @@ public sealed class PayOsOptions
     /// <summary>The web page that shows the result; the return endpoint redirects there with paymentId, orderId and status.</summary>
     public string ResultPageUrl { get; set; } = "http://localhost:8443/thanh-toan/ket-qua";
 
+    /// <summary>The page a brand owner returns to after paying a plan fee at the payOS checkout page (the registration page).</summary>
+    public string PlanResultPageUrl { get; set; } = "http://localhost:8443/dang-ky-brand";
+
     public string? ClientId { get; set; }
 
     public string? ApiKey { get; set; }
@@ -78,6 +81,17 @@ public static class PayOs
     public const long BillCodeBase = 1L << 52;
     public static string? BillReferencePrefixOf(long code) => code >= BillCodeBase && code < (1L << 53)
         ? "BILL" + (code - BillCodeBase).ToString("x13", CultureInfo.InvariantCulture) : null;
+
+    /// <summary>
+    /// A plan fee paid at registration has no order and no stored row: payOS itself is the record. Its orderCode sits in the last
+    /// 2^30 numbers of the safe range (the top of the bill range), the transfer content starts with <see cref="PlanDescriptionPrefix"/>,
+    /// and anything that needs to know whether it was paid asks payOS for that orderCode.
+    /// </summary>
+    public const long PlanCodeBase = (1L << 53) - (1L << 30);
+    public const string PlanDescriptionPrefix = "AICOSPLAN";
+    public static bool IsPlanCode(long code) => code >= PlanCodeBase && code < (1L << 53);
+    public static long NewPlanCode() => PlanCodeBase + RandomNumberGenerator.GetInt32(0, 1 << 30);
+    public static string PlanDescription(long code) => PlanDescriptionPrefix + (code % 10000).ToString("D4", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// payOS may hand each payment link its own virtual account ("VQ" + letters/digits, observed with an MB Bank channel) instead of the
@@ -220,15 +234,19 @@ public sealed class PayOsGateway(
 
     public string Code => PaymentProvider.PayOsCode;
 
-    public async Task<GatewayCheckout> CreatePaymentAsync(GatewayPaymentRequest r, CancellationToken ct)
+    public async Task<GatewayCheckout> CreatePaymentAsync(GatewayPaymentRequest r, CancellationToken ct) =>
+        await CreateLinkAsync(PayOs.OrderCodeOf(r.TransactionRef), decimal.ToInt64(r.Amount), PayOs.Description(r.TransactionRef), r.ExpiresAtUtc, ct);
+
+    /// <summary>A payment link for a plan fee: the same signed request and checks as an order payment, with its own order code.</summary>
+    public Task<GatewayCheckout> CreatePlanLinkAsync(long orderCode, decimal amount, DateTime expiresAtUtc, CancellationToken ct) =>
+        CreateLinkAsync(orderCode, decimal.ToInt64(amount), PayOs.PlanDescription(orderCode), expiresAtUtc, ct);
+
+    private async Task<GatewayCheckout> CreateLinkAsync(long orderCode, long amount, string description, DateTime? expiresAtUtc, CancellationToken ct)
     {
         var credentials = await CredentialsAsync(ct)
             ?? throw new BusinessRuleException("payment.payos_not_configured", "payOS has no client id, API key or checksum key yet.");
-        var orderCode = PayOs.OrderCodeOf(r.TransactionRef);
-        var amount = decimal.ToInt64(r.Amount);
-        var description = PayOs.Description(r.TransactionRef);
         var returnUrl = options.Value.ReturnUrl;
-        var expiresAt = r.ExpiresAtUtc ?? clock.GetUtcNow().UtcDateTime.AddMinutes(PayOs.DefaultLinkMinutes);
+        var expiresAt = expiresAtUtc ?? clock.GetUtcNow().UtcDateTime.AddMinutes(PayOs.DefaultLinkMinutes);
         var body = new
         {
             orderCode,
@@ -329,7 +347,14 @@ public sealed class PayOsGateway(
     public Task<GatewayStatus> QueryAsync(Payment payment, CancellationToken ct) => QueryReferenceAsync(payment.TransactionRef, payment.Amount,
         options.Value.StaffPaymentsEnabled || payment.Description.StartsWith("takeaway-payos:v1:", StringComparison.Ordinal), ct);
     public Task<GatewayStatus> QueryBillAsync(string reference, decimal amount, CancellationToken ct) => QueryReferenceAsync(reference, amount, true, ct);
-    private async Task<GatewayStatus> QueryReferenceAsync(string transactionRef, decimal expectedAmount, bool strict, CancellationToken ct)
+    private async Task<GatewayStatus> QueryReferenceAsync(string transactionRef, decimal expectedAmount, bool strict, CancellationToken ct) =>
+        await QueryCodeAsync(PayOs.OrderCodeOf(transactionRef), expectedAmount, strict, ct);
+
+    /// <summary>Asks payOS whether the plan fee link of this order code was paid in full (strict: the code and amount must match).</summary>
+    public Task<GatewayStatus> QueryPlanAsync(long orderCode, decimal expectedAmount, CancellationToken ct) =>
+        QueryCodeAsync(orderCode, expectedAmount, true, ct);
+
+    private async Task<GatewayStatus> QueryCodeAsync(long orderCode, decimal expectedAmount, bool strict, CancellationToken ct)
     {
         var pending = new GatewayStatus(ProviderState.Pending, null, null);
         var credentials = await CredentialsAsync(ct);
@@ -338,7 +363,6 @@ public sealed class PayOsGateway(
             return pending;
         }
 
-        var orderCode = PayOs.OrderCodeOf(transactionRef);
         var answer = await SendAsync(credentials, HttpMethod.Get, $"/v2/payment-requests/{orderCode}", null, ct);
         if (answer is not { } json || Text(json, "code") != "00" || !json.TryGetProperty("data", out var data))
         {

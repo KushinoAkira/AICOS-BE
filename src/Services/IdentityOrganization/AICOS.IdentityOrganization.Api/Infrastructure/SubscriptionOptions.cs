@@ -18,4 +18,7 @@ public sealed class SubscriptionOptions
     /// <summary>How often the reminder job runs. 0 turns the background job off (the tests and one-off runs call it directly).</summary>
     [Range(0, 10080)]
     public int ReminderIntervalMinutes { get; set; } = 360;
+
+    /// <summary>When true, a brand cannot register on a paid plan until its plan fee was paid by bank transfer (payOS); false keeps the older "simulated payment" registration.</summary>
+    public bool RequirePlanPayment { get; set; }
 }
