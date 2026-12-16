@@ -280,6 +280,26 @@ public sealed class WorkforceReplacementTests : WorkforceTestBase
     }
 
     [Fact]
+    public async Task A_barista_or_cashier_only_lists_the_replacement_shifts_of_their_own_role()
+    {
+        var shift = await NewShiftAsync("Tối", "18:00", "22:00");
+        var (baristaUser, barista) = await NewEmployeeAsync("Bình Pha Chế", AicosRoles.Barista);
+        var (cashierUser, cashier) = await NewEmployeeAsync("Chi Thu Ngân", AicosRoles.Cashier);
+        var (colleagueUser, _) = await NewEmployeeAsync("Dũng Pha Chế", AicosRoles.Barista);
+        var baristaShift = await AssignAsync(barista, shift, Monday.AddDays(1));
+        var cashierShift = await AssignAsync(cashier, shift, Monday.AddDays(2));
+        var fromBarista = await Staff(baristaUser).PostOk(Replacements, new { assignmentId = baristaShift, reason = "Bận" });
+        var fromCashier = await Staff(cashierUser, AicosRoles.Cashier).PostOk(Replacements, new { assignmentId = cashierShift, reason = "Bận" });
+
+        async Task<List<Guid>> ListedAsync(HttpClient client) =>
+            (await client.GetFromJsonAsync<JsonElement>(Replacements)).EnumerateArray().Select(e => e.Id()).ToList();
+
+        (await ListedAsync(Staff(colleagueUser))).Should().BeEquivalentTo([fromBarista.Id()]);                    // a barista never sees the cashier's shift
+        (await ListedAsync(Staff(cashierUser, AicosRoles.Cashier))).Should().BeEquivalentTo([fromCashier.Id()]);   // and the cashier never sees the barista's
+        (await ListedAsync(Manager)).Should().BeEquivalentTo([fromBarista.Id(), fromCashier.Id()]);                // the manager sees both
+    }
+
+    [Fact]
     public async Task The_requester_takes_back_their_own_request_while_nobody_is_approved_and_nobody_else_can()
     {
         var shift = await NewShiftAsync("Trưa", "10:00", "14:00");
