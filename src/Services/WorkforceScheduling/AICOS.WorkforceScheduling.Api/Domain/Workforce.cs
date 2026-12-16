@@ -129,6 +129,18 @@ public sealed class WorkShift : AuditableEntity<Guid>, IBranchScoped
         Update(name, startTime, endTime);
     }
 
+    /// <summary>How many baristas this shift needs. 0 means no target.</summary>
+    public int BaristasNeeded { get; private set; }
+
+    /// <summary>How many cashiers this shift needs. 0 means no target.</summary>
+    public int CashiersNeeded { get; private set; }
+
+    public void SetHeadcount(int baristas, int cashiers)
+    {
+        BaristasNeeded = baristas;
+        CashiersNeeded = cashiers;
+    }
+
     public Guid TenantId { get; private set; }
 
     public Guid BranchId { get; private set; }

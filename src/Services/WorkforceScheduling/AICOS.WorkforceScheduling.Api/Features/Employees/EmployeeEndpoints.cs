@@ -31,13 +31,13 @@ public sealed record EmployeeResponse(
         new(e.Id, e.BranchId, e.UserId, e.FullName, e.Role, e.Position, e.HireDate, e.ContractType, e.Status, e.BankName, e.BankAccountNumber, e.BankAccountName, e.BaseSalary, e.HourlyRate);
 }
 
-public sealed record WorkShiftRequest(Guid? BranchId, string? Name, TimeOnly? StartTime, TimeOnly? EndTime);
+public sealed record WorkShiftRequest(Guid? BranchId, string? Name, TimeOnly? StartTime, TimeOnly? EndTime, int? BaristasNeeded = null, int? CashiersNeeded = null);
 
 public sealed record ChangeWorkShiftStatusRequest(bool? IsActive);
 
-public sealed record WorkShiftResponse(Guid Id, Guid BranchId, string Name, TimeOnly StartTime, TimeOnly EndTime, double Hours, bool IsActive)
+public sealed record WorkShiftResponse(Guid Id, Guid BranchId, string Name, TimeOnly StartTime, TimeOnly EndTime, double Hours, bool IsActive, int BaristasNeeded = 0, int CashiersNeeded = 0)
 {
-    public static WorkShiftResponse From(WorkShift s) => new(s.Id, s.BranchId, s.Name, s.StartTime, s.EndTime, s.Hours, s.IsActive);
+    public static WorkShiftResponse From(WorkShift s) => new(s.Id, s.BranchId, s.Name, s.StartTime, s.EndTime, s.Hours, s.IsActive, s.BaristasNeeded, s.CashiersNeeded);
 }
 
 /// <summary>
@@ -246,6 +246,7 @@ public static class EmployeeEndpoints
         await EnsureWithinOpeningHoursAsync(directory, branchId, r, ct);
 
         var shift = new WorkShift(tenantId, branchId, r.Name!, r.StartTime!.Value, r.EndTime!.Value);
+        shift.SetHeadcount(r.BaristasNeeded ?? 0, r.CashiersNeeded ?? 0);
         db.WorkShifts.Add(shift);
         await db.SaveChangesAsync(ct);
         return Results.CreatedAtRoute("GetWorkShift", new { id = shift.Id }, WorkShiftResponse.From(shift));
@@ -260,6 +261,7 @@ public static class EmployeeEndpoints
         await EnsureShiftNameUniqueAsync(db, shift.BranchId, r.Name!, id, ct);
         await EnsureWithinOpeningHoursAsync(directory, shift.BranchId, r, ct);
         shift.Update(r.Name!, r.StartTime!.Value, r.EndTime!.Value);
+        shift.SetHeadcount(r.BaristasNeeded ?? shift.BaristasNeeded, r.CashiersNeeded ?? shift.CashiersNeeded);
         await db.SaveChangesAsync(ct);
         return WorkShiftResponse.From(shift);
     }
@@ -335,6 +337,16 @@ public static class EmployeeEndpoints
             {
                 errors.Add("EndTime", "A shift must last between 1 and 12 hours.");
             }
+        }
+
+        if (r.BaristasNeeded is < 0 or > 20)
+        {
+            errors.Add("BaristasNeeded", "Barista headcount must be between 0 and 20.");
+        }
+
+        if (r.CashiersNeeded is < 0 or > 20)
+        {
+            errors.Add("CashiersNeeded", "Cashier headcount must be between 0 and 20.");
         }
 
         errors.ThrowIfAny();
