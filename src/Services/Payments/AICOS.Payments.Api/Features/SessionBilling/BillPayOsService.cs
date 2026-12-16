@@ -98,15 +98,15 @@ public sealed class BillPayOsService(PaymentsDbContext db, BillLedgerService led
             && x.TenantId == bill.TenantId && x.Provider == PaymentProvider.PayOsCode, ct) ?? throw new NotFoundException("Bill payment", paymentId);
         if (attempt.IsReleased) return await ledger.GetByIdAsync(billId, user, false, ct);
         if (attempt.Status != "PENDING" || bill.Status != "UNPAID" || bill.NeedsReconciliation)
-            throw new ConflictException("Only an unpaid pending payOS QR of an unpaid bill can be cancelled.", "payment.payos_not_cancellable");
+            throw new ConflictException("Chỉ hủy được mã QR payOS đang chờ của hóa đơn chưa thanh toán.", "payment.payos_not_cancellable");
         var outcome = await gateway.CancelUnpaidAsync(attempt.TransactionRef, attempt.Amount, ct);
         if (outcome == PayOsCancelOutcome.Paid)
         {
             await QueryAsync(billId, paymentId, user, ct);   // record the money that arrived
-            throw new ConflictException("payOS reports money for this QR; it was not cancelled.", "payment.payos_paid");
+            throw new ConflictException("payOS đã nhận tiền cho mã QR này nên không thể hủy. Kiểm tra lại hóa đơn.", "payment.payos_paid");
         }
         if (outcome != PayOsCancelOutcome.Cancelled)
-            throw new ConflictException("payOS did not confirm the cancellation; the QR is kept.", "payment.payos_cancel_unconfirmed");
+            throw new ConflictException("payOS chưa xác nhận hủy mã QR. Thử lại sau ít giây.", "payment.payos_cancel_unconfirmed");
         await BillLock.RunAsync(db, billId, async () =>
         {
             db.ChangeTracker.Clear();
@@ -122,6 +122,18 @@ public sealed class BillPayOsService(PaymentsDbContext db, BillLedgerService led
             return true;
         }, ct);
         return await ledger.GetByIdAsync(billId, user, false, ct);
+    }
+
+    /// <summary>
+    /// Before cash or transfer is collected: a payOS QR still waiting on this bill is cancelled at payOS first, so the guest cannot pay it afterwards.
+    /// If payOS reports money, it is recorded and the collection is refused.
+    /// </summary>
+    public async Task ReleasePendingAsync(Guid billId, ICurrentUser user, CancellationToken ct)
+    {
+        var tenant = TenantScope.Require(user);
+        var pending = await db.BillAttempts.AsNoTracking().Where(x => x.BillId == billId && x.TenantId == tenant
+            && x.Provider == PaymentProvider.PayOsCode && x.Status == "PENDING").Select(x => x.Id).ToListAsync(ct);
+        foreach (var id in pending) await CancelAsync(billId, id, user, ct);
     }
 
     internal async Task<(Guid BillId, string Status)?> ReturnAsync(long code, CancellationToken ct)

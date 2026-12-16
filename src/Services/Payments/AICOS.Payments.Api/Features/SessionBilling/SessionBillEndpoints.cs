@@ -23,10 +23,16 @@ public static class SessionBillEndpoints
         bills.MapGet("/{id:guid}", (Guid id, ICurrentUser user, BillLedgerService ledger, CancellationToken ct) => ledger.GetByIdAsync(id, user, false, ct)).RequireAuthorization(AicosPolicies.Staff);
         bills.MapGet("/{id:guid}/history", BillHistoryEndpoint.GetAsync).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles));
         bills.MapGet("/{id:guid}/invoice", (Guid id, ICurrentUser user, BillLedgerService ledger, CancellationToken ct) => ledger.GetByIdAsync(id, user, true, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles));
-        bills.MapPost("/{id:guid}/payments/cash", (Guid id, CollectBillRequest request, HttpContext http, ICurrentUser user, BillLedgerService ledger, CancellationToken ct) =>
-            ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "Cash", user, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
-        bills.MapPost("/{id:guid}/payments/transfer", (Guid id, CollectBillRequest request, HttpContext http, ICurrentUser user, BillLedgerService ledger, CancellationToken ct) =>
-            ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "Transfer", user, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
+        bills.MapPost("/{id:guid}/payments/cash", async (Guid id, CollectBillRequest request, HttpContext http, ICurrentUser user, BillLedgerService ledger, BillPayOsService payos, CancellationToken ct) =>
+        {
+            await payos.ReleasePendingAsync(id, user, ct);
+            return await ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "Cash", user, ct);
+        }).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
+        bills.MapPost("/{id:guid}/payments/transfer", async (Guid id, CollectBillRequest request, HttpContext http, ICurrentUser user, BillLedgerService ledger, BillPayOsService payos, CancellationToken ct) =>
+        {
+            await payos.ReleasePendingAsync(id, user, ct);
+            return await ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "Transfer", user, ct);
+        }).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
         bills.MapPost("/{id:guid}/payments/qr", (Guid id, CollectBillRequest request, HttpContext http, ICurrentUser user, BillLedgerService ledger, CancellationToken ct) =>
             ledger.CollectAsync(id, request, http.Request.Headers["Idempotency-Key"].ToString().Trim(), "QR", user, ct)).RequireAuthorization(b => b.RequireRole(PaymentAccess.CounterRoles)).AddEndpointFilter<AICOS.Payments.Api.Features.CashierShifts.CashActorFilter>();
         bills.MapPost("/{id:guid}/payments/{paymentId:guid}/query", (Guid id, Guid paymentId, ICurrentUser user, BillPayOsService payos, CancellationToken ct) =>
