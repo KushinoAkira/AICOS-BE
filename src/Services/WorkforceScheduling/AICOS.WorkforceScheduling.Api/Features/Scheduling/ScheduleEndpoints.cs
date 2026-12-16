@@ -18,6 +18,9 @@ public sealed record DeclineShiftRequest(string? Reason);
 /// <summary>An employee registers themselves for a shift template on a date; the Branch Manager approves or rejects it.</summary>
 public sealed record RegisterShiftRequest(Guid? WorkShiftId, DateOnly? WorkDate);
 
+/// <summary>What a colleague sees of someone else's shift on the branch calendar: name and role only, nothing about attendance or pay.</summary>
+public sealed record TeamShiftResponse(Guid Id, Guid? WorkShiftId, DateOnly WorkDate, string EmployeeName, string Role, AssignmentStatus Status, bool IsMine);
+
 public sealed record RejectRegistrationRequest(string? Reason);
 
 /// <summary>The Branch Manager moves a registered or assigned shift to another template and/or date (same employee).</summary>
@@ -61,6 +64,7 @@ public static class ScheduleEndpoints
         var assignments = api.MapGroup("/shift-assignments").WithTags("Shift assignments");
         assignments.MapGet("/", ListAsync).RequireAuthorization(AicosPolicies.Management);
         assignments.MapGet("/mine", MineAsync).RequireAuthorization(AicosPolicies.Staff);
+        assignments.MapGet("/team", TeamAsync).RequireAuthorization(AicosPolicies.Staff);
         assignments.MapGet("/{id:guid}", GetAsync).RequireAuthorization(AicosPolicies.Staff).WithName("GetShiftAssignment");
         assignments.MapPost("/", AssignAsync).RequireAuthorization(AicosPolicies.Management);
         assignments.MapPut("/{id:guid}", EditAsync).RequireAuthorization(AicosPolicies.Management);
@@ -274,6 +278,26 @@ public static class ScheduleEndpoints
             .OrderBy(a => a.WorkDate).ThenBy(a => a.StartTime)
             .ToListAsync(ct);
         return await MapAsync(db, items, ct);
+    }
+
+    /// <summary>The calendar of the employee's own branch: who registered for or works each shift (pending and approved), so a free or full shift is visible before registering.</summary>
+    private static async Task<List<TeamShiftResponse>> TeamAsync(
+        WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var me = await EmployeeLookup.CurrentAsync(db, user, ct);
+        var start = from ?? shop.Today;
+        var end = to ?? start.AddDays(6);
+        if (end < start || end > start.AddDays(31))
+        {
+            end = start.AddDays(6);
+        }
+
+        var visible = new[] { AssignmentStatus.Requested, AssignmentStatus.Assigned, AssignmentStatus.Confirmed };
+        return await (from a in db.ShiftAssignments.AsNoTracking()
+                      join e in db.Employees.AsNoTracking() on a.EmployeeId equals e.Id
+                      where a.BranchId == me.BranchId && a.WorkDate >= start && a.WorkDate <= end && visible.Contains(a.Status)
+                      orderby a.WorkDate, a.StartTime
+                      select new TeamShiftResponse(a.Id, a.WorkShiftId, a.WorkDate, e.FullName, e.Role, a.Status, a.EmployeeId == me.Id)).ToListAsync(ct);
     }
 
     /// <summary>
