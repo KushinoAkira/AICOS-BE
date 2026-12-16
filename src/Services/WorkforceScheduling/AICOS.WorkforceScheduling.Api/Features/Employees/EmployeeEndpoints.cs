@@ -243,6 +243,7 @@ public static class EmployeeEndpoints
         var tenantId = TenantScope.Require(user);
         var branchId = await BranchScope.ResolveAsync(user, directory, r.BranchId, requireActive: true, ct);
         await EnsureShiftNameUniqueAsync(db, branchId, r.Name!, null, ct);
+        await EnsureWithinOpeningHoursAsync(directory, branchId, r, ct);
 
         var shift = new WorkShift(tenantId, branchId, r.Name!, r.StartTime!.Value, r.EndTime!.Value);
         db.WorkShifts.Add(shift);
@@ -252,11 +253,12 @@ public static class EmployeeEndpoints
 
     /// <summary>Times can be changed freely: existing assignments keep the times they were created with.</summary>
     private static async Task<WorkShiftResponse> UpdateShiftAsync(
-        Guid id, WorkShiftRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
+        Guid id, WorkShiftRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, IBranchDirectory directory, CancellationToken ct)
     {
         ValidateShift(r);
         var shift = await FindShiftAsync(db, user, id, ct);
         await EnsureShiftNameUniqueAsync(db, shift.BranchId, r.Name!, id, ct);
+        await EnsureWithinOpeningHoursAsync(directory, shift.BranchId, r, ct);
         shift.Update(r.Name!, r.StartTime!.Value, r.EndTime!.Value);
         await db.SaveChangesAsync(ct);
         return WorkShiftResponse.From(shift);
@@ -336,6 +338,21 @@ public static class EmployeeEndpoints
         }
 
         errors.ThrowIfAny();
+    }
+
+    /// <summary>A template must sit inside the opening hours of its branch. Branches without hours, or open past midnight, are not checked.</summary>
+    private static async Task EnsureWithinOpeningHoursAsync(IBranchDirectory directory, Guid branchId, WorkShiftRequest r, CancellationToken ct)
+    {
+        var branch = await directory.GetAsync(branchId, ct);
+        if (branch.OpeningTime is not { } open || branch.ClosingTime is not { } close || close <= open)
+        {
+            return;
+        }
+
+        if (r.StartTime!.Value < open || r.EndTime!.Value > close)
+        {
+            throw new ValidationFailedException("StartTime", $"A shift must fall within the branch opening hours ({open:HH\\:mm}-{close:HH\\:mm}).");
+        }
     }
 
     private static async Task EnsureShiftNameUniqueAsync(WorkforceSchedulingDbContext db, Guid branchId, string name, Guid? excludeId, CancellationToken ct)

@@ -154,6 +154,21 @@ public sealed class WorkforceTests : WorkforceTestBase
 
     // ------------------------------------------------------------------ shift templates
     [Fact]
+    public async Task Shift_templates_must_fall_within_the_branch_opening_hours()
+    {
+        var branch = F.Branches.Add(Tenant, name: "Quận 7");
+        F.Branches.SetHours(branch, new TimeOnly(7, 0), new TimeOnly(22, 0));
+        var manager = F.As(AicosRoles.BranchManager, branch);
+
+        await manager.Post($"{Api}/work-shifts", new { name = "Ca sớm", startTime = "00:00", endTime = "12:00" }).ShouldBe(400);
+        await manager.Post($"{Api}/work-shifts", new { name = "Ca khuya", startTime = "18:00", endTime = "23:00" }).ShouldBe(400);
+        var morning = await manager.PostOk($"{Api}/work-shifts", new { name = "Ca sáng", startTime = "07:00", endTime = "12:00" });
+        await manager.PostOk($"{Api}/work-shifts", new { name = "Ca tối", startTime = "17:00", endTime = "22:00" });
+        await manager.Put($"{Api}/work-shifts/{morning.Id()}", new { name = "Ca sáng", startTime = "06:00", endTime = "12:00" }).ShouldBe(400);
+        await manager.Put($"{Api}/work-shifts/{morning.Id()}", new { name = "Ca sáng", startTime = "08:00", endTime = "12:00" }).ShouldBe(200);
+    }
+
+    [Fact]
     public async Task Shift_templates_are_validated_unique_per_branch_and_editable()
     {
         var shift = await Manager.PostOk($"{Api}/work-shifts", new { name = "Ca sáng", startTime = "06:00", endTime = "12:00" });

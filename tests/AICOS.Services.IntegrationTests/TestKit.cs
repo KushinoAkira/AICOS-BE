@@ -219,6 +219,12 @@ public sealed class BranchRegistry
         return branchId;
     }
 
+    private readonly ConcurrentDictionary<Guid, (TimeOnly Open, TimeOnly Close)> _hours = new();
+
+    public void SetHours(Guid branchId, TimeOnly open, TimeOnly close) => _hours[branchId] = (open, close);
+
+    public (TimeOnly Open, TimeOnly Close)? HoursOf(Guid branchId) => _hours.TryGetValue(branchId, out var h) ? h : null;
+
     public void Suspend(Guid branchId) => _branches[branchId] = _branches[branchId] with { IsActive = false };
 
     public bool TryGet(Guid branchId, out (Guid TenantId, string Name, bool IsActive) branch) => _branches.TryGetValue(branchId, out branch);
@@ -234,7 +240,8 @@ internal sealed class FakeBranchDirectory(BranchRegistry registry, ICurrentUser 
             throw new AICOS.BuildingBlocks.Exceptions.ValidationFailedException("branchId", $"Branch '{branchId}' does not exist in your brand.");
         }
 
-        return Task.FromResult(new BranchInfo(branchId, branch.Name, branch.IsActive));
+        var hours = registry.HoursOf(branchId);
+        return Task.FromResult(new BranchInfo(branchId, branch.Name, branch.IsActive, hours?.Open, hours?.Close));
     }
 }
 

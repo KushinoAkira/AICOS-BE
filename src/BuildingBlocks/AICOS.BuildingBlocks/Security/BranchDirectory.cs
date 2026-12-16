@@ -7,7 +7,7 @@ using AICOS.BuildingBlocks.Http;
 namespace AICOS.BuildingBlocks.Security;
 
 /// <summary>What another service needs to know about a branch.</summary>
-public sealed record BranchInfo(Guid Id, string Name, bool IsActive);
+public sealed record BranchInfo(Guid Id, string Name, bool IsActive, TimeOnly? OpeningTime = null, TimeOnly? ClosingTime = null);
 
 /// <summary>
 /// Asks the Identity service whether a branch exists inside the caller's own tenant (BR-04, BR-08).
@@ -22,6 +22,9 @@ public interface IBranchDirectory
 internal sealed class HttpBranchDirectory(HttpClient http) : IBranchDirectory
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private static TimeOnly? TimeOf(JsonElement body, string name) =>
+        body.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && TimeOnly.TryParse(value.GetString(), out var time) ? time : null;
 
     public async Task<BranchInfo> GetAsync(Guid branchId, CancellationToken cancellationToken = default)
     {
@@ -54,7 +57,9 @@ internal sealed class HttpBranchDirectory(HttpClient http) : IBranchDirectory
             return new BranchInfo(
                 branchId,
                 body.TryGetProperty("name", out var name) ? name.GetString() ?? string.Empty : string.Empty,
-                body.TryGetProperty("status", out var status) && string.Equals(status.GetString(), "Active", StringComparison.OrdinalIgnoreCase));
+                body.TryGetProperty("status", out var status) && string.Equals(status.GetString(), "Active", StringComparison.OrdinalIgnoreCase),
+                TimeOf(body, "openingTime"),
+                TimeOf(body, "closingTime"));
         }
     }
 }
