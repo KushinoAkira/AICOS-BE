@@ -92,6 +92,12 @@ public static class PayOsEndpoints
         var readOnly = http.Request.Headers["X-Aicos-Return-Read-Only"] == "1";
         http.Response.Headers.CacheControl = "no-store";
         if (readOnly) http.Response.Headers["X-Aicos-Return-Mode"] = "read-only";
+        if (orderCode is { } planCode && PayOs.IsPlanCode(planCode))
+        {
+            // A plan fee paid at the checkout page: the registration page checks the payment itself, so only the reference goes back.
+            return Results.Redirect(QueryHelpers.AddQueryString(options.Value.PlanResultPageUrl, new Dictionary<string, string?>
+            { ["planPayment"] = planCode.ToString(System.Globalization.CultureInfo.InvariantCulture) }));
+        }
         if (orderCode is {} billCode && PayOs.BillReferencePrefixOf(billCode) is not null)
         {
             // Browser parameters never confirm bank money; the authenticated Mobile query/webhook owns that transition.

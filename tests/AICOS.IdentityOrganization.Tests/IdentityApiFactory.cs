@@ -41,6 +41,8 @@ public sealed class IdentityApiFactory : WebApplicationFactory<IdentityOrganizat
 
     public FakeGoogleVerifier Google { get; } = new();
 
+    public FakePlanPayments PlanPayments { get; } = new();
+
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
         builder.UseSetting("Google:ClientId", "test-client.apps.googleusercontent.com");
@@ -67,6 +69,8 @@ public sealed class IdentityApiFactory : WebApplicationFactory<IdentityOrganizat
             services.AddSingleton<IEmailSender>(Emails);
             services.RemoveAll<IGoogleTokenVerifier>();
             services.AddSingleton<IGoogleTokenVerifier>(Google);
+            services.RemoveAll<IPlanPaymentDirectory>();
+            services.AddSingleton<IPlanPaymentDirectory>(PlanPayments);
         });
     }
 
@@ -147,6 +151,17 @@ public sealed class FakeGoogleVerifier : IGoogleTokenVerifier
 
     public Task<GoogleIdentity?> VerifyAsync(string idToken, CancellationToken cancellationToken) =>
         Task.FromResult(_tokens.TryGetValue(idToken, out var identity) ? identity : null);
+}
+
+/// <summary>Stands in for the Payments service: a plan payment is whatever state a test gave its reference (Unknown when it gave none).</summary>
+public sealed class FakePlanPayments : IPlanPaymentDirectory
+{
+    private readonly ConcurrentDictionary<string, PlanPaymentState> _states = new();
+
+    public void Set(string reference, PlanPaymentState state) => _states[reference] = state;
+
+    public Task<PlanPaymentState> GetAsync(string reference, Guid planId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_states.TryGetValue(reference, out var state) ? state : PlanPaymentState.Unknown);
 }
 
 public sealed partial class CapturingEmailSender : IEmailSender

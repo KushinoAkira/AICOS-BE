@@ -167,6 +167,7 @@ services:
       Seed__DemoPlans: ${SEED_DEMO_PLANS:-true}
       # Sign in with Google (empty: off).
       Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      Subscriptions__RequirePlanPayment: ${REQUIRE_PLAN_PAYMENT:-false}
     ports: ["5101:8080"]
 
   # ------------------------------------------------------------------ COMMERCE
@@ -243,6 +244,7 @@ services:
       Payments__PayOs__ChecksumKey: ${PAYOS_CHECKSUM_KEY:-}
       Payments__PayOs__ReturnUrl: ${PAYOS_RETURN_URL:-http://localhost:8080/api/v1/payments/payos/return}
       Payments__PayOs__ResultPageUrl: ${APP_URL:-http://localhost:8443}/thanh-toan/ket-qua
+      Payments__PayOs__PlanResultPageUrl: ${APP_URL:-http://localhost:8443}/dang-ky-brand
       # MoMo (empty: Momo stays simulated). Test environment keys: see .env.example.
       Payments__Momo__ApiUrl: ${MOMO_API_URL:-https://test-payment.momo.vn}
       Payments__Momo__PartnerCode: ${MOMO_PARTNER_CODE:-}
