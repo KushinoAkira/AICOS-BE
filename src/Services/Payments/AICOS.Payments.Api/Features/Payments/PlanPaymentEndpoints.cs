@@ -1,14 +1,33 @@
 using AICOS.BuildingBlocks.Exceptions;
 using AICOS.Payments.Api.Domain;
 using AICOS.Payments.Api.Infrastructure;
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace AICOS.Payments.Api.Features.Payments;
 
 public sealed record PlanPaymentRequest(Guid? PlanId);
 
 /// <summary><c>Reference</c> is the payOS order code, as text; the registration form sends it back with the brand data.</summary>
-public sealed record PlanPaymentResponse(string Reference, decimal Amount, string CheckoutUrl, string? QrPayload, DateTime ExpiresAtUtc);
+public sealed record PlanPaymentResponse(string Reference, decimal Amount, string CheckoutUrl, string? QrPayload, DateTime ExpiresAtUtc, bool Demo = false);
+
+/// <summary>
+/// Demo plan payments, for a machine without payOS keys where simulation is allowed (never in production unless configured): the link is
+/// not at payOS, and "paid" is what the demo button says. Kept in memory, so a restart forgets them.
+/// </summary>
+public sealed class DemoPlanPayments
+{
+    private readonly ConcurrentDictionary<long, bool> _paid = new();
+
+    public void Add(long code) => _paid[code] = false;
+
+    public bool Contains(long code) => _paid.ContainsKey(code);
+
+    public bool IsPaid(long code) => _paid.TryGetValue(code, out var paid) && paid;
+
+    public bool MarkPaid(long code) => _paid.TryUpdate(code, true, false) || IsPaid(code);
+}
 
 /// <summary><c>Status</c>: <c>pending</c>, <c>paid</c> (payOS holds the full plan fee) or <c>failed</c> (the link was cancelled or expired).</summary>
 public sealed record PlanPaymentStatusResponse(string Reference, string Status, decimal Amount);
@@ -31,21 +50,34 @@ public static class PlanPaymentEndpoints
         var group = api.MapGroup("/plan-payments").WithTags("Plan payments").AllowAnonymous();
         group.MapPost("/", CreateAsync);
         group.MapGet("/{reference}", StatusAsync);
+        group.MapPost("/{reference}/simulate-paid", SimulatePaidAsync);
     }
 
     private static async Task<PlanPaymentResponse> CreateAsync(
-        PlanPaymentRequest request, IPlanCatalog plans, PayOsGateway gateway, TimeProvider clock, HttpContext http, CancellationToken ct)
+        PlanPaymentRequest request, IPlanCatalog plans, PayOsGateway gateway, DemoPlanPayments demo, IOptions<PaymentOptions> options, IHostEnvironment env,
+        TimeProvider clock, HttpContext http, CancellationToken ct)
     {
         var plan = await FindPlanAsync(request.PlanId, plans, ct);
         var orderCode = PayOs.NewPlanCode();
         var expiresAt = clock.GetUtcNow().UtcDateTime.AddMinutes(LinkMinutes);
-        var checkout = await gateway.CreatePlanLinkAsync(orderCode, plan.Fee, expiresAt, ct);
         http.Response.Headers.CacheControl = "no-store";
-        return new PlanPaymentResponse(orderCode.ToString(System.Globalization.CultureInfo.InvariantCulture), plan.Fee, checkout.CheckoutUrl, checkout.BankQrPayload, expiresAt);
+        var reference = orderCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        GatewayCheckout checkout;
+        try
+        {
+            checkout = await gateway.CreatePlanLinkAsync(orderCode, plan.Fee, expiresAt, ct);
+        }
+        catch (BusinessRuleException ex) when (ex.ErrorCode == "payment.payos_not_configured" && PaymentAccess.AllowSimulation(options, env))
+        {
+            demo.Add(orderCode);
+            return new PlanPaymentResponse(reference, plan.Fee, "https://pay.payos.vn/web/demo", "AICOS-DEMO-" + reference, expiresAt, Demo: true);
+        }
+
+        return new PlanPaymentResponse(reference, plan.Fee, checkout.CheckoutUrl, checkout.BankQrPayload, expiresAt);
     }
 
     private static async Task<PlanPaymentStatusResponse> StatusAsync(
-        string reference, [FromQuery] Guid? planId, IPlanCatalog plans, PayOsGateway gateway, HttpContext http, CancellationToken ct)
+        string reference, [FromQuery] Guid? planId, IPlanCatalog plans, PayOsGateway gateway, DemoPlanPayments demo, HttpContext http, CancellationToken ct)
     {
         if (!long.TryParse(reference, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var orderCode) || !PayOs.IsPlanCode(orderCode))
         {
@@ -53,10 +85,31 @@ public static class PlanPaymentEndpoints
         }
 
         var plan = await FindPlanAsync(planId, plans, ct);
-        var status = await gateway.QueryPlanAsync(orderCode, plan.Fee, ct);
         http.Response.Headers.CacheControl = "no-store";
+        if (demo.Contains(orderCode))
+        {
+            return new PlanPaymentStatusResponse(reference, demo.IsPaid(orderCode) ? "paid" : "pending", plan.Fee);
+        }
+
+        var status = await gateway.QueryPlanAsync(orderCode, plan.Fee, ct);
         var text = status.State switch { ProviderState.Succeeded => "paid", ProviderState.Failed => "failed", _ => "pending" };
         return new PlanPaymentStatusResponse(reference, text, plan.Fee);
+    }
+
+    /// <summary>The "I have transferred" button of a demo payment. Refused for a real payOS link and wherever simulation is off.</summary>
+    private static PlanPaymentStatusResponse SimulatePaidAsync(string reference, DemoPlanPayments demo, IOptions<PaymentOptions> options, IHostEnvironment env)
+    {
+        if (!PaymentAccess.AllowSimulation(options, env))
+        {
+            throw new ForbiddenException("Simulated payments are switched off here.", "payment.simulation_disabled");
+        }
+
+        if (!long.TryParse(reference, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var orderCode) || !demo.MarkPaid(orderCode))
+        {
+            throw new NotFoundException("Demo plan payment", reference);
+        }
+
+        return new PlanPaymentStatusResponse(reference, "paid", 0);
     }
 
     private static async Task<PlanFee> FindPlanAsync(Guid? planId, IPlanCatalog plans, CancellationToken ct)
