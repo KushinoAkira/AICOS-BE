@@ -1221,9 +1221,17 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("BaristasNeeded")
+                        .HasColumnType("integer")
+                        .HasColumnName("baristas_needed");
+
                     b.Property<Guid>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
+
+                    b.Property<int>("CashiersNeeded")
+                        .HasColumnType("integer")
+                        .HasColumnName("cashiers_needed");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")

@@ -154,6 +154,18 @@ public sealed class WorkforceTests : WorkforceTestBase
 
     // ------------------------------------------------------------------ shift templates
     [Fact]
+    public async Task Shift_templates_carry_the_headcount_needed_per_role()
+    {
+        var shift = await Manager.PostOk($"{Api}/work-shifts", new { name = "Ca sáng", startTime = "06:00", endTime = "12:00", baristasNeeded = 2, cashiersNeeded = 1 });
+        shift.GetProperty("baristasNeeded").GetInt32().Should().Be(2);
+        shift.GetProperty("cashiersNeeded").GetInt32().Should().Be(1);
+        await Manager.Post($"{Api}/work-shifts", new { name = "Ca chiều", startTime = "12:00", endTime = "17:00", baristasNeeded = -1 }).ShouldBe(400);
+        var edited = await Manager.Put($"{Api}/work-shifts/{shift.Id()}", new { name = "Ca sáng", startTime = "06:00", endTime = "12:00", baristasNeeded = 3, cashiersNeeded = 0 });
+        (await edited.Body()).GetProperty("baristasNeeded").GetInt32().Should().Be(3);
+        (await Manager.GetFromJsonAsync<JsonElement>($"{Api}/work-shifts"))[0].GetProperty("cashiersNeeded").GetInt32().Should().Be(0);
+    }
+
+    [Fact]
     public async Task Shift_templates_must_fall_within_the_branch_opening_hours()
     {
         var branch = F.Branches.Add(Tenant, name: "Quận 7");
