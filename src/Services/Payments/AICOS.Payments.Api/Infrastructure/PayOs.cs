@@ -28,7 +28,7 @@ public sealed class PayOsOptions
     public string ResultPageUrl { get; set; } = "http://localhost:8443/thanh-toan/ket-qua";
 
     /// <summary>The page a brand owner returns to after paying a plan fee at the payOS checkout page (the registration page).</summary>
-    public string PlanResultPageUrl { get; set; } = "http://localhost:8443/dang-ky-brand";
+    public string PlanResultPageUrl { get; set; } = "http://localhost:8443/register-brand";
 
     public string? ClientId { get; set; }
 

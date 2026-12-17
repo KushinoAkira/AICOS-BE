@@ -30,6 +30,7 @@ builder.Services.AddHttpClient(PayOsGateway.HttpClientName, c => c.Timeout = Tim
     .RedactLoggedHeaders(_ => true)
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<PayOsGateway>();
+builder.Services.AddSingleton<DemoPlanPayments>();
 builder.Services.Configure<MomoOptions>(builder.Configuration.GetSection(MomoOptions.SectionName));
 builder.Services.PostConfigure<MomoOptions>(o => o.Live = o.Live || !string.IsNullOrWhiteSpace(o.PartnerCode));
 builder.Services.AddHttpClient(MomoGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(35));   // MoMo asks for at least 30 s
