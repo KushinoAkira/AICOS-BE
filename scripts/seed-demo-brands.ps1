@@ -124,13 +124,13 @@ try {
 $ownerToken = Login "owner@caphenha.local" $brandPassword
 $ownerH = @{ Authorization = "Bearer $ownerToken"; "Content-Type" = "application/json" }
 Write-Host "[caphenha] branches"
-$null = Ensure-Branch $ownerH "Quan 1" "1 Nguyen Hue, Q1" "0281234567"
-$null = Ensure-Branch $ownerH "Thu Duc" "1 Vo Van Ngan, Thu Duc" "0287654321"
-$null = Ensure-Branch $ownerH "Quan 3" "88 Nguyen Thi Minh Khai, Q3" "0283456789"
+$null = Ensure-Branch $ownerH "Quận 1" "1 Nguyễn Huệ, Q1" "0281234567"
+$null = Ensure-Branch $ownerH "Thủ Đức" "1 Võ Văn Ngân, Thủ Đức" "0287654321"
+$null = Ensure-Branch $ownerH "Quận 3" "88 Nguyễn Thị Minh Khai, Q3" "0283456789"
 try {
   Invoke-Json -Method Put -Url "$base/identity/brand/profile" -Headers $ownerH -Body @{
-    name = "Ca phe Nha"
-    description = "Ca phe phin & specialty — mang di nhanh, diem thuong moi ly."
+    name = "Cà phê Nhà"
+    description = "Cà phê phin & specialty — mang đi nhanh, điểm thưởng mỗi ly."
     primaryColor = "#6F4E37"
     secondaryColor = "#C97B4A"
   } | Out-Null

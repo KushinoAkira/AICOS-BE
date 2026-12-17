@@ -150,9 +150,9 @@ foreach ($branch in $branches) {
   }
   $rows = @()
   $areas = @(
-    @{ name = "Trong nha"; prefix = "A"; count = 6 },
-    @{ name = "San thuong"; prefix = "B"; count = 4 },
-    @{ name = "Mang di"; prefix = "T"; count = 2 }
+    @{ name = "Trong nhà"; prefix = "A"; count = 6 },
+    @{ name = "Sân thượng"; prefix = "B"; count = 4 },
+    @{ name = "Mang đi"; prefix = "T"; count = 2 }
   )
   $y = 0
   foreach ($area in $areas) {
@@ -173,11 +173,11 @@ foreach ($branch in $branches) {
 
 # ---------- Multi-branch staff + workforce ----------
 Write-Host "[staff + workforce per branch]"
-$q1 = $branches | Where-Object { $_.name -eq "Quan 1" } | Select-Object -First 1
+$q1 = $branches | Where-Object { $_.name -eq "Quận 1" } | Select-Object -First 1
 $staffPlan = @(
-  @{ branch = ($branches | Where-Object name -eq "Quan 1"); managerEmail = "manager@caphenha.local"; cashierEmail = "cashier@caphenha.local"; baristaEmail = "barista@caphenha.local"; create = $false }
-  @{ branch = ($branches | Where-Object name -eq "Thu Duc"); managerEmail = "manager.td@caphenha.local"; cashierEmail = "cashier.td@caphenha.local"; baristaEmail = "barista.td@caphenha.local"; create = $true }
-  @{ branch = ($branches | Where-Object name -eq "Quan 3"); managerEmail = "manager.q3@caphenha.local"; cashierEmail = "cashier.q3@caphenha.local"; baristaEmail = "barista.q3@caphenha.local"; create = $true }
+  @{ branch = ($branches | Where-Object name -eq "Quận 1"); managerEmail = "manager@caphenha.local"; cashierEmail = "cashier@caphenha.local"; baristaEmail = "barista@caphenha.local"; create = $false }
+  @{ branch = ($branches | Where-Object name -eq "Thủ Đức"); managerEmail = "manager.td@caphenha.local"; cashierEmail = "cashier.td@caphenha.local"; baristaEmail = "barista.td@caphenha.local"; create = $true }
+  @{ branch = ($branches | Where-Object name -eq "Quận 3"); managerEmail = "manager.q3@caphenha.local"; cashierEmail = "cashier.q3@caphenha.local"; baristaEmail = "barista.q3@caphenha.local"; create = $true }
 )
 
 function Ensure-User($headers, [string]$email, [string]$name, [string]$role, [string]$branchId) {
@@ -197,8 +197,8 @@ foreach ($plan in $staffPlan) {
   Write-Host " -- $($b.name)"
   if ($plan.create) {
     $null = Ensure-User $ownerH $plan.managerEmail ("QL " + $b.name) "BranchManager" $b.id
-    $null = Ensure-User $ownerH $plan.cashierEmail ("Thu ngan " + $b.name) "Cashier" $b.id
-    $null = Ensure-User $ownerH $plan.baristaEmail ("Pha che " + $b.name) "Barista" $b.id
+    $null = Ensure-User $ownerH $plan.cashierEmail ("Thu ngân " + $b.name) "Cashier" $b.id
+    $null = Ensure-User $ownerH $plan.baristaEmail ("Pha chế " + $b.name) "Barista" $b.id
   }
 
   $mgr = Login $plan.managerEmail $brandPassword
@@ -219,8 +219,8 @@ foreach ($plan in $staffPlan) {
     if ($created) { Write-Host "  employee $($user.email)" }
     return $created
   }
-  $empC = Ensure-Emp $mgrH $cashier "Thu ngan" "FullTime"
-  $empB = Ensure-Emp $mgrH $barista "Pha che" "PartTime"
+  $empC = Ensure-Emp $mgrH $cashier "Thu ngân" "FullTime"
+  $empB = Ensure-Emp $mgrH $barista "Pha chế" "PartTime"
 
   $shifts = ItemsOf (Invoke-Json -Method Get -Url "$base/workforce/work-shifts" -Headers $mgrH)
   function Ensure-Shift($headers, $name, $start, $end) {
@@ -233,9 +233,9 @@ foreach ($plan in $staffPlan) {
     $script:shifts = ItemsOf (Invoke-Json -Method Get -Url "$base/workforce/work-shifts" -Headers $headers)
     return $created
   }
-  $morning = Ensure-Shift $mgrH "Ca sang" "07:00:00" "12:00:00"
-  $afternoon = Ensure-Shift $mgrH "Ca chieu" "12:00:00" "18:00:00"
-  $evening = Ensure-Shift $mgrH "Ca toi" "18:00:00" "22:00:00"
+  $morning = Ensure-Shift $mgrH "Ca sáng" "07:00:00" "12:00:00"
+  $afternoon = Ensure-Shift $mgrH "Ca chiều" "12:00:00" "18:00:00"
+  $evening = Ensure-Shift $mgrH "Ca tối" "18:00:00" "22:00:00"
 
   $today = (Get-Date).Date
   $existingAssign = ItemsOf (Invoke-Json -Method Get -Url ("$base/workforce/shift-assignments?from={0}&to={1}&pageSize=200" -f (Ymd $today), (Ymd $today.AddDays(6))) -Headers $mgrH)
@@ -262,12 +262,12 @@ foreach ($plan in $staffPlan) {
   # Payroll adjustment sample (manager)
   if ($empC) {
     $null = Invoke-Json -Method Post -Url "$base/workforce/payroll/adjustments" -Headers $mgrH -Body @{
-      employeeId = $empC.id; workDate = (Ymd $today); amount = 50000; reason = "Thuong demo seed"
+      employeeId = $empC.id; workDate = (Ymd $today); amount = 50000; reason = "Thưởng demo seed"
     } -AllowFail
   }
 }
 
-# ---------- Sample orders (Quan 1 cashier) ----------
+# ---------- Sample orders (cashier Quận 1) ----------
 Write-Host "[sample counter orders]"
 $cashierLogin = Login "cashier@caphenha.local" $brandPassword
 $cH = AuthHeaders $cashierLogin.accessToken
@@ -306,13 +306,13 @@ $tenantId = $owner.user.tenantId
 $q1Id = $q1.id
 $sql = @"
 INSERT INTO customer.staff_notifications (id, tenant_id, branch_id, audience, kind, dedupe_key, title, body, created_at_utc)
-SELECT gen_random_uuid(), '$tenantId', '$q1Id', 'Cashier', 'Seed', 'seed:cashier:ready', 'Demo: ca sang da san sang', 'Day la thong bao seed de test chuong thong bao.', now()
+SELECT gen_random_uuid(), '$tenantId', '$q1Id', 'Cashier', 'Seed', 'seed:cashier:ready', 'Demo: ca sáng đã sẵn sàng', 'Đây là thông báo seed để test chuông thông báo.', now()
 WHERE NOT EXISTS (SELECT 1 FROM customer.staff_notifications WHERE dedupe_key = 'seed:cashier:ready');
 INSERT INTO customer.staff_notifications (id, tenant_id, branch_id, audience, kind, dedupe_key, title, body, created_at_utc)
-SELECT gen_random_uuid(), '$tenantId', '$q1Id', 'Barista', 'Seed', 'seed:barista:prio', 'Demo: mon uu tien', 'Thong bao seed cho pha che.', now()
+SELECT gen_random_uuid(), '$tenantId', '$q1Id', 'Barista', 'Seed', 'seed:barista:prio', 'Demo: món ưu tiên', 'Thông báo seed cho pha chế.', now()
 WHERE NOT EXISTS (SELECT 1 FROM customer.staff_notifications WHERE dedupe_key = 'seed:barista:prio');
 INSERT INTO customer.staff_notifications (id, tenant_id, branch_id, audience, kind, dedupe_key, title, body, created_at_utc)
-SELECT gen_random_uuid(), '$tenantId', NULL, 'BranchManager', 'Seed', 'seed:manager:doi-soat', 'Demo: doi soat', 'Thong bao seed cho quan ly chi nhanh.', now()
+SELECT gen_random_uuid(), '$tenantId', NULL, 'BranchManager', 'Seed', 'seed:manager:doi-soat', 'Demo: đối soát', 'Thông báo seed cho quản lý chi nhánh.', now()
 WHERE NOT EXISTS (SELECT 1 FROM customer.staff_notifications WHERE dedupe_key = 'seed:manager:doi-soat');
 "@
 $sql | docker exec -i aicos-postgres psql -U aicos_admin -d aicos_customer | Out-Null
@@ -321,7 +321,7 @@ Write-Host "  staff notices upserted"
 Write-Host "`n=== FULL seed done ==="
 Write-Host "Accounts (password Brand@12345):"
 Write-Host "  owner@caphenha.local"
-Write-Host "  manager@caphenha.local / cashier@caphenha.local / barista@caphenha.local  (Quan 1)"
+Write-Host "  manager@caphenha.local / cashier@caphenha.local / barista@caphenha.local  (Quận 1)"
 Write-Host "  manager.td@caphenha.local / cashier.td@caphenha.local / barista.td@caphenha.local"
 Write-Host "  manager.q3@caphenha.local / cashier.q3@caphenha.local / barista.q3@caphenha.local"
 Write-Host "Vouchers: DEMO10K, CHAOMUNG15, TEST50K, HUNT3"

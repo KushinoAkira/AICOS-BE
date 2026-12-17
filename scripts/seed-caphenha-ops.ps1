@@ -64,9 +64,9 @@ $null = Invoke-Json -Method Put -Url "$base/workforce/pay-rules" -Headers $owner
 Write-Host "  pay rules set"
 
 $branches = ItemsOf (Invoke-Json -Method Get -Url "$base/identity/branches?pageSize=50" -Headers $ownerH)
-$q1 = $branches | Where-Object { $_.name -eq "Quan 1" } | Select-Object -First 1
-if (-not $q1) { throw "Branch Quan 1 not found" }
-Write-Host "  Quan 1 = $($q1.id)"
+$q1 = $branches | Where-Object { $_.name -eq "Quận 1" } | Select-Object -First 1
+if (-not $q1) { throw "Branch Quận 1 not found" }
+Write-Host "  Quận 1 = $($q1.id)"
 
 # --- Branch manager: employees + work shifts + assignments ---
 $mgrToken = Login "manager@caphenha.local" $brandPassword
@@ -76,7 +76,7 @@ Write-Host "[users]"
 $users = ItemsOf (Invoke-Json -Method Get -Url "$base/identity/users?pageSize=100" -Headers $mgrH)
 $cashier = $users | Where-Object { $_.email -eq "cashier@caphenha.local" } | Select-Object -First 1
 $barista = $users | Where-Object { $_.email -eq "barista@caphenha.local" } | Select-Object -First 1
-if (-not $cashier -or -not $barista) { throw "cashier/barista accounts missing for Quan 1" }
+if (-not $cashier -or -not $barista) { throw "cashier/barista accounts missing for Quận 1" }
 Write-Host "  cashier=$($cashier.id) barista=$($barista.id)"
 
 Write-Host "[employees]"
@@ -98,8 +98,8 @@ function Ensure-Employee($headers, $user, [string]$position, [string]$contractTy
   Write-Host "  created: $($user.email) -> $($created.id)"
   return $created
 }
-$empCashier = Ensure-Employee $mgrH $cashier "Thu ngan quay" "FullTime"
-$empBarista = Ensure-Employee $mgrH $barista "Pha che" "PartTime"
+$empCashier = Ensure-Employee $mgrH $cashier "Thu ngân quầy" "FullTime"
+$empBarista = Ensure-Employee $mgrH $barista "Pha chế" "PartTime"
 $employees = ItemsOf (Invoke-Json -Method Get -Url "$base/workforce/employees?pageSize=100" -Headers $mgrH)
 
 Write-Host "[work-shifts]"
@@ -118,9 +118,9 @@ function Ensure-WorkShift($headers, [string]$name, [string]$start, [string]$end)
   Write-Host "  created: $name ($($created.id))"
   return $created
 }
-$morning = Ensure-WorkShift $mgrH "Ca sang" "07:00:00" "12:00:00"
-$afternoon = Ensure-WorkShift $mgrH "Ca chieu" "12:00:00" "18:00:00"
-$evening = Ensure-WorkShift $mgrH "Ca toi" "18:00:00" "22:00:00"
+$morning = Ensure-WorkShift $mgrH "Ca sáng" "07:00:00" "12:00:00"
+$afternoon = Ensure-WorkShift $mgrH "Ca chiều" "12:00:00" "18:00:00"
+$evening = Ensure-WorkShift $mgrH "Ca tối" "18:00:00" "22:00:00"
 $shifts = ItemsOf (Invoke-Json -Method Get -Url "$base/workforce/work-shifts" -Headers $mgrH)
 
 Write-Host "[shift-assignments] today + 3 days (stay under 48h/week)"
@@ -158,9 +158,9 @@ foreach ($branch in $branches) {
   }
   $rows = @()
   $areas = @(
-    @{ name = "Trong nha"; prefix = "A"; count = 6 },
-    @{ name = "San thuong"; prefix = "B"; count = 4 },
-    @{ name = "Mang di"; prefix = "T"; count = 2 }
+    @{ name = "Trong nhà"; prefix = "A"; count = 6 },
+    @{ name = "Sân thượng"; prefix = "B"; count = 4 },
+    @{ name = "Mang đi"; prefix = "T"; count = 2 }
   )
   $y = 0
   foreach ($area in $areas) {
@@ -185,4 +185,4 @@ foreach ($branch in $branches) {
 Write-Host "`n=== Done ==="
 Write-Host "Test as cashier@caphenha.local / Brand@12345 → Ca của tôi"
 Write-Host "Test as manager@caphenha.local / Brand@12345 → Nhân sự / Lịch làm việc"
-Write-Host "Floor plan / Bàn & QR: Quan 1, Thu Duc, Quan 3 now have sample tables"
+Write-Host "Floor plan / Bàn & QR: Quận 1, Thủ Đức, Quận 3 now have sample tables"
