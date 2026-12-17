@@ -290,7 +290,7 @@ public static class ReportEndpoints
             paid.Where(f => WeekdayOf(DateOnly.FromDateTime(clock.ToLocal(f.PaidAtUtc!.Value))) == w).Sum(f => f.PaidAmount))).ToList();
 
         var types = placed.GroupBy(f => f.OrderType).Select(g => g.Key).Union(paid.Select(f => f.OrderType)).Distinct()
-            .Select(t => new TypeSales(t, placed.Count(f => f.OrderType == t), paid.Where(f => f.OrderType == t).Sum(f => f.PaidAmount)))
+            .Select(t => new TypeSales(t, placed.Union(paid).Count(f => f.OrderType == t), paid.Where(f => f.OrderType == t).Sum(f => f.PaidAmount)))
             .OrderByDescending(t => t.Revenue).ThenByDescending(t => t.Orders).ThenBy(t => t.OrderType).ToList();
 
         return new FinanceReport(from, to, breakdown, new PaidThenCancelled(cancelledPaid.Count, cancelledPaid.Sum(f => f.PaidAmount)), weekdays, types);

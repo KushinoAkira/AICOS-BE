@@ -337,4 +337,16 @@ public sealed class ReportTests : IDisposable
         (totals.GetProperty("orders").GetInt32(), totals.GetProperty("grossRevenue").GetDecimal()).Should().Be((2, 150_000m));
         await _manager2.GetAsync($"{Reports}/finance?{Day}&branchId={_b1}").ShouldBe(403);
     }
+
+    [Fact]
+    public async Task Finance_counts_an_order_that_was_only_seen_paid_under_its_order_type()
+    {
+        var onlyPaid = Guid.NewGuid();
+        await PayAsync(onlyPaid, _b1, 122_000, "Cash", Local(9));                                                       // its created event never arrived
+
+        var types = (await _admin.GetFromJsonAsync<JsonElement>($"{Reports}/finance?{Day}")).GetProperty("orderTypes").EnumerateArray().ToList();
+
+        var t = types.Single();
+        (t.GetProperty("orders").GetInt32(), t.GetProperty("revenue").GetDecimal()).Should().Be((1, 122_000m));
+    }
 }
