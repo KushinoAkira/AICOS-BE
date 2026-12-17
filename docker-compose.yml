@@ -168,10 +168,10 @@ services:
       # Sign in with Google (empty: off).
       Google__ClientId: ${GOOGLE_CLIENT_ID:-}
       Subscriptions__RequirePlanPayment: ${REQUIRE_PLAN_PAYMENT:-false}
-      # Google sign-in from the mobile app (web client id of the Firebase project aicos-mobile).
-      Google__MobileClientId: ${GOOGLE_MOBILE_CLIENT_ID:-766009611444-4atlbmchh9jk9d4cfgvvtthfuqeitf4n.apps.googleusercontent.com}
+      # Google sign-in from the mobile app (web client id of the Firebase project aicos-e822e).
+      Google__MobileClientId: ${GOOGLE_MOBILE_CLIENT_ID:-109888332796-mfofilkt47f9oel6nvcq2r9h28rmdtue.apps.googleusercontent.com}
       # Sign in with a phone number + SMS code (Firebase project whose ID tokens are accepted; empty: off).
-      Firebase__ProjectId: ${FIREBASE_PROJECT_ID:-aicos-mobile}
+      Firebase__ProjectId: ${FIREBASE_PROJECT_ID:-aicos-e822e}
     ports: ["5101:8080"]
 
   # ------------------------------------------------------------------ COMMERCE
