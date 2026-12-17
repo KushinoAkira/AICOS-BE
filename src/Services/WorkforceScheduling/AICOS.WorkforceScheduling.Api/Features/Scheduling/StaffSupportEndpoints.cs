@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AICOS.WorkforceScheduling.Api.Features.Scheduling;
 
-public sealed record CreateStaffSupportRequest(Guid? WorkShiftId, DateOnly? WorkDate, int? Headcount, string? Reason);
+public sealed record CreateStaffSupportRequest(Guid? WorkShiftId, DateOnly? WorkDate, int? Headcount, string? Reason, string? Role);
 
 public sealed record AssignStaffSupportRequest(Guid? EmployeeId);
 
@@ -35,6 +35,7 @@ public sealed record StaffSupportRequestResponse(
     int Headcount,
     int FilledCount,
     string Reason,
+    string? Role,
     StaffSupportStatus Status,
     DateTime CreatedAtUtc,
     IReadOnlyList<StaffSupportAssignmentResponse> Assignments);
@@ -99,6 +100,12 @@ public static class StaffSupportEndpoints
             errors.Add("Headcount", $"Ask for between 1 and {StaffSupportRequest.MaxHeadcount} people.");
         }
 
+        var role = StaffRoles.FirstOrDefault(x => string.Equals(x, r.Role?.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (role is null)
+        {
+            errors.Add("Role", "Say which role you need: Barista or Cashier.");
+        }
+
         errors.ThrowIfAny();
 
         var shift = await EmployeeEndpoints.FindShiftAsync(db, user, r.WorkShiftId!.Value, ct);
@@ -113,7 +120,7 @@ public static class StaffSupportEndpoints
         }
 
         await BranchScope.EnsureUsableAsync(branches, shift.BranchId, requireActive: true, ct);
-        var request = new StaffSupportRequest(shift.TenantId, shift.BranchId, shift, r.WorkDate!.Value, r.Headcount!.Value, r.Reason!);
+        var request = new StaffSupportRequest(shift.TenantId, shift.BranchId, shift, r.WorkDate!.Value, r.Headcount!.Value, r.Reason!, role!);
         db.StaffSupportRequests.Add(request);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/v1/workforce/staff-support-requests/{request.Id}", (await MapAsync(db, branches, [request], ct))[0]);
@@ -148,6 +155,11 @@ public static class StaffSupportEndpoints
         if (!StaffRoles.Contains(employee.Role))
         {
             throw new BusinessRuleException("support.not_staff", "Only a barista or a cashier can be sent to another branch.");
+        }
+
+        if (request.Role is not null && !string.Equals(employee.Role, request.Role, StringComparison.Ordinal))
+        {
+            throw new BusinessRuleException("support.role_mismatch", $"This request needs a {request.Role}, but {employee.FullName} is a {employee.Role}.");
         }
 
         if (employee.Status != EmployeeStatus.Active)
@@ -347,7 +359,7 @@ public static class StaffSupportEndpoints
             var filled = mine.Count(a => a.Status == StaffSupportAssignmentStatus.Assigned);
             return new StaffSupportRequestResponse(
                 r.Id, r.BranchId, names.GetValueOrDefault(r.BranchId) ?? "", r.WorkDate, r.StartTime, r.EndTime, r.ShiftName, r.WorkShiftId,
-                r.Headcount, filled, r.Reason, r.Status, r.CreatedAtUtc,
+                r.Headcount, filled, r.Reason, r.Role, r.Status, r.CreatedAtUtc,
                 mine.Select(a =>
                 {
                     employees.TryGetValue(a.EmployeeId, out var employee);

@@ -644,7 +644,7 @@ public sealed class StaffSupportRequest : AuditableEntity<Guid>, IBranchScoped
     {
     }
 
-    public StaffSupportRequest(Guid tenantId, Guid branchId, WorkShift shift, DateOnly workDate, int headcount, string reason)
+    public StaffSupportRequest(Guid tenantId, Guid branchId, WorkShift shift, DateOnly workDate, int headcount, string reason, string role)
     {
         if (headcount < 1 || headcount > MaxHeadcount)
         {
@@ -661,6 +661,7 @@ public sealed class StaffSupportRequest : AuditableEntity<Guid>, IBranchScoped
         ShiftName = shift.Name;
         Headcount = headcount;
         Reason = reason.Trim();
+        Role = role;
         Status = StaffSupportStatus.Open;
     }
 
@@ -682,6 +683,9 @@ public sealed class StaffSupportRequest : AuditableEntity<Guid>, IBranchScoped
     public int Headcount { get; private set; }
 
     public string Reason { get; private set; } = string.Empty;
+
+    /// <summary>The role the branch is short of (Barista or Cashier). Empty on requests made before roles were asked for: those take either.</summary>
+    public string? Role { get; private set; }
 
     public StaffSupportStatus Status { get; private set; }
 
