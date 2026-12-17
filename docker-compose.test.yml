@@ -32,6 +32,7 @@ services:
       Email__Smtp__Username: ""
       Email__Smtp__Password: ""
       Google__ClientId: ""
+      Google__MobileClientId: ""
   menu:
     <<: *test
     ports: !override ["127.0.0.1:15102:8080"]
