@@ -9,7 +9,7 @@
 # association rules are supposed to discover.
 param(
   [int]$Orders = 60,
-  # Quan 1 of "Ca phe Nha" (the brand the demo data belongs to).
+  # Quận 1 of "Cà phê Nhà" (the brand the demo data belongs to).
   [string]$BranchId = "b89526bb-b405-4033-b4df-56871c54ac84",
   # The cashier must belong to the same branch as the orders (BR-05).
   [string]$Cashier = "cashier@caphenha.local",
@@ -105,15 +105,15 @@ function Find-Product([string[]]$names) {
 # ---------------------------------------------------------------- basket templates
 # Each template is a "typical basket" of the shop. Weights drive how often it appears.
 $templates = @(
-  @{ name = "Ca phe sua + Banh croissant";      weight = 22; items = @("Ca phe sua", "Bánh croissant", "Croissant bo") }
+  @{ name = "Ca phe sua + Banh croissant";      weight = 22; items = @("Cà phê sữa", "Bánh croissant", "Croissant bơ") }
   @{ name = "Tra sua + Banh tiramisu";          weight = 18; items = @("Trà sữa trân châu", "Trà sữa ngũ vị", "Bánh tiramisu") }
-  @{ name = "Americano + Banh mi que pate";     weight = 14; items = @("Americano", "Ca phe den", "Banh mi que pate") }
-  @{ name = "Cappuccino + Hat dieu";            weight = 10; items = @("Cappuccino", "Hat dieu rang muoi") }
+  @{ name = "Americano + Banh mi que pate";     weight = 14; items = @("Americano", "Cà phê đen", "Bánh mì que pate") }
+  @{ name = "Cappuccino + Hat dieu";            weight = 10; items = @("Cappuccino", "Hạt điều rang muối") }
   @{ name = "Matcha latte + Banh";              weight = 10; items = @("Matcha latte", "Bánh croissant") }
-  @{ name = "Ca phe sua + Tra sua";             weight =  9; items = @("Ca phe sua", "Trà sữa trân châu") }
-  @{ name = "Ca phe sua + Banh mi que pate";    weight =  9; items = @("Ca phe sua", "Banh mi que pate") }
+  @{ name = "Ca phe sua + Tra sua";             weight =  9; items = @("Cà phê sữa", "Trà sữa trân châu") }
+  @{ name = "Ca phe sua + Banh mi que pate";    weight =  9; items = @("Cà phê sữa", "Bánh mì que pate") }
   @{ name = "Espresso don";                     weight =  5; items = @("Espresso") }
-  @{ name = "Cold brew + Hat dieu";             weight =  3; items = @("Cold brew", "Hat dieu rang muoi") }
+  @{ name = "Cold brew + Hat dieu";             weight =  3; items = @("Cold brew", "Hạt điều rang muối") }
 )
 
 # Resolve every template once; drop the ones whose products are not on the menu.

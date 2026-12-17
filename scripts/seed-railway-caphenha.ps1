@@ -95,11 +95,11 @@ $tenants = ItemsOf (Invoke-Json -Method Get -Url "$base/identity/tenants?pageSiz
 $cafe = $tenants | Where-Object { $_.code -eq "caphenha" } | Select-Object -First 1
 if (-not $cafe) {
   $cafe = Invoke-Json -Method Post -Url "$base/identity/tenants" -Headers $adminH -Body @{
-    name = "Ca phe Nha"
+    name = "Cà phê Nhà"
     code = "caphenha"
     planId = $standard.id
     firstAdmin = @{
-      fullName = "Chu quan"
+      fullName = "Chủ quán"
       email = "owner@caphenha.local"
       phone = "0901000001"
       password = $brandPassword
@@ -128,8 +128,8 @@ $owner = Login "owner@caphenha.local" $brandPassword
 $ownerH = AuthHeaders $owner.accessToken
 Write-Host "[brand profile]"
 $null = Invoke-Json -Method Put -Url "$base/identity/brand/profile" -Headers $ownerH -Body @{
-  name = "Ca phe Nha"
-  description = "Ca phe phin & specialty — mang di nhanh, diem thuong moi ly."
+  name = "Cà phê Nhà"
+  description = "Cà phê phin & specialty — mang đi nhanh, điểm thưởng mỗi ly."
   primaryColor = "#6F4E37"
   secondaryColor = "#C97B4A"
 } -AllowFail
@@ -150,9 +150,9 @@ function Ensure-Branch($headers, [string]$name, [string]$address, [string]$phone
 }
 
 Write-Host "[branches]"
-$q1 = Ensure-Branch $ownerH "Quan 1" "1 Nguyen Hue, Q1" "0281234567"
-$td = Ensure-Branch $ownerH "Thu Duc" "1 Vo Van Ngan, Thu Duc" "0287654321"
-$q3 = Ensure-Branch $ownerH "Quan 3" "88 Nguyen Thi Minh Khai, Q3" "0283456789"
+$q1 = Ensure-Branch $ownerH "Quận 1" "1 Nguyễn Huệ, Q1" "0281234567"
+$td = Ensure-Branch $ownerH "Thủ Đức" "1 Võ Văn Ngân, Thủ Đức" "0287654321"
+$q3 = Ensure-Branch $ownerH "Quận 3" "88 Nguyễn Thị Minh Khai, Q3" "0283456789"
 
 function Ensure-User($headers, [string]$fullName, [string]$email, [string]$role, $branchId) {
   $users = ItemsOf (Invoke-Json -Method Get -Url "$base/identity/users?pageSize=100" -Headers $headers)
@@ -174,15 +174,15 @@ function Ensure-User($headers, [string]$fullName, [string]$email, [string]$role,
 }
 
 Write-Host "[staff users]"
-$null = Ensure-User $ownerH "QL Quan 1" "manager@caphenha.local" "BranchManager" $q1.id
-$null = Ensure-User $ownerH "Pha che" "barista@caphenha.local" "Barista" $q1.id
-$null = Ensure-User $ownerH "Thu ngan" "cashier@caphenha.local" "Cashier" $q1.id
-$null = Ensure-User $ownerH "QL Thu Duc" "manager.td@caphenha.local" "BranchManager" $td.id
-$null = Ensure-User $ownerH "Pha che Thu Duc" "barista.td@caphenha.local" "Barista" $td.id
-$null = Ensure-User $ownerH "Thu ngan Thu Duc" "cashier.td@caphenha.local" "Cashier" $td.id
-$null = Ensure-User $ownerH "QL Quan 3" "manager.q3@caphenha.local" "BranchManager" $q3.id
-$null = Ensure-User $ownerH "Pha che Quan 3" "barista.q3@caphenha.local" "Barista" $q3.id
-$null = Ensure-User $ownerH "Thu ngan Quan 3" "cashier.q3@caphenha.local" "Cashier" $q3.id
+$null = Ensure-User $ownerH "QL Quận 1" "manager@caphenha.local" "BranchManager" $q1.id
+$null = Ensure-User $ownerH "Pha chế" "barista@caphenha.local" "Barista" $q1.id
+$null = Ensure-User $ownerH "Thu ngân" "cashier@caphenha.local" "Cashier" $q1.id
+$null = Ensure-User $ownerH "QL Thủ Đức" "manager.td@caphenha.local" "BranchManager" $td.id
+$null = Ensure-User $ownerH "Pha chế Thủ Đức" "barista.td@caphenha.local" "Barista" $td.id
+$null = Ensure-User $ownerH "Thu ngân Thủ Đức" "cashier.td@caphenha.local" "Cashier" $td.id
+$null = Ensure-User $ownerH "QL Quận 3" "manager.q3@caphenha.local" "BranchManager" $q3.id
+$null = Ensure-User $ownerH "Pha chế Quận 3" "barista.q3@caphenha.local" "Barista" $q3.id
+$null = Ensure-User $ownerH "Thu ngân Quận 3" "cashier.q3@caphenha.local" "Cashier" $q3.id
 
 Write-Host "[clear mustChangePassword via Railway SSH]"
 $sql = "UPDATE identity.users SET must_change_password = false WHERE email LIKE '%@caphenha.local';"
@@ -233,8 +233,8 @@ foreach ($row in $staffMap) {
       contractType = $contractType
     } -AllowFail
   }
-  $empCashier = Ensure-EmployeeLocal $mgrH $cashier "Thu ngan quay" "FullTime"
-  $empBarista = Ensure-EmployeeLocal $mgrH $barista "Pha che" "PartTime"
+  $empCashier = Ensure-EmployeeLocal $mgrH $cashier "Thu ngân quầy" "FullTime"
+  $empBarista = Ensure-EmployeeLocal $mgrH $barista "Pha chế" "PartTime"
 
   $shifts = ItemsOf (Invoke-Json -Method Get -Url "$base/workforce/work-shifts" -Headers $mgrH)
   function Ensure-Shift($headers, [string]$name, [string]$start, [string]$end) {
@@ -244,9 +244,9 @@ foreach ($row in $staffMap) {
       name = $name; startTime = $start; endTime = $end
     } -AllowFail
   }
-  $morning = Ensure-Shift $mgrH "Ca sang" "07:00:00" "12:00:00"
-  $afternoon = Ensure-Shift $mgrH "Ca chieu" "12:00:00" "18:00:00"
-  $null = Ensure-Shift $mgrH "Ca toi" "18:00:00" "22:00:00"
+  $morning = Ensure-Shift $mgrH "Ca sáng" "07:00:00" "12:00:00"
+  $afternoon = Ensure-Shift $mgrH "Ca chiều" "12:00:00" "18:00:00"
+  $null = Ensure-Shift $mgrH "Ca tối" "18:00:00" "22:00:00"
 
   if ($empCashier -and $empBarista -and $morning -and $afternoon) {
     $today = (Get-Date).Date

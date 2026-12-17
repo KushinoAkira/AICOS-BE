@@ -29,7 +29,7 @@ $q3 = $all | Where-Object { $_.name -match "Quan 3|Quận 3|Q3" } | Select-Objec
 if (-not $td) {
   try {
     $td = Invoke-RestMethod -Method Post -Uri "$base/identity/branches" -Headers $h -Body (@{
-        name = "Thu Duc"; address = "1 Vo Van Ngan, Thu Duc"; phone = "0287654321"
+        name = "Thủ Đức"; address = "1 Võ Văn Ngân, Thủ Đức"; phone = "0287654321"
         openingTime = "07:00:00"; closingTime = "22:00:00"
       } | ConvertTo-Json)
     Write-Host "Created branch TD: $($td.id)"
@@ -40,12 +40,12 @@ if (-not $td) {
 if (-not $q3) {
   try {
     $q3 = Invoke-RestMethod -Method Post -Uri "$base/identity/branches" -Headers $h -Body (@{
-        name = "Quan 3"; address = "88 Nguyen Thi Minh Khai, Q3"; phone = "0283456789"
+        name = "Quận 3"; address = "88 Nguyễn Thị Minh Khai, Q3"; phone = "0283456789"
         openingTime = "07:00:00"; closingTime = "22:00:00"
       } | ConvertTo-Json)
     Write-Host "Created branch Q3: $($q3.id)"
   } catch {
-    Write-Host "Skip Quan 3 branch (plan limit or API error): $($_.Exception.Message)"
+    Write-Host "Skip Quận 3 branch (plan limit or API error): $($_.Exception.Message)"
   }
 }
 
@@ -63,28 +63,28 @@ function Ensure-Category($name, $sort) {
   }
 }
 
-$catCoffee = Ensure-Category "Ca phe" 1
-$catTea = Ensure-Category "Tra" 2
-$catBakery = Ensure-Category "Banh" 3
-$catSnack = Ensure-Category "An vat" 4
+$catCoffee = Ensure-Category "Cà phê" 1
+$catTea = Ensure-Category "Trà" 2
+$catBakery = Ensure-Category "Bánh" 3
+$catSnack = Ensure-Category "Ăn vặt" 4
 
 $products = @(
-  @{ cat = $catCoffee.id; name = "Ca phe den"; desc = "Ca phe phin dam da, khong duong."; price = 25000; tags = @("dam", "truyen thong") }
-  @{ cat = $catCoffee.id; name = "Ca phe sua"; desc = "Ca phe phin pha sua dac."; price = 29000; tags = @("ban chay") }
-  @{ cat = $catCoffee.id; name = "Bac xiu"; desc = "Nhieu sua it ca phe, ngot diu."; price = 32000; tags = @("nhe", "beo") }
-  @{ cat = $catCoffee.id; name = "Americano"; desc = "Espresso pha loang, it calo."; price = 35000; tags = @("it calo") }
-  @{ cat = $catCoffee.id; name = "Latte"; desc = "Espresso voi sua tuoi va bot min."; price = 45000; tags = @("beo", "ban chay") }
-  @{ cat = $catCoffee.id; name = "Cappuccino"; desc = "Espresso, sua nong va bot day."; price = 45000; tags = @("dam") }
-  @{ cat = $catCoffee.id; name = "Cold brew"; desc = "Ca phe u lanh 18 gio."; price = 49000; tags = @("mua he") }
-  @{ cat = $catCoffee.id; name = "Espresso"; desc = "Mot shot espresso dam dac."; price = 30000; tags = @("dam", "tinh tao") }
-  @{ cat = $catTea.id; name = "Matcha latte"; desc = "Matcha Nhat pha sua tuoi."; price = 48000; tags = @("matcha") }
-  @{ cat = $catTea.id; name = "Tra dao cam sa"; desc = "Tra den, dao, cam va sa."; price = 42000; tags = @("giai nhiet", "mua he") }
-  @{ cat = $catTea.id; name = "Tra gung mat ong"; desc = "Tra gung am bung, khong caffeine."; price = 38000; tags = @("am", "khong caffeine") }
-  @{ cat = $catBakery.id; name = "Croissant bo"; desc = "Banh sung bo gion xop, hop ca phe."; price = 35000; tags = @("an kem", "bua sang") }
-  @{ cat = $catBakery.id; name = "Banh tiramisu"; desc = "Tiramisu vi ca phe."; price = 45000; tags = @("ngot", "an kem") }
-  @{ cat = $catBakery.id; name = "Banh mi que pate"; desc = "Banh mi que gion nhan pate."; price = 20000; tags = @("an sang") }
-  @{ cat = $catSnack.id; name = "Hat dieu rang muoi"; desc = "Hat dieu rang muoi gion."; price = 28000; tags = @("an vat") }
-  @{ cat = $catTea.id; name = "Sinh to xoai"; desc = "Xoai chin xay da - mon Thu Duc."; price = 42000; tags = @("trai cay", "mua he") }
+  @{ cat = $catCoffee.id; name = "Cà phê đen"; desc = "Cà phê phin đậm đà, không đường."; price = 25000; tags = @("dam", "truyen thong") }
+  @{ cat = $catCoffee.id; name = "Cà phê sữa"; desc = "Cà phê phin pha sữa đặc."; price = 29000; tags = @("ban chay") }
+  @{ cat = $catCoffee.id; name = "Bạc xỉu"; desc = "Nhiều sữa ít cà phê, ngọt dịu."; price = 32000; tags = @("nhe", "beo") }
+  @{ cat = $catCoffee.id; name = "Americano"; desc = "Espresso pha loãng, ít calo."; price = 35000; tags = @("it calo") }
+  @{ cat = $catCoffee.id; name = "Latte"; desc = "Espresso với sữa tươi và bọt mịn."; price = 45000; tags = @("beo", "ban chay") }
+  @{ cat = $catCoffee.id; name = "Cappuccino"; desc = "Espresso, sữa nóng và bọt dày."; price = 45000; tags = @("dam") }
+  @{ cat = $catCoffee.id; name = "Cold brew"; desc = "Cà phê ủ lạnh 18 giờ."; price = 49000; tags = @("mua he") }
+  @{ cat = $catCoffee.id; name = "Espresso"; desc = "Một shot espresso đậm đặc."; price = 30000; tags = @("dam", "tinh tao") }
+  @{ cat = $catTea.id; name = "Matcha latte"; desc = "Matcha Nhật pha sữa tươi."; price = 48000; tags = @("matcha") }
+  @{ cat = $catTea.id; name = "Trà đào cam sả"; desc = "Trà đen, đào, cam và sả."; price = 42000; tags = @("giai nhiet", "mua he") }
+  @{ cat = $catTea.id; name = "Trà gừng mật ong"; desc = "Trà gừng ấm bụng, không caffeine."; price = 38000; tags = @("am", "khong caffeine") }
+  @{ cat = $catBakery.id; name = "Croissant bơ"; desc = "Bánh sừng bò giòn xốp, hợp cà phê."; price = 35000; tags = @("an kem", "bua sang") }
+  @{ cat = $catBakery.id; name = "Bánh tiramisu"; desc = "Tiramisu vị cà phê."; price = 45000; tags = @("ngot", "an kem") }
+  @{ cat = $catBakery.id; name = "Bánh mì que pate"; desc = "Bánh mì que giòn nhân pate."; price = 20000; tags = @("an sang") }
+  @{ cat = $catSnack.id; name = "Hạt điều rang muối"; desc = "Hạt điều rang muối giòn."; price = 28000; tags = @("an vat") }
+  @{ cat = $catTea.id; name = "Sinh tố xoài"; desc = "Xoài chín xay đá - món Thủ Đức."; price = 42000; tags = @("trai cay", "mua he") }
 )
 
 $existItems = ItemsOf (Invoke-RestMethod -Uri "$base/menu/products?pageSize=100" -Headers $h)
@@ -115,27 +115,27 @@ function Publish($productId, $branchId, $price) {
     } | ConvertTo-Json) | Out-Null
 }
 
-# Quận 1: almost everything except Sinh to xoai
-$q1Names = $products | Where-Object { $_.name -ne "Sinh to xoai" } | ForEach-Object { $_.name }
+# Quận 1: almost everything except Sinh tố xoài
+$q1Names = $products | Where-Object { $_.name -ne "Sinh tố xoài" } | ForEach-Object { $_.name }
 foreach ($n in $q1Names) {
   $p = $created[$n]
   Publish $p.id $q1.id ([int]$p.basePrice)
 }
 
 if ($td) {
-  # Thủ Đức: narrower set + Sinh to xoai (only when the plan allows a 2nd branch)
-  $tdNames = @("Ca phe den", "Ca phe sua", "Bac xiu", "Cold brew", "Tra dao cam sa", "Sinh to xoai", "Banh mi que pate", "Hat dieu rang muoi")
+  # Thủ Đức: narrower set + Sinh tố xoài (only when the plan allows a 2nd branch)
+  $tdNames = @("Cà phê đen", "Cà phê sữa", "Bạc xỉu", "Cold brew", "Trà đào cam sả", "Sinh tố xoài", "Bánh mì que pate", "Hạt điều rang muối")
   foreach ($n in $tdNames) {
     $p = $created[$n]
-    $price = if ($n -eq "Bac xiu") { 30000 } elseif ($n -eq "Cold brew") { 45000 } else { [int]$p.basePrice }
+    $price = if ($n -eq "Bạc xỉu") { 30000 } elseif ($n -eq "Cold brew") { 45000 } else { [int]$p.basePrice }
     Publish $p.id $td.id $price
   }
 }
 if ($q3) {
-  # Quận 3: same as Q1 but Ca phe sua is 35.000 (branch price override demo)
+  # Quận 3: same as Q1 but Cà phê sữa is 35.000 (branch price override demo)
   foreach ($n in $q1Names) {
     $p = $created[$n]
-    $price = if ($n -eq "Ca phe sua") { 35000 } else { [int]$p.basePrice }
+    $price = if ($n -eq "Cà phê sữa") { 35000 } else { [int]$p.basePrice }
     Publish $p.id $q3.id $price
   }
 }
