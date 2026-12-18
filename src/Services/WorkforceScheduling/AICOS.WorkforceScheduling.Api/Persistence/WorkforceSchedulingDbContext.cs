@@ -141,6 +141,7 @@ internal sealed class StaffSupportRequestConfiguration : IEntityTypeConfiguratio
         builder.Property(r => r.Id).ValueGeneratedNever();
         builder.Property(r => r.Reason).HasMaxLength(StaffSupportRequest.ReasonMaxLength).IsRequired();
         builder.Property(r => r.ShiftName).HasMaxLength(50).IsRequired();
+        builder.Property(r => r.Role).HasMaxLength(20);
         builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
         builder.HasOne<WorkShift>().WithMany().HasForeignKey(r => r.WorkShiftId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(r => new { r.TenantId, r.BranchId, r.Status });
