@@ -33,6 +33,8 @@ public sealed class WorkforceSchedulingDbContext(DbContextOptions<WorkforceSched
 
     public DbSet<PaidLeaveDay> PaidLeaveDays => Set<PaidLeaveDay>();
 
+    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+
     public DbSet<PayrollPeriod> PayrollPeriods => Set<PayrollPeriod>();
 
     public DbSet<PayrollPeriodLine> PayrollPeriodLines => Set<PayrollPeriodLine>();
@@ -254,6 +256,22 @@ internal sealed class PaidLeaveDayConfiguration : IEntityTypeConfiguration<PaidL
         builder.HasOne<Employee>().WithMany().HasForeignKey(d => d.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(d => new { d.EmployeeId, d.Date }).IsUnique();
         builder.HasIndex(d => new { d.TenantId, d.BranchId, d.Date });
+    }
+}
+
+internal sealed class LeaveRequestConfiguration : IEntityTypeConfiguration<LeaveRequest>
+{
+    public void Configure(EntityTypeBuilder<LeaveRequest> builder)
+    {
+        builder.ToTable("leave_requests");
+        builder.HasKey(l => l.Id);
+        builder.Property(l => l.Id).ValueGeneratedNever();
+        builder.Property(l => l.Reason).HasMaxLength(LeaveRequest.ReasonMaxLength).IsRequired();
+        builder.Property(l => l.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(l => l.ReviewNote).HasMaxLength(LeaveRequest.ReasonMaxLength);
+        builder.HasOne<Employee>().WithMany().HasForeignKey(l => l.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(l => new { l.EmployeeId, l.Date });
+        builder.HasIndex(l => new { l.TenantId, l.BranchId, l.Status });
     }
 }
 

@@ -1059,3 +1059,87 @@ public sealed class PaidLeaveDay : AuditableEntity<Guid>, IBranchScoped
 
     public string Reason { get; private set; } = string.Empty;
 }
+
+/// <summary>Where a full-time employee's day-off request stands.</summary>
+public enum LeaveRequestStatus
+{
+    /// <summary>Waiting for the branch manager.</summary>
+    Pending,
+
+    /// <summary>Approved: the day became a paid leave day and the employee's shifts of that day were released.</summary>
+    Approved,
+    Rejected,
+
+    /// <summary>The employee took the request back while it was waiting.</summary>
+    Withdrawn,
+}
+
+/// <summary>
+/// A full-time employee asking the branch manager for a whole day off. Approving it makes the day a <see cref="PaidLeaveDay"/>
+/// (a paid working day in the payroll) and releases the shifts the manager had given the employee that day.
+/// </summary>
+public sealed class LeaveRequest : AuditableEntity<Guid>, IBranchScoped
+{
+    public const int ReasonMaxLength = 300;
+
+    private LeaveRequest()
+    {
+    }
+
+    public LeaveRequest(Guid tenantId, Guid branchId, Guid employeeId, DateOnly date, string reason)
+    {
+        Id = Guid.NewGuid();
+        TenantId = tenantId;
+        BranchId = branchId;
+        EmployeeId = employeeId;
+        Date = date;
+        Reason = reason;
+        Status = LeaveRequestStatus.Pending;
+    }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid BranchId { get; private set; }
+
+    public Guid EmployeeId { get; private set; }
+
+    public DateOnly Date { get; private set; }
+
+    public string Reason { get; private set; } = string.Empty;
+
+    public LeaveRequestStatus Status { get; private set; }
+
+    /// <summary>What the manager answered (required when rejecting).</summary>
+    public string? ReviewNote { get; private set; }
+
+    public Guid? ReviewedBy { get; private set; }
+
+    public DateTime? ReviewedAtUtc { get; private set; }
+
+    public void Approve(Guid? managerId, string? note, DateTime nowUtc) => Review(LeaveRequestStatus.Approved, managerId, note, nowUtc);
+
+    public void Reject(Guid? managerId, string note, DateTime nowUtc) => Review(LeaveRequestStatus.Rejected, managerId, note, nowUtc);
+
+    public void Withdraw()
+    {
+        EnsurePending();
+        Status = LeaveRequestStatus.Withdrawn;
+    }
+
+    private void Review(LeaveRequestStatus next, Guid? managerId, string? note, DateTime nowUtc)
+    {
+        EnsurePending();
+        Status = next;
+        ReviewNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        ReviewedBy = managerId;
+        ReviewedAtUtc = nowUtc;
+    }
+
+    private void EnsurePending()
+    {
+        if (Status != LeaveRequestStatus.Pending)
+        {
+            throw new BusinessRuleException("leave.invalid_status", "This leave request has already been answered or withdrawn.");
+        }
+    }
+}
