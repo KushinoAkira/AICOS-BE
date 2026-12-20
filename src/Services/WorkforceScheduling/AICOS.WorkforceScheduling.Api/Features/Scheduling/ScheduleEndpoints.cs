@@ -318,6 +318,14 @@ public static class ScheduleEndpoints
             throw new ValidationFailedException("EmployeeId", "The employee is inactive.");
         }
 
+        // Full-time staff have a fixed schedule the manager makes (they confirm it or ask to swap); only part-time staff sign up for shifts.
+        if (me.ContractType == ContractType.FullTime && !me.IsManager)
+        {
+            throw new BusinessRuleException(
+                "shift.fulltime_scheduled_by_manager",
+                "Full-time staff are scheduled by their manager and do not sign up for shifts.");
+        }
+
         var tenantId = TenantScope.Require(user);
         var shift = await db.WorkShifts.FirstOrDefaultAsync(s => s.Id == r.WorkShiftId && s.TenantId == tenantId && s.DeletedAtUtc == null, ct)
             ?? throw new NotFoundException("Work shift", r.WorkShiftId!.Value);

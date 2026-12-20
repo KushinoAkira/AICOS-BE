@@ -32,6 +32,22 @@ public sealed class WorkforceShiftRegistrationTests : WorkforceTestBase
     }
 
     [Fact]
+    public async Task A_full_time_employee_does_not_register_the_manager_schedules_them_and_they_confirm()
+    {
+        var shift = await NewShiftAsync("Sáng", "07:00", "12:00");
+        var (user, employee) = await NewEmployeeAsync("Bình Toàn Thời Gian", contract: "FullTime");
+        var staff = Staff(user);
+
+        await staff.Post($"{Assignments}/register", new { workShiftId = shift, workDate = D(Monday.AddDays(1)) })
+            .ShouldBe(422, "shift.fulltime_scheduled_by_manager");
+
+        // The schedule the manager makes for them is theirs to confirm.
+        var assigned = await Manager.PostOk(Assignments, new { employeeId = employee, workShiftId = shift, workDate = D(Monday.AddDays(1)) });
+        var confirmed = await staff.PostOk($"{Assignments}/{assigned.Id()}/confirm", new { });
+        confirmed.GetProperty("status").GetString().Should().Be("Confirmed");
+    }
+
+    [Fact]
     public async Task Registering_is_limited_to_the_own_branch_overlaps_and_the_past()
     {
         var shift = await NewShiftAsync("Sáng", "07:00", "12:00");
