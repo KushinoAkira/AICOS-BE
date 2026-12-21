@@ -27,24 +27,18 @@ public sealed class LoggingEmailSender(ILogger<LoggingEmailSender> logger, IHost
     {
         if (environment.IsDevelopment() && message.LogPreview is not null)
         {
-            return SendAsync(message.To, message.Subject, message.LogPreview, cancellationToken);
+            logger.LogWarning("[DEV EMAIL - not really sent] To: {To} | Subject: {Subject} | {Body}", message.To, message.Subject, message.LogPreview);
+            return Task.CompletedTask;
         }
 
         logger.LogWarning("Email requested but no mail provider is configured. Subject: {Subject}", message.Subject);
         return Task.CompletedTask;
     }
 
+    /// <summary>A plain body is never written to the log: only a masked address and the subject.</summary>
     public Task SendAsync(string to, string subject, string body, CancellationToken cancellationToken)
     {
-        if (environment.IsDevelopment())
-        {
-            logger.LogWarning("[DEV EMAIL - not really sent] To: {To} | Subject: {Subject} | {Body}", to, subject, body);
-        }
-        else
-        {
-            logger.LogWarning("Email requested but no mail provider is configured. To: {To} | Subject: {Subject}", Mask(to), subject);
-        }
-
+        logger.LogWarning("Email requested but no mail provider is configured. To: {To} | Subject: {Subject}", Mask(to), subject);
         return Task.CompletedTask;
     }
 

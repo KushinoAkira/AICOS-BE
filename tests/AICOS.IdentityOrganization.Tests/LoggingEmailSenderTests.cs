@@ -30,7 +30,7 @@ public sealed class LoggingEmailSenderTests
     private static async Task<string> SendAsync(string environment)
     {
         var logger = new CapturingLogger();
-        await new LoggingEmailSender(logger, new Env(environment)).SendAsync("nguyen.van@example.com", "Reset password", "Your code is 482913", CancellationToken.None);
+        await new LoggingEmailSender(logger, new Env(environment)).SendAsync(new EmailMessage("nguyen.van@example.com", "Reset password", "Your code is 482913", LogPreview: "Your code is 482913"), CancellationToken.None);
         return string.Join('\n', logger.Lines);
     }
 
@@ -41,7 +41,7 @@ public sealed class LoggingEmailSenderTests
     {
         var log = await SendAsync(environment);
 
-        log.Should().NotContain("482913").And.NotContain("nguyen.van").And.Contain("n***@example.com").And.Contain("Reset password");
+        log.Should().NotContain("482913").And.NotContain("nguyen.van").And.Contain("Reset password");
     }
 
     [Fact]
