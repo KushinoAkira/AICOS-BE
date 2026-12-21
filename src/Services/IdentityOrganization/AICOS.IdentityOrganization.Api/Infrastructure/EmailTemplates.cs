@@ -53,6 +53,21 @@ public static class EmailTemplates
         return new EmailMessage(to, "AICOS - Đăng ký thương hiệu đã được duyệt", text, html);
     }
 
+    public static EmailMessage BrandAdminCreated(string to, string? ownerName, string brandName, string? appUrl, string temporaryPassword)
+    {
+        var link = string.IsNullOrWhiteSpace(appUrl) ? null : appUrl.TrimEnd('/') + "/staff-login";
+        var text = $"{Greeting(ownerName)}\n\nThương hiệu \"{brandName}\" đã được tạo trên AICOS. Thông tin đăng nhập của bạn:\n"
+            + (link is null ? string.Empty : $"Trang đăng nhập (Đăng nhập nhân viên): {link}\n")
+            + $"Tài khoản: {to}\nMật khẩu tạm: {temporaryPassword}\n\nHãy đổi mật khẩu ngay sau lần đăng nhập đầu tiên.";
+        var html = Layout(
+            "Tài khoản quản trị thương hiệu",
+            $"<p>{Html(Greeting(ownerName))}</p><p>Thương hiệu <strong>{Html(brandName)}</strong> đã được tạo trên AICOS. Thông tin đăng nhập của bạn:</p>"
+            + $"<p>Tài khoản: <strong>{Html(to)}</strong><br>Mật khẩu tạm: <strong style=\"font-family:Consolas,monospace;font-size:18px\">{Html(temporaryPassword)}</strong></p>"
+            + (link is null ? string.Empty : $"<p><a href=\"{Html(link)}\" style=\"display:inline-block;background:#6f4e37;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none\">Đăng nhập nhân viên</a></p>")
+            + "<p>Hãy đổi mật khẩu ngay sau lần đăng nhập đầu tiên.</p>");
+        return new EmailMessage(to, "AICOS - Tài khoản quản trị thương hiệu của bạn", text, html);
+    }
+
     public static EmailMessage BrandRejected(string to, string? ownerName, string brandName, string reason)
     {
         var text = $"{Greeting(ownerName)}\n\nRất tiếc, đăng ký thương hiệu \"{brandName}\" chưa được duyệt.\nLý do: {reason}\nBạn có thể liên hệ đội ngũ nền tảng để được hỗ trợ.";
