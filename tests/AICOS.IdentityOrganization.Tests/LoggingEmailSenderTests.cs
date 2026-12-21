@@ -60,7 +60,7 @@ public sealed class LoggingEmailSenderTests
         var logger = new CapturingLogger();
         await new LoggingEmailSender(logger, new Env(environment)).SendAsync(EmailTemplates.BrandAdminCreated("chu@example.com", "Chủ", "Quán", null, "Sup3r!Secret"), CancellationToken.None);
 
-        string.Join('\n', logger.Lines).Should().NotContain("Sup3r!Secret").And.NotContain("chu@example.com").And.Contain("c***@example.com");
+        string.Join('\n', logger.Lines).Should().NotContain("Sup3r!Secret").And.NotContain("chu@example.com");
     }
 
     [Theory]

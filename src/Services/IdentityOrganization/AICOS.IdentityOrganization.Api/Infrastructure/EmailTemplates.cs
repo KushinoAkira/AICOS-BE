@@ -18,7 +18,7 @@ public static class EmailTemplates
             $"<p>{Html(Greeting(fullName))}</p><p>Mã đặt lại mật khẩu của bạn là:</p>"
             + $"<p style=\"font-size:30px;letter-spacing:8px;font-weight:700;margin:16px 0\">{Html(code)}</p>"
             + $"<p>Mã có hiệu lực trong {validMinutes} phút. Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>");
-        return new EmailMessage(to, "AICOS - Mã đặt lại mật khẩu", text, html);
+        return new EmailMessage(to, "AICOS - Mã đặt lại mật khẩu", text, html, LogPreview: text);
     }
 
     public static EmailMessage SignUpCode(string to, string? fullName, string code, int validMinutes)
@@ -29,7 +29,7 @@ public static class EmailTemplates
             $"<p>{Html(Greeting(fullName))}</p><p>Mã xác thực tài khoản của bạn là:</p>"
             + $"<p style=\"font-size:30px;letter-spacing:8px;font-weight:700;margin:16px 0\">{Html(code)}</p>"
             + $"<p>Mã có hiệu lực trong {validMinutes} phút. Nếu bạn không đăng ký, hãy bỏ qua email này.</p>");
-        return new EmailMessage(to, "AICOS - Mã xác thực tài khoản", text, html);
+        return new EmailMessage(to, "AICOS - Mã xác thực tài khoản", text, html, LogPreview: text);
     }
 
     public static EmailMessage BrandRegistrationReceived(string to, string? ownerName, string brandName)

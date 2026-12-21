@@ -1,7 +1,7 @@
 namespace AICOS.IdentityOrganization.Api.Infrastructure;
 
 /// <summary>One email: a plain text body for every client and an optional HTML body for the ones that show it.</summary>
-public sealed record EmailMessage(string To, string Subject, string TextBody, string? HtmlBody = null, bool HasSecret = false);
+public sealed record EmailMessage(string To, string Subject, string TextBody, string? HtmlBody = null, bool HasSecret = false, string? LogPreview = null);
 
 public interface IEmailSender
 {
@@ -19,15 +19,18 @@ public interface IEmailSender
 /// </summary>
 public sealed class LoggingEmailSender(ILogger<LoggingEmailSender> logger, IHostEnvironment environment) : IEmailSender
 {
-    /// <summary>A mail that carries a password never reaches the log, not even in Development.</summary>
-    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken) =>
-        message.HasSecret
-            ? SendWithoutBodyAsync(message.To, message.Subject)
-            : SendAsync(message.To, message.Subject, message.TextBody, cancellationToken);
-
-    private Task SendWithoutBodyAsync(string to, string subject)
+    /// <summary>
+    /// Only <see cref="EmailMessage.LogPreview"/> (a reset or sign-up code, set by those mails alone) can reach the Development log: a mail that carries a
+    /// password has no preview, so the password never reaches a log.
+    /// </summary>
+    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
-        logger.LogWarning("Email with sign-in details requested but no mail provider is configured. To: {To} | Subject: {Subject}", Mask(to), subject);
+        if (environment.IsDevelopment() && message.LogPreview is not null)
+        {
+            return SendAsync(message.To, message.Subject, message.LogPreview, cancellationToken);
+        }
+
+        logger.LogWarning("Email requested but no mail provider is configured. Subject: {Subject}", message.Subject);
         return Task.CompletedTask;
     }
 
