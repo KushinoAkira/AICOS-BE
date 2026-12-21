@@ -82,8 +82,15 @@ public sealed class BrandSelfServiceTests : IDisposable
     private Task<HttpResponseMessage> RegisterAsync(RegisterBrandRequest? request = null) =>
         _anonymous.PostAsJsonAsync($"{Base}/auth/register-brand", request ?? Registration(), Json);
 
-    private Task<HttpResponseMessage> LoginAsync(string email, string password = Password) =>
-        _anonymous.PostAsJsonAsync($"{Base}/auth/login", new LoginRequest(email, password), Json);
+    /// <summary>The password mailed with the approval (the owner never chose one); before any approval mail there is none to know.</summary>
+    private string MailedPasswordOf(string email)
+    {
+        var mail = _factory.Emails.Sent.LastOrDefault(m => m.To == email && m.Body.Contains("Mật khẩu tạm: "));
+        return mail.Body is null ? Password : System.Text.RegularExpressions.Regex.Match(mail.Body, @"Mật khẩu tạm: (\S+)").Groups[1].Value;
+    }
+
+    private Task<HttpResponseMessage> LoginAsync(string email, string? password = null) =>
+        _anonymous.PostAsJsonAsync($"{Base}/auth/login", new LoginRequest(email, password ?? MailedPasswordOf(email)), Json);
 
     private static async Task<string?> ErrorCodeAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString();
@@ -114,9 +121,7 @@ public sealed class BrandSelfServiceTests : IDisposable
         body.TryGetProperty("accessToken", out _).Should().BeFalse();                                   // no session before approval
         (await StatusInDatabaseAsync("cafe-sai-gon")).Should().Be(TenantStatus.Pending);
 
-        var login = await LoginAsync("owner@cafesaigon.vn");
-        login.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await ErrorCodeAsync(login)).Should().Be("tenant.pending_approval");
+        (await LoginAsync("owner@cafesaigon.vn")).StatusCode.Should().NotBe(HttpStatusCode.OK);          // nobody knows a password yet
         (await _anonymous.GetAsync($"{Base}/public/brands/cafe-sai-gon")).StatusCode.Should().Be(HttpStatusCode.NotFound);   // a pending brand has no public page
         _factory.Emails.Sent.Should().ContainSingle().Which.To.Should().Be("owner@cafesaigon.vn");
 
@@ -124,7 +129,7 @@ public sealed class BrandSelfServiceTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<IdentityOrganizationDbContext>();
         var owner = await db.Users.SingleAsync(u => u.Email == "owner@cafesaigon.vn");
         (owner.Role, owner.TenantId).Should().Be((AicosRoles.BrandAdmin, (await db.Tenants.SingleAsync(t => t.Code == "cafe-sai-gon")).Id));
-        owner.PasswordHash.Should().NotContain(Password);                                              // only the hash is stored
+        owner.PasswordHash.Should().NotContain(Password);                                              // only a hash is stored, and it is not one the owner typed
     }
 
     [Fact]
@@ -133,8 +138,6 @@ public sealed class BrandSelfServiceTests : IDisposable
         (await RegisterAsync(Registration(code: "x"))).StatusCode.Should().Be(HttpStatusCode.BadRequest);                                          // code too short
         (await RegisterAsync(Registration(code: "1abc"))).StatusCode.Should().Be(HttpStatusCode.BadRequest);                                      // must start with a letter
         (await RegisterAsync(Registration(email: "not-an-email"))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await RegisterAsync(Registration(password: "short"))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await RegisterAsync(Registration(confirm: "Different1234"))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await RegisterAsync(new RegisterBrandRequest(null, null, null, null, null, null, null, null))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await RegisterAsync(Registration() with { Description = new string('x', 501) })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
@@ -180,6 +183,7 @@ public sealed class BrandSelfServiceTests : IDisposable
         (await LoginAsync("owner@cafesaigon.vn")).StatusCode.Should().Be(HttpStatusCode.OK);              // now the owner can sign in
         (await _anonymous.GetAsync($"{Base}/public/brands/cafe-sai-gon")).StatusCode.Should().Be(HttpStatusCode.OK);
         _factory.Emails.Sent.Last().Subject.Should().Contain("đã được duyệt");
+        _factory.Emails.Sent.Last().Body.Should().Contain("Mật khẩu tạm: ").And.Contain("owner@cafesaigon.vn");
 
         var audit = await _superAdmin.GetFromJsonAsync<JsonElement>($"{Base}/audit-logs?pageSize=50");
         audit.GetProperty("items").EnumerateArray().Select(a => a.GetProperty("action").GetString()).Should().Contain(["tenant.registered", "tenant.approved"]);
@@ -196,8 +200,7 @@ public sealed class BrandSelfServiceTests : IDisposable
 
         rejected.StatusCode.Should().Be(HttpStatusCode.OK);
         (await StatusInDatabaseAsync("cafe-sai-gon")).Should().Be(TenantStatus.Rejected);
-        var login = await LoginAsync("owner@cafesaigon.vn");
-        (login.StatusCode, await ErrorCodeAsync(login)).Should().Be((HttpStatusCode.Forbidden, "tenant.rejected"));
+        (await LoginAsync("owner@cafesaigon.vn")).StatusCode.Should().NotBe(HttpStatusCode.OK);
         (await _anonymous.GetAsync($"{Base}/public/brands/cafe-sai-gon")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         _factory.Emails.Sent.Last().Body.Should().Contain("Thông tin không hợp lệ");
         (await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenant.Id}/approve", new { })).StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -243,6 +246,41 @@ public sealed class BrandSelfServiceTests : IDisposable
         (await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenant.Id}/subscription/payments", new { amount = 490_000, method = "BankTransfer", reference = "SIM-ABC123" }, Json)).EnsureSuccessStatusCode();
 
         (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{tenant.Id}", Json))!.Status.Should().Be(TenantStatus.Active);
+        (await LoginAsync("x@example.com")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_registration_is_saved_before_the_payment_and_the_credentials_are_mailed_on_approval()
+    {
+        _factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<SubscriptionOptions>>().Value.RequirePlanPayment = true;
+        var plan = await NewPlanAsync();
+        Task<HttpResponseMessage> Save(string name = "Quán X") => _anonymous.PostAsJsonAsync($"{Base}/auth/register-brand",
+            new RegisterBrandRequest(name, "quan-x", "Chủ", "x@example.com", "0901234567", null, null, null, plan.Id, null, PayLater: true), Json);
+
+        var saved = await Save();
+        saved.StatusCode.Should().Be(HttpStatusCode.Created);
+        var registration = (await saved.Content.ReadFromJsonAsync<RegisterBrandResponse>(Json))!;
+        var again = await Save("Quán X mới");
+        again.StatusCode.Should().Be(HttpStatusCode.Created);                                              // the owner came back before paying
+        (await again.Content.ReadFromJsonAsync<RegisterBrandResponse>(Json))!.TenantId.Should().Be(registration.TenantId);
+        var pending = (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Base}/tenants?status=Pending", Json))!.Items.Single(t => t.Code == "quan-x");
+        (pending.Name, pending.PaymentClaimReference).Should().Be(("Quán X mới", null));
+        (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Base}/tenants?search=quan-x", Json))!.Items.Should().ContainSingle();
+
+        const string reference = "9007199254000009";
+        var attach = (string email, string reference) => _anonymous.PostAsJsonAsync($"{Base}/auth/register-brand/payment", new AttachBrandPaymentRequest(registration.TenantId, email, reference), Json);
+        (await attach("x@example.com", reference)).StatusCode.Should().Be(HttpStatusCode.BadRequest);      // not paid yet
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Paid);
+        (await attach("someone@else.com", reference)).StatusCode.Should().Be(HttpStatusCode.NotFound);     // not the owner of this registration
+        (await attach("x@example.com", reference)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await attach("x@example.com", reference)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await Save()).StatusCode.Should().Be(HttpStatusCode.Conflict);                                    // paid registrations are not rewritten
+        (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{registration.TenantId}", Json))!.PaymentClaimReference.Should().Be("payos:" + reference);
+
+        _factory.Emails.Sent.Should().NotContain(m => m.Body.Contains("Mật khẩu tạm"));                    // nothing with a password before approval
+        (await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{registration.TenantId}/approve", new { })).EnsureSuccessStatusCode();
+        _factory.Open(registration.TenantId);
+        MailedPasswordOf("x@example.com").Should().NotBe(Password);
         (await LoginAsync("x@example.com")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 

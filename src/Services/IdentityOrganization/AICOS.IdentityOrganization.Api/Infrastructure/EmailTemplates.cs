@@ -42,13 +42,16 @@ public static class EmailTemplates
         return new EmailMessage(to, "AICOS - Đã nhận đăng ký thương hiệu", text, html);
     }
 
-    public static EmailMessage BrandApproved(string to, string? ownerName, string brandName, string? appUrl)
+    public static EmailMessage BrandApproved(string to, string? ownerName, string brandName, string? appUrl, string? temporaryPassword = null)
     {
-        var link = string.IsNullOrWhiteSpace(appUrl) ? null : appUrl.TrimEnd('/') + "/login";
-        var text = $"{Greeting(ownerName)}\n\nThương hiệu \"{brandName}\" đã được duyệt. Bạn có thể đăng nhập ngay bây giờ.{(link is null ? string.Empty : $"\nĐăng nhập: {link}")}";
+        var link = string.IsNullOrWhiteSpace(appUrl) ? null : appUrl.TrimEnd('/') + (temporaryPassword is null ? "/login" : "/staff-login");
+        var creds = temporaryPassword is null ? string.Empty : $"\nTài khoản: {to}\nMật khẩu tạm: {temporaryPassword}\nHãy đổi mật khẩu ngay sau lần đăng nhập đầu tiên.";
+        var text = $"{Greeting(ownerName)}\n\nThương hiệu \"{brandName}\" đã được duyệt. Bạn có thể đăng nhập ngay bây giờ.{(link is null ? string.Empty : $"\nĐăng nhập: {link}")}{creds}";
         var html = Layout(
             "Đăng ký đã được duyệt",
             $"<p>{Html(Greeting(ownerName))}</p><p>Thương hiệu <strong>{Html(brandName)}</strong> đã được duyệt. Bạn có thể đăng nhập ngay bây giờ.</p>"
+            + (temporaryPassword is null ? string.Empty
+                : $"<p>Tài khoản: <strong>{Html(to)}</strong><br>Mật khẩu tạm: <strong style=\"font-family:Consolas,monospace;font-size:18px\">{Html(temporaryPassword)}</strong></p><p>Hãy đổi mật khẩu ngay sau lần đăng nhập đầu tiên.</p>")
             + (link is null ? string.Empty : $"<p><a href=\"{Html(link)}\" style=\"display:inline-block;background:#6f4e37;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none\">Đăng nhập</a></p>"));
         return new EmailMessage(to, "AICOS - Đăng ký thương hiệu đã được duyệt", text, html);
     }
