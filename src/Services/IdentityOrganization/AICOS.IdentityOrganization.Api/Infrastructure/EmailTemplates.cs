@@ -53,7 +53,7 @@ public static class EmailTemplates
             + (temporaryPassword is null ? string.Empty
                 : $"<p>Tài khoản: <strong>{Html(to)}</strong><br>Mật khẩu tạm: <strong style=\"font-family:Consolas,monospace;font-size:18px\">{Html(temporaryPassword)}</strong></p><p>Hãy đổi mật khẩu ngay sau lần đăng nhập đầu tiên.</p>")
             + (link is null ? string.Empty : $"<p><a href=\"{Html(link)}\" style=\"display:inline-block;background:#6f4e37;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none\">Đăng nhập</a></p>"));
-        return new EmailMessage(to, "AICOS - Đăng ký thương hiệu đã được duyệt", text, html);
+        return new EmailMessage(to, "AICOS - Đăng ký thương hiệu đã được duyệt", text, html, HasSecret: temporaryPassword is not null);
     }
 
     public static EmailMessage BrandAdminCreated(string to, string? ownerName, string brandName, string? appUrl, string temporaryPassword)
@@ -68,7 +68,7 @@ public static class EmailTemplates
             + $"<p>Tài khoản: <strong>{Html(to)}</strong><br>Mật khẩu tạm: <strong style=\"font-family:Consolas,monospace;font-size:18px\">{Html(temporaryPassword)}</strong></p>"
             + (link is null ? string.Empty : $"<p><a href=\"{Html(link)}\" style=\"display:inline-block;background:#6f4e37;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none\">Đăng nhập nhân viên</a></p>")
             + "<p>Hãy đổi mật khẩu ngay sau lần đăng nhập đầu tiên.</p>");
-        return new EmailMessage(to, "AICOS - Tài khoản quản trị thương hiệu của bạn", text, html);
+        return new EmailMessage(to, "AICOS - Tài khoản quản trị thương hiệu của bạn", text, html, HasSecret: true);
     }
 
     public static EmailMessage BrandRejected(string to, string? ownerName, string brandName, string reason)

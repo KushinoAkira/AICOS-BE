@@ -53,6 +53,17 @@ public sealed class LoggingEmailSenderTests
     }
 
     [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task A_mail_with_a_password_never_reaches_the_log(string environment)
+    {
+        var logger = new CapturingLogger();
+        await new LoggingEmailSender(logger, new Env(environment)).SendAsync(EmailTemplates.BrandAdminCreated("chu@example.com", "Chủ", "Quán", null, "Sup3r!Secret"), CancellationToken.None);
+
+        string.Join('\n', logger.Lines).Should().NotContain("Sup3r!Secret").And.NotContain("chu@example.com").And.Contain("c***@example.com");
+    }
+
+    [Theory]
     [InlineData("a@b.com", "a***@b.com")]
     [InlineData("nguyen.van@example.com", "n***@example.com")]
     [InlineData("not-an-email", "***")]

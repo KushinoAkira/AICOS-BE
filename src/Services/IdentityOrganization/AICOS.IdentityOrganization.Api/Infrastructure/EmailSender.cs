@@ -1,7 +1,7 @@
 namespace AICOS.IdentityOrganization.Api.Infrastructure;
 
 /// <summary>One email: a plain text body for every client and an optional HTML body for the ones that show it.</summary>
-public sealed record EmailMessage(string To, string Subject, string TextBody, string? HtmlBody = null);
+public sealed record EmailMessage(string To, string Subject, string TextBody, string? HtmlBody = null, bool HasSecret = false);
 
 public interface IEmailSender
 {
@@ -19,6 +19,18 @@ public interface IEmailSender
 /// </summary>
 public sealed class LoggingEmailSender(ILogger<LoggingEmailSender> logger, IHostEnvironment environment) : IEmailSender
 {
+    /// <summary>A mail that carries a password never reaches the log, not even in Development.</summary>
+    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken) =>
+        message.HasSecret
+            ? SendWithoutBodyAsync(message.To, message.Subject)
+            : SendAsync(message.To, message.Subject, message.TextBody, cancellationToken);
+
+    private Task SendWithoutBodyAsync(string to, string subject)
+    {
+        logger.LogWarning("Email with sign-in details requested but no mail provider is configured. To: {To} | Subject: {Subject}", Mask(to), subject);
+        return Task.CompletedTask;
+    }
+
     public Task SendAsync(string to, string subject, string body, CancellationToken cancellationToken)
     {
         if (environment.IsDevelopment())
