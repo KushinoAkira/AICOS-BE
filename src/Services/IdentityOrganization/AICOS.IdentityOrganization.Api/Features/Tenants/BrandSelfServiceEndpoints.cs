@@ -186,6 +186,16 @@ public static partial class BrandSelfServiceEndpoints
         if (tenant.RequestedPlanId is { } planId && await db.SubscriptionPlans.AnyAsync(p => p.Id == planId && p.IsActive, ct))
         {
             var sub = await Subscriptions.TenantSubscriptionEndpoints.AssignPlanAsync(db, audit, tenant, planId, startDate: null, clock, ct);
+            var now = clock.GetUtcNow().UtcDateTime;
+            if (tenant.PaymentClaimReference is { } claim && claim.StartsWith(PlanPaymentReference.Prefix, StringComparison.Ordinal)
+                && sub.Fee > 0 && sub.PaymentStatus != SubscriptionPaymentStatus.Paid)
+            {
+                // The plan fee was already collected and checked through payOS while the owner registered: keep it in the payment history.
+                sub.AddPayment(sub.Fee, now);
+                db.SubscriptionPayments.Add(new SubscriptionPayment(sub.Id, tenant.Id, sub.Fee, now, "payOS", claim, sub.PeriodStartUtc, user.UserId));
+                audit.Record(AuditScope.Platform, tenant.Id, "subscription.payment_recorded", "Subscription", sub.Id, null, Subscriptions.TenantSubscriptionEndpoints.Snapshot(sub));
+            }
+
             Subscriptions.SubscriptionRules.OpenWhenPaid(tenant, sub);
         }
 
