@@ -13,17 +13,17 @@ namespace AICOS.WorkforceScheduling.Api.Features.Payroll;
 
 /// <summary>PUT /pay-rules: the whole rule set of the brand. Rates are VND.</summary>
 public sealed record PayRuleRequest(
-    decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate, decimal? OvertimeAfterHours, decimal? OvertimeMultiplier,
-    int? StandardWorkingDays = null, decimal? SundayOvertimeMultiplier = null, bool? InsuranceEnabled = null, decimal? InsuranceRate = null, decimal? FullTimeAllowance = null, bool? AllowanceProrated = null);
+    decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate,
+    int? StandardWorkingDays = null, decimal? FullTimeAllowance = null, bool? AllowanceProrated = null);
 
 /// <summary><see cref="IsConfigured"/> is false until the Brand Admin saves the rules for the first time.</summary>
 public sealed record PayRuleResponse(
-    bool IsConfigured, decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate, decimal? OvertimeAfterHours, decimal? OvertimeMultiplier,
-    int? StandardWorkingDays = null, decimal? SundayOvertimeMultiplier = null, bool? InsuranceEnabled = null, decimal? InsuranceRate = null, decimal? FullTimeAllowance = null, bool? AllowanceProrated = null)
+    bool IsConfigured, decimal? FullTimeDayRate, decimal? PartTimeHourRate, decimal? ReplacementHourRate,
+    int? StandardWorkingDays = null, decimal? FullTimeAllowance = null, bool? AllowanceProrated = null)
 {
     public static PayRuleResponse From(PayRule r) =>
-        new(true, r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate, r.OvertimeAfterHours, r.OvertimeMultiplier,
-            r.StandardWorkingDays, r.SundayOvertimeMultiplier, r.InsuranceEnabled, r.InsuranceRate, r.FullTimeAllowance, r.AllowanceProrated);
+        new(true, r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate,
+            r.StandardWorkingDays, r.FullTimeAllowance, r.AllowanceProrated);
 }
 
 /// <summary>POST /payroll/adjustments. Amount is whole VND: positive adds to the pay, negative deducts.</summary>
@@ -46,8 +46,8 @@ public sealed record PaidLeaveResponse(Guid Id, Guid EmployeeId, string Employee
 }
 
 public sealed record PayrollTotals(
-    decimal BasePay, decimal OvertimePay, decimal ReplacementPay, decimal Adjustments, decimal TotalPay, int UnreviewedRecords,
-    decimal Allowance = 0, decimal Bonus = 0, decimal InsuranceDeduction = 0, decimal Penalty = 0, decimal Advance = 0, decimal TotalIncome = 0, decimal TotalDeductions = 0);
+    decimal BasePay, decimal ReplacementPay, decimal Adjustments, decimal TotalPay, int UnreviewedRecords,
+    decimal Allowance = 0, decimal Bonus = 0, decimal Penalty = 0, decimal Advance = 0, decimal TotalIncome = 0, decimal TotalDeductions = 0);
 
 public sealed record PayrollSummaryResponse(DateOnly From, DateOnly To, Guid? BranchId, PayRuleResponse Rules, List<PayrollLine> Lines, PayrollTotals Totals);
 
@@ -83,7 +83,7 @@ public static class PayrollEndpoints
     {
         var tenantId = TenantScope.Require(user);
         var rule = await db.PayRules.AsNoTracking().FirstOrDefaultAsync(r => r.TenantId == tenantId, ct);
-        return rule is null ? new PayRuleResponse(false, null, null, null, null, null) : PayRuleResponse.From(rule);
+        return rule is null ? new PayRuleResponse(false, null, null, null) : PayRuleResponse.From(rule);
     }
 
     private static async Task<PayRuleResponse> UpdateRulesAsync(
@@ -105,29 +105,9 @@ public static class PayrollEndpoints
             errors.Add("ReplacementHourRate", "Replacement-shift hourly rate must be greater than 0 and at most 10,000,000 VND.");
         }
 
-        if (r.OvertimeAfterHours is null or < 1 or > 24)
-        {
-            errors.Add("OvertimeAfterHours", "Overtime starts after 1-24 hours a day.");
-        }
-
-        if (r.OvertimeMultiplier is null or < 1 or > 5)
-        {
-            errors.Add("OvertimeMultiplier", "The overtime multiplier must be between 1 and 5.");
-        }
-
         if (r.StandardWorkingDays is < 1 or > 31)
         {
             errors.Add("StandardWorkingDays", "The standard working days of a month are between 1 and 31.");
-        }
-
-        if (r.SundayOvertimeMultiplier is < 1 or > 5)
-        {
-            errors.Add("SundayOvertimeMultiplier", "The Sunday overtime multiplier must be between 1 and 5.");
-        }
-
-        if (r.InsuranceRate is < 0 or > 0.5m)
-        {
-            errors.Add("InsuranceRate", "The insurance rate is between 0 and 0.5 (0.105 = 10.5%).");
         }
 
         if (r.FullTimeAllowance is { } fa && (fa is < 0 or > 100_000_000m || fa != decimal.Truncate(fa)))
@@ -142,23 +122,20 @@ public static class PayrollEndpoints
         var before = rule is null ? null : Snapshot(rule);
         // The salary fields are optional: left out, an existing rule keeps its value and a new rule gets the default.
         var standardDays = r.StandardWorkingDays ?? rule?.StandardWorkingDays ?? PayRule.DefaultStandardWorkingDays;
-        var sundayMultiplier = r.SundayOvertimeMultiplier ?? rule?.SundayOvertimeMultiplier ?? PayRule.DefaultSundayOvertimeMultiplier;
-        var insuranceEnabled = r.InsuranceEnabled ?? rule?.InsuranceEnabled ?? true;
-        var insuranceRate = r.InsuranceRate ?? rule?.InsuranceRate ?? PayRule.DefaultInsuranceRate;
         var allowance = r.FullTimeAllowance ?? rule?.FullTimeAllowance ?? 0;
         var prorated = r.AllowanceProrated ?? rule?.AllowanceProrated ?? false;
         if (rule is null)
         {
             rule = new PayRule(
-                tenantId, r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value, r.OvertimeAfterHours!.Value, r.OvertimeMultiplier!.Value,
-                standardDays, sundayMultiplier, insuranceEnabled, insuranceRate, allowance, prorated);
+                tenantId, r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value,
+                standardDays, allowance, prorated);
             db.PayRules.Add(rule);
         }
         else
         {
             rule.Update(
-                r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value, r.OvertimeAfterHours!.Value, r.OvertimeMultiplier!.Value,
-                standardDays, sundayMultiplier, insuranceEnabled, insuranceRate, allowance, prorated);
+                r.FullTimeDayRate!.Value, r.PartTimeHourRate!.Value, r.ReplacementHourRate!.Value,
+                standardDays, allowance, prorated);
         }
 
         await db.SaveChangesAsync(ct);
@@ -169,8 +146,8 @@ public static class PayrollEndpoints
 
     private static object Snapshot(PayRule r) => new
     {
-        r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate, r.OvertimeAfterHours, r.OvertimeMultiplier,
-        r.StandardWorkingDays, r.SundayOvertimeMultiplier, r.InsuranceEnabled, r.InsuranceRate, r.FullTimeAllowance, r.AllowanceProrated,
+        r.FullTimeDayRate, r.PartTimeHourRate, r.ReplacementHourRate,
+        r.StandardWorkingDays, r.FullTimeAllowance, r.AllowanceProrated,
     };
 
     // ------------------------------------------------------------------ payroll
@@ -191,19 +168,19 @@ public static class PayrollEndpoints
 
         var csv = new StringBuilder();
         csv.AppendLine(
-            "Employee,Contract,Worked days,Paid leave days,Paid days,Regular hours,Overtime hours,Replacement hours,Absences,Unreviewed records,Base pay,Overtime pay,Replacement pay,"
-            + "Allowance,Bonus,Insurance deduction,Penalty,Advance,Adjustments,Total income,Total deductions,Total pay");
+            "Employee,Contract,Worked days,Paid leave days,Paid days,Regular hours,Replacement hours,Absences,Unreviewed records,Base pay,Replacement pay,"
+            + "Allowance,Bonus,Penalty,Advance,Adjustments,Total income,Total deductions,Total pay");
         foreach (var l in summary.Lines)
         {
             csv.AppendLine(string.Join(',',
-                Escape(l.EmployeeName), l.ContractType, l.WorkedDays, l.PaidLeaveDays, l.PaidDays, Number(l.RegularHours), Number(l.OvertimeHours), Number(l.ReplacementHours),
-                l.Absences, l.UnreviewedRecords, Number(l.BasePay), Number(l.OvertimePay), Number(l.ReplacementPay), Number(l.Allowance), Number(l.Bonus),
-                Number(l.InsuranceDeduction), Number(l.Penalty), Number(l.Advance), Number(l.Adjustments), Number(l.TotalIncome), Number(l.TotalDeductions), Number(l.TotalPay)));
+                Escape(l.EmployeeName), l.ContractType, l.WorkedDays, l.PaidLeaveDays, l.PaidDays, Number(l.RegularHours), Number(l.ReplacementHours),
+                l.Absences, l.UnreviewedRecords, Number(l.BasePay), Number(l.ReplacementPay), Number(l.Allowance), Number(l.Bonus),
+                Number(l.Penalty), Number(l.Advance), Number(l.Adjustments), Number(l.TotalIncome), Number(l.TotalDeductions), Number(l.TotalPay)));
         }
 
         var t = summary.Totals;
-        csv.AppendLine(string.Join(',', "TOTAL", "", "", "", "", "", "", "", "", t.UnreviewedRecords, Number(t.BasePay), Number(t.OvertimePay), Number(t.ReplacementPay),
-            Number(t.Allowance), Number(t.Bonus), Number(t.InsuranceDeduction), Number(t.Penalty), Number(t.Advance), Number(t.Adjustments), Number(t.TotalIncome),
+        csv.AppendLine(string.Join(',', "TOTAL", "", "", "", "", "", "", "", t.UnreviewedRecords, Number(t.BasePay), Number(t.ReplacementPay),
+            Number(t.Allowance), Number(t.Bonus), Number(t.Penalty), Number(t.Advance), Number(t.Adjustments), Number(t.TotalIncome),
             Number(t.TotalDeductions), Number(t.TotalPay)));
 
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
@@ -267,8 +244,8 @@ public static class PayrollEndpoints
             .ToList();
 
         var totals = new PayrollTotals(
-            lines.Sum(l => l.BasePay), lines.Sum(l => l.OvertimePay), lines.Sum(l => l.ReplacementPay), lines.Sum(l => l.Adjustments), lines.Sum(l => l.TotalPay), lines.Sum(l => l.UnreviewedRecords),
-            lines.Sum(l => l.Allowance), lines.Sum(l => l.Bonus), lines.Sum(l => l.InsuranceDeduction), lines.Sum(l => l.Penalty), lines.Sum(l => l.Advance),
+            lines.Sum(l => l.BasePay), lines.Sum(l => l.ReplacementPay), lines.Sum(l => l.Adjustments), lines.Sum(l => l.TotalPay), lines.Sum(l => l.UnreviewedRecords),
+            lines.Sum(l => l.Allowance), lines.Sum(l => l.Bonus), lines.Sum(l => l.Penalty), lines.Sum(l => l.Advance),
             lines.Sum(l => l.TotalIncome), lines.Sum(l => l.TotalDeductions));
         return new PayrollSummaryResponse(from!.Value, to!.Value, branch, PayRuleResponse.From(rules), lines, totals);
     }

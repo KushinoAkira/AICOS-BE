@@ -383,29 +383,6 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("full_time_day_rate");
 
-                    b.Property<bool>("InsuranceEnabled")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("insurance_enabled");
-
-                    b.Property<decimal>("InsuranceRate")
-                        .ValueGeneratedOnAdd()
-                        .HasPrecision(6, 4)
-                        .HasColumnType("numeric(6,4)")
-                        .HasDefaultValue(0.105m)
-                        .HasColumnName("insurance_rate");
-
-                    b.Property<decimal>("OvertimeAfterHours")
-                        .HasPrecision(5, 2)
-                        .HasColumnType("numeric(5,2)")
-                        .HasColumnName("overtime_after_hours");
-
-                    b.Property<decimal>("OvertimeMultiplier")
-                        .HasPrecision(5, 2)
-                        .HasColumnType("numeric(5,2)")
-                        .HasColumnName("overtime_multiplier");
-
                     b.Property<decimal>("PartTimeHourRate")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
@@ -421,13 +398,6 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(26)
                         .HasColumnName("standard_working_days");
-
-                    b.Property<decimal>("SundayOvertimeMultiplier")
-                        .ValueGeneratedOnAdd()
-                        .HasPrecision(5, 2)
-                        .HasColumnType("numeric(5,2)")
-                        .HasDefaultValue(2.0m)
-                        .HasColumnName("sunday_overtime_multiplier");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -450,11 +420,9 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
 
                     b.ToTable("pay_rules", "workforce", t =>
                         {
-                            t.HasCheckConstraint("ck_pay_rules_overtime_range", "overtime_after_hours BETWEEN 1 AND 24 AND overtime_multiplier BETWEEN 1 AND 5");
-
                             t.HasCheckConstraint("ck_pay_rules_rates_positive", "full_time_day_rate > 0 AND part_time_hour_rate > 0 AND replacement_hour_rate > 0");
 
-                            t.HasCheckConstraint("ck_pay_rules_salary_range", "standard_working_days BETWEEN 1 AND 31 AND sunday_overtime_multiplier BETWEEN 1 AND 5 AND insurance_rate BETWEEN 0 AND 0.5 AND full_time_allowance >= 0");
+                            t.HasCheckConstraint("ck_pay_rules_salary_range", "standard_working_days BETWEEN 1 AND 31 AND full_time_allowance >= 0");
                         });
                 });
 
@@ -686,26 +654,10 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("numeric(14,0)")
                         .HasColumnName("gross_pay");
 
-                    b.Property<decimal>("InsuranceDeduction")
-                        .ValueGeneratedOnAdd()
-                        .HasPrecision(14)
-                        .HasColumnType("numeric(14,0)")
-                        .HasDefaultValue(0m)
-                        .HasColumnName("insurance_deduction");
-
                     b.Property<decimal>("NetPay")
                         .HasPrecision(14)
                         .HasColumnType("numeric(14,0)")
                         .HasColumnName("net_pay");
-
-                    b.Property<double>("OvertimeHours")
-                        .HasColumnType("double precision")
-                        .HasColumnName("overtime_hours");
-
-                    b.Property<decimal>("OvertimePay")
-                        .HasPrecision(14)
-                        .HasColumnType("numeric(14,0)")
-                        .HasColumnName("overtime_pay");
 
                     b.Property<DateTime?>("PaidAtUtc")
                         .HasColumnType("timestamp with time zone")

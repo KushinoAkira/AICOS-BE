@@ -171,21 +171,15 @@ internal sealed class PayRuleConfiguration : IEntityTypeConfiguration<PayRule>
         builder.ToTable("pay_rules", t =>
         {
             t.HasCheckConstraint("ck_pay_rules_rates_positive", "full_time_day_rate > 0 AND part_time_hour_rate > 0 AND replacement_hour_rate > 0");
-            t.HasCheckConstraint("ck_pay_rules_overtime_range", "overtime_after_hours BETWEEN 1 AND 24 AND overtime_multiplier BETWEEN 1 AND 5");
             t.HasCheckConstraint(
                 "ck_pay_rules_salary_range",
-                "standard_working_days BETWEEN 1 AND 31 AND sunday_overtime_multiplier BETWEEN 1 AND 5 AND insurance_rate BETWEEN 0 AND 0.5 AND full_time_allowance >= 0");
+                "standard_working_days BETWEEN 1 AND 31 AND full_time_allowance >= 0");
         });
         builder.Property(r => r.Id).ValueGeneratedNever();
         builder.Property(r => r.FullTimeDayRate).HasPrecision(14, 2);
         builder.Property(r => r.PartTimeHourRate).HasPrecision(14, 2);
         builder.Property(r => r.ReplacementHourRate).HasPrecision(14, 2);
-        builder.Property(r => r.OvertimeAfterHours).HasPrecision(5, 2);
-        builder.Property(r => r.OvertimeMultiplier).HasPrecision(5, 2);
         builder.Property(r => r.StandardWorkingDays).HasDefaultValue(PayRule.DefaultStandardWorkingDays);
-        builder.Property(r => r.SundayOvertimeMultiplier).HasPrecision(5, 2).HasDefaultValue(PayRule.DefaultSundayOvertimeMultiplier);
-        builder.Property(r => r.InsuranceEnabled).HasDefaultValue(true);
-        builder.Property(r => r.InsuranceRate).HasPrecision(6, 4).HasDefaultValue(PayRule.DefaultInsuranceRate);
         builder.Property(r => r.FullTimeAllowance).HasPrecision(14, 0).HasDefaultValue(0m);
         builder.Property(r => r.AllowanceProrated).HasDefaultValue(false);
         builder.HasIndex(r => r.TenantId).IsUnique();
@@ -291,13 +285,11 @@ internal sealed class PayrollPeriodLineConfiguration : IEntityTypeConfiguration<
         builder.Property(l => l.EmployeeName).HasMaxLength(255).IsRequired();
         builder.Property(l => l.ContractType).HasConversion<string>().HasMaxLength(10);
         builder.Property(l => l.BasePay).HasPrecision(14, 0);
-        builder.Property(l => l.OvertimePay).HasPrecision(14, 0);
         builder.Property(l => l.ReplacementPay).HasPrecision(14, 0);
         builder.Property(l => l.Adjustments).HasPrecision(14, 0);
         builder.Property(l => l.GrossPay).HasPrecision(14, 0);
         builder.Property(l => l.Allowance).HasPrecision(14, 0).HasDefaultValue(0m);
         builder.Property(l => l.Bonus).HasPrecision(14, 0).HasDefaultValue(0m);
-        builder.Property(l => l.InsuranceDeduction).HasPrecision(14, 0).HasDefaultValue(0m);
         builder.Property(l => l.Penalty).HasPrecision(14, 0).HasDefaultValue(0m);
         builder.Property(l => l.Advance).HasPrecision(14, 0).HasDefaultValue(0m);
         builder.Property(l => l.NetPay).HasPrecision(14, 0);

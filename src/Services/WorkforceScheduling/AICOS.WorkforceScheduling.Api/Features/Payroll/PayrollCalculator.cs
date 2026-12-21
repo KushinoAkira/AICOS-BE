@@ -4,8 +4,8 @@ using AICOS.WorkforceScheduling.Api.Domain;
 namespace AICOS.WorkforceScheduling.Api.Features.Payroll;
 
 /// <summary>
-/// One employee's pay for a period. <see cref="TotalIncome"/> = base + overtime + replacement + allowance + bonus; <see cref="TotalDeductions"/> =
-/// insurance + penalty + advance; <see cref="TotalPay"/> (the net pay) is the difference, never below zero. <see cref="Adjustments"/> is the signed
+/// One employee's pay for a period. <see cref="TotalIncome"/> = base + replacement + allowance + bonus; <see cref="TotalDeductions"/> =
+/// penalty + advance; <see cref="TotalPay"/> (the net pay) is the difference, never below zero. <see cref="Adjustments"/> is the signed
 /// sum of the manual adjustments (kept for older clients); the allowance, bonus, penalty and advance columns split them by category.
 /// </summary>
 public sealed record PayrollLine(
@@ -15,12 +15,10 @@ public sealed record PayrollLine(
     ContractType ContractType,
     int WorkedDays,
     double RegularHours,
-    double OvertimeHours,
     double ReplacementHours,
     int Absences,
     int UnreviewedRecords,
     decimal BasePay,
-    decimal OvertimePay,
     decimal ReplacementPay,
     decimal Adjustments,
     decimal TotalPay,
@@ -28,7 +26,6 @@ public sealed record PayrollLine(
     int PaidLeaveDays = 0,
     decimal Allowance = 0,
     decimal Bonus = 0,
-    decimal InsuranceDeduction = 0,
     decimal Penalty = 0,
     decimal Advance = 0,
     decimal TotalIncome = 0,
@@ -38,16 +35,14 @@ public sealed record PayrollLine(
     public decimal GrossPay => TotalIncome - TotalDeductions;
 
     [JsonIgnore]
-    public PayrollBreakdown Breakdown => new(PaidDays, PaidLeaveDays, Allowance, Bonus, InsuranceDeduction, Penalty, Advance);
+    public PayrollBreakdown Breakdown => new(PaidDays, PaidLeaveDays, Allowance, Bonus, Penalty, Advance);
 }
 
 /// <summary>
 /// Pay calculation (BR-53), a pure function of the pay rules, the employee's own rates and the approved attendance records (BR-54).
 /// Full-time with a base salary: base / standard working days x paid days (attendance days plus paid leave days, at most the standard days);
-/// without one, the day rate of the pay rules per working day. Overtime is the hours beyond the daily threshold, at the hourly equivalent
-/// of the pay x the multiplier (a Sunday has its own multiplier). Part-time: hours x hourly rate. Every approved replacement hour earns the
-/// replacement rate, whatever the contract (BR-52). Insurance is a share of the base salary of a full-time employee. Unreviewed records
-/// are not paid and are counted.
+/// without one, the day rate of the pay rules per working day. Part-time: every approved hour x hourly rate, with no multiplier. Every approved
+/// replacement hour earns the replacement rate, whatever the contract (BR-52). Unreviewed records are not paid and are counted.
 /// </summary>
 public static class PayrollCalculator
 {
@@ -71,22 +66,8 @@ public static class PayrollCalculator
             paidDays = Math.Min(paidDays, standardDays);
         }
 
-        // The hourly pay overtime is paid on, and the multiplier of each day.
-        var hourly = fullTime
-            ? salary is not null ? salary.Value / standardDays / 8m : rules.FullTimeDayRate / rules.OvertimeAfterHours
-            : employee.HourlyRate is > 0 ? employee.HourlyRate.Value : rules.PartTimeHourRate;
-
-        // Hours beyond the daily threshold are overtime for everyone (BR-53, "applicable overtime requirements").
-        var threshold = (double)rules.OvertimeAfterHours;
-        double regular = 0, overtime = 0;
-        decimal overtimePay = 0;
-        foreach (var (date, hours) in regularByDate)
-        {
-            regular += Math.Min(hours, threshold);
-            var extra = Math.Max(0, hours - threshold);
-            overtime += extra;
-            overtimePay += (decimal)extra * hourly * (date.DayOfWeek == DayOfWeek.Sunday ? rules.SundayOvertimeMultiplier : rules.OvertimeMultiplier);
-        }
+        var hourly = employee.HourlyRate is > 0 ? employee.HourlyRate.Value : rules.PartTimeHourRate;
+        var regular = regularByDate.Values.Sum();
 
         var basePay = fullTime
             ? salary is not null ? salary.Value * paidDays / standardDays : paidDays * rules.FullTimeDayRate
@@ -94,7 +75,6 @@ public static class PayrollCalculator
 
         var replacementPay = (decimal)replacementHours * rules.ReplacementHourRate;
         basePay = Money(basePay);
-        overtimePay = Money(overtimePay);
         replacementPay = Money(replacementPay);
 
         var items = adjustmentItems ?? LegacyAdjustment(adjustments);
@@ -117,10 +97,9 @@ public static class PayrollCalculator
             ? rules.AllowanceProrated ? Money(rules.FullTimeAllowance * paidDays / standardDays) : rules.FullTimeAllowance
             : 0;
         var allowance = allowanceAdj + fixedAllowance;
-        var insurance = salary is not null && paidDays > 0 && rules.InsuranceEnabled ? Money(salary.Value * rules.InsuranceRate) : 0;
 
-        var income = basePay + overtimePay + replacementPay + allowance + bonus;
-        var deductions = insurance + penalty + advance;
+        var income = basePay + replacementPay + allowance + bonus;
+        var deductions = penalty + advance;
         var signedAdjustments = items.Sum(a => a.Amount);
 
         return new PayrollLine(
@@ -130,12 +109,10 @@ public static class PayrollCalculator
             employee.ContractType,
             days,
             Math.Round(regular, 2),
-            Math.Round(overtime, 2),
             Math.Round(replacementHours, 2),
             records.Count(a => a.IsAbsent && a.ReviewStatus == AttendanceReviewStatus.Approved),
             records.Count(a => ShiftAssignment.ActiveStatuses.Contains(a.Status) && a.ReviewStatus == AttendanceReviewStatus.Unreviewed && hasEnded(a)),
             basePay,
-            overtimePay,
             replacementPay,
             signedAdjustments,
             Math.Max(0, income - deductions),
@@ -143,7 +120,6 @@ public static class PayrollCalculator
             leaveDays,
             allowance,
             bonus,
-            insurance,
             penalty,
             advance,
             income,

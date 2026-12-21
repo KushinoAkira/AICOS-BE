@@ -196,22 +196,21 @@ public sealed class PendingOracleCaseTests
     public void Payroll001()
     {
         var line = Pay(ContractType.FullTime, Worked(8));
-        (line.WorkedDays, line.BasePay, line.OvertimePay, line.TotalPay).Should().Be((1, 300_000m, 0m, 300_000m));
+        (line.WorkedDays, line.BasePay, line.TotalPay).Should().Be((1, 300_000m, 300_000m));
     }
 
-    [Fact(DisplayName = "BE-PAYROLL-002 [N] part-time hours below the threshold are regular pay")]
+    [Fact(DisplayName = "BE-PAYROLL-002 [N] part-time hours are paid at the hourly rate")]
     public void Payroll002()
     {
         var line = Pay(ContractType.PartTime, Worked(5));
-        (line.RegularHours, line.OvertimeHours, line.BasePay).Should().Be((5d, 0d, 150_000m));
+        (line.RegularHours, line.BasePay).Should().Be((5d, 150_000m));
     }
 
-    [Fact(DisplayName = "BE-PAYROLL-003 [B] overtime starts only above the threshold")]
+    [Fact(DisplayName = "BE-PAYROLL-003 [B] hours beyond eight are paid at the same hourly rate")]
     public void Payroll003()
     {
-        Pay(ContractType.PartTime, Worked(8)).OvertimeHours.Should().Be(0);
         var line = Pay(ContractType.PartTime, Worked(8.5));
-        (line.RegularHours, line.OvertimeHours, line.OvertimePay).Should().Be((8d, 0.5d, 22_500m));
+        (line.RegularHours, line.BasePay).Should().Be((8.5d, 255_000m));
     }
 
     [Fact(DisplayName = "BE-PAYROLL-004 [N] a replacement shift is paid at the replacement rate")]

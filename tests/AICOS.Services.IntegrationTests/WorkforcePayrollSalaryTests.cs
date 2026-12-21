@@ -7,8 +7,8 @@ using AICOS.WorkforceScheduling.Api.Features.Payroll;
 namespace AICOS.Services.IntegrationTests;
 
 /// <summary>
-/// The redesigned payroll: monthly base salary / standard working days for full-time staff, hourly rate for part-time, overtime (Sunday
-/// included), paid leave, allowance, insurance and categorized adjustments. The calculator tests use the sample table of the proposal.
+/// The redesigned payroll: monthly base salary / standard working days for full-time staff, hourly rate for part-time, paid leave, allowance
+/// and categorized adjustments (no overtime, no insurance). The calculator tests use the sample table of the proposal.
 /// </summary>
 public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
 {
@@ -17,8 +17,8 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
     private const string Leave = $"{Payroll}/paid-leave";
     private const string Periods = $"{Payroll}/periods";
 
-    // 26 standard days, overtime after 8 h at 150% (Sunday 200%), insurance 10.5%, part-time 25,000/h, replacement 30,000/h, allowance 600,000.
-    private static readonly PayRule Rules = new(Guid.NewGuid(), 300_000, 25_000, 30_000, 8, 1.5m, 26, 2.0m, true, 0.105m, 600_000);
+    // 26 standard days, part-time 25,000/h, replacement 30,000/h, allowance 600,000.
+    private static readonly PayRule Rules = new(Guid.NewGuid(), 300_000, 25_000, 30_000, 26, 600_000);
 
     private static Employee FullTime(decimal? salary, string name = "FT")
     {
@@ -55,11 +55,10 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
 
     // ------------------------------------------------------------------ the sample table
     [Fact]
-    public void An_full_time_26_paid_days_with_overtime_bonus_penalty_and_advance()
+    public void An_full_time_26_paid_days_with_bonus_penalty_and_advance()
     {
         var an = FullTime(7_500_000);
-        var days = Weekdays(25);
-        var records = days.Select((d, i) => i == 0 ? Worked(an, d, 7, 21) : Worked(an, d, 7, 15)).ToList();     // the first day is 14 h = 8 h + 6 h overtime
+        var records = Weekdays(25).Select(d => Worked(an, d, 7, 15)).ToList();
         var leave = new[] { Monday.AddDays(6) };                                                                 // a Sunday nobody worked
         var items = new[] { Adj(AdjustmentCategory.Bonus, 200_000), Adj(AdjustmentCategory.Penalty, -50_000), Adj(AdjustmentCategory.Advance, -500_000) };
 
@@ -69,16 +68,13 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
         line.PaidLeaveDays.Should().Be(1);
         line.PaidDays.Should().Be(26);
         line.BasePay.Should().Be(7_500_000);
-        line.OvertimeHours.Should().Be(6);
-        line.OvertimePay.Should().Be(324_519);
         line.Allowance.Should().Be(600_000);
         line.Bonus.Should().Be(200_000);
-        line.TotalIncome.Should().Be(8_624_519);
-        line.InsuranceDeduction.Should().Be(787_500);
+        line.TotalIncome.Should().Be(8_300_000);
         line.Penalty.Should().Be(50_000);
         line.Advance.Should().Be(500_000);
-        line.TotalDeductions.Should().Be(1_337_500);
-        line.TotalPay.Should().Be(7_287_019);
+        line.TotalDeductions.Should().Be(550_000);
+        line.TotalPay.Should().Be(7_750_000);
     }
 
     [Fact]
@@ -91,11 +87,10 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
 
         line.PaidDays.Should().Be(24);
         line.BasePay.Should().Be(6_461_538);
-        line.OvertimePay.Should().Be(0);
         line.Allowance.Should().Be(600_000);
         line.TotalIncome.Should().Be(7_061_538);
-        line.InsuranceDeduction.Should().Be(735_000);
-        line.TotalPay.Should().Be(6_326_538);
+        line.TotalDeductions.Should().Be(0);
+        line.TotalPay.Should().Be(7_061_538);
     }
 
     [Fact]
@@ -103,7 +98,7 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
     {
         var binh = FullTime(7_000_000, "Bình");
         var records = Weekdays(24).Select(d => Worked(binh, d, 7, 15)).ToList();
-        var prorated = new PayRule(Guid.NewGuid(), 300_000, 25_000, 30_000, 8, 1.5m, 26, 2.0m, true, 0.105m, 600_000, allowanceProrated: true);
+        var prorated = new PayRule(Guid.NewGuid(), 300_000, 25_000, 30_000, 26, 600_000, allowanceProrated: true);
 
         var full = PayrollCalculator.Calculate(binh, records, Rules, _ => true);
         var byDays = PayrollCalculator.Calculate(binh, records, prorated, _ => true);
@@ -112,49 +107,47 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
         full.TotalIncome.Should().Be(7_061_538);
         byDays.Allowance.Should().Be(553_846);                 // 600,000 x 24 / 26
         byDays.TotalIncome.Should().Be(7_015_384);
-        byDays.TotalPay.Should().Be(7_015_384 - 735_000);
+        byDays.TotalPay.Should().Be(7_015_384);
     }
 
     [Fact]
     public async Task The_brand_admin_saves_the_allowance_mode_and_it_defaults_to_paid_in_full()
     {
-        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, fullTimeAllowance = 600_000 }).ShouldBe(200);
+        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, fullTimeAllowance = 600_000 }).ShouldBe(200);
         (await Manager.GetFromJsonAsync<JsonElement>($"{Api}/pay-rules")).GetProperty("allowanceProrated").GetBoolean().Should().BeFalse();
 
-        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, allowanceProrated = true }).ShouldBe(200);
+        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, allowanceProrated = true }).ShouldBe(200);
         var rules = await Manager.GetFromJsonAsync<JsonElement>($"{Api}/pay-rules");
         rules.GetProperty("allowanceProrated").GetBoolean().Should().BeTrue();
         rules.GetProperty("fullTimeAllowance").GetDecimal().Should().Be(600_000);       // left out: kept
-        await Manager.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5 }).ShouldBe(403);
+        await Manager.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000 }).ShouldBe(403);
     }
 
     [Fact]
-    public void Chi_part_time_hours_overtime_and_replacement_without_insurance()
+    public void Chi_part_time_all_hours_at_the_hourly_rate_plus_replacement()
     {
         var chi = PartTime();
         var days = Weekdays(10);
         var records = new List<ShiftAssignment>();
         records.AddRange(days.Take(8).Select(d => Worked(chi, d, 7, 15)));            // 8 x 8 h = 64 h
         records.Add(Worked(chi, days[8], 8, 12));                                     // 4 h
-        records.Add(Worked(chi, days[9], 7, 19));                                     // 12 h = 8 h + 4 h overtime
+        records.Add(Worked(chi, days[9], 7, 19));                                     // 12 h, all at the same rate
         records.Add(Worked(chi, Monday.AddDays(30), 8, 16, replacement: true));       // 8 h replacement
 
         var line = PayrollCalculator.Calculate(chi, records, Rules, _ => true);
 
-        line.RegularHours.Should().Be(76);
-        line.OvertimeHours.Should().Be(4);
+        line.RegularHours.Should().Be(80);
         line.ReplacementHours.Should().Be(8);
-        line.BasePay.Should().Be(1_900_000);
-        line.OvertimePay.Should().Be(150_000);
+        line.BasePay.Should().Be(2_000_000);
         line.ReplacementPay.Should().Be(240_000);
         line.Allowance.Should().Be(0);
-        line.InsuranceDeduction.Should().Be(0);
-        line.TotalPay.Should().Be(2_290_000);
+        line.TotalDeductions.Should().Be(0);
+        line.TotalPay.Should().Be(2_240_000);
     }
 
     // ------------------------------------------------------------------ more calculator rules
     [Fact]
-    public void Without_a_base_salary_a_full_time_employee_keeps_the_day_rate_and_gets_no_allowance_or_insurance()
+    public void Without_a_base_salary_a_full_time_employee_keeps_the_day_rate_and_gets_no_allowance()
     {
         var e = FullTime(null);
         var records = new[] { Worked(e, Monday, 7, 15), Worked(e, Monday.AddDays(1), 7, 17) };
@@ -162,22 +155,8 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
         var line = PayrollCalculator.Calculate(e, records, Rules, _ => true);
 
         line.BasePay.Should().Be(600_000);
-        line.OvertimePay.Should().Be(112_500);          // 2 h x (300,000 / 8) x 1.5, as before
         line.Allowance.Should().Be(0);
-        line.InsuranceDeduction.Should().Be(0);
-        line.TotalPay.Should().Be(712_500);
-    }
-
-    [Fact]
-    public void Insurance_can_be_switched_off()
-    {
-        var e = FullTime(7_800_000);
-        var off = new PayRule(Guid.NewGuid(), 300_000, 25_000, 30_000, 8, 1.5m, 26, 2.0m, false, 0.105m, 0);
-
-        var line = PayrollCalculator.Calculate(e, [Worked(e, Monday, 7, 15)], off, _ => true);
-
-        line.InsuranceDeduction.Should().Be(0);
-        line.TotalPay.Should().Be(300_000);
+        line.TotalPay.Should().Be(600_000);
     }
 
     [Fact]
@@ -191,19 +170,6 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
         line.TotalPay.Should().Be(0);
         line.GrossPay.Should().BeNegative();
         line.TotalDeductions.Should().BeGreaterThan(line.TotalIncome);
-    }
-
-    [Fact]
-    public void Sunday_overtime_uses_the_sunday_multiplier()
-    {
-        var e = FullTime(7_800_000);                                       // 7,800,000 / 26 / 8 = 37,500 an hour
-        var sunday = Monday.AddDays(6);
-        sunday.DayOfWeek.Should().Be(DayOfWeek.Sunday);
-
-        var line = PayrollCalculator.Calculate(e, [Worked(e, sunday, 7, 17), Worked(e, Monday, 7, 17)], Rules, _ => true);
-
-        line.OvertimeHours.Should().Be(4);
-        line.OvertimePay.Should().Be(150_000 + 112_500);                    // 2 h x 37,500 x 2.0 and 2 h x 37,500 x 1.5
     }
 
     [Fact]
@@ -227,8 +193,7 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
         var line = PayrollCalculator.Calculate(e, [Worked(e, Monday, 7, 17)], Rules, _ => true, paidLeaveDates: [Monday.AddDays(1)]);
 
         line.PaidLeaveDays.Should().Be(0);
-        line.BasePay.Should().Be(320_000);                                  // 8 h x 40,000
-        line.OvertimePay.Should().Be(120_000);                              // 2 h x 40,000 x 1.5
+        line.BasePay.Should().Be(400_000);                                  // 10 h x 40,000
     }
 
     [Fact]
@@ -251,29 +216,26 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
     {
         await Admin.Put($"{Api}/pay-rules", extra ?? new
         {
-            fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5,
-            standardWorkingDays = 26, sundayOvertimeMultiplier = 2.0, insuranceEnabled = true, insuranceRate = 0.105, fullTimeAllowance = 600_000,
+            fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000,
+            standardWorkingDays = 26, fullTimeAllowance = 600_000,
         }).ShouldBe(200);
     }
 
     [Fact]
     public async Task Pay_rules_accept_the_salary_settings_default_them_when_left_out_and_reject_bad_values()
     {
-        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5 }).ShouldBe(200);
+        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000 }).ShouldBe(200);
         var rules = await Manager.GetFromJsonAsync<JsonElement>($"{Api}/pay-rules");
         rules.GetProperty("standardWorkingDays").GetInt32().Should().Be(26);
-        rules.GetProperty("sundayOvertimeMultiplier").GetDecimal().Should().Be(2.0m);
-        rules.GetProperty("insuranceEnabled").GetBoolean().Should().BeTrue();
-        rules.GetProperty("insuranceRate").GetDecimal().Should().Be(0.105m);
+        rules.TryGetProperty("insuranceRate", out _).Should().BeFalse();
+        rules.TryGetProperty("overtimeMultiplier", out _).Should().BeFalse();
         rules.GetProperty("fullTimeAllowance").GetDecimal().Should().Be(0);
 
         await SetRulesAsync();
         (await Manager.GetFromJsonAsync<JsonElement>($"{Api}/pay-rules")).GetProperty("fullTimeAllowance").GetDecimal().Should().Be(600_000);
 
-        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, standardWorkingDays = 0 }).ShouldBe(400);
-        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, insuranceRate = 0.9 }).ShouldBe(400);
-        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, sundayOvertimeMultiplier = 6 }).ShouldBe(400);
-        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, fullTimeAllowance = -1 }).ShouldBe(400);
+        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, standardWorkingDays = 0 }).ShouldBe(400);
+        await Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, fullTimeAllowance = -1 }).ShouldBe(400);
     }
 
     [Fact]
@@ -360,23 +322,21 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
         line.GetProperty("paidLeaveDays").GetInt32().Should().Be(1);
         line.GetProperty("paidDays").GetInt32().Should().Be(2);
         line.GetProperty("basePay").GetDecimal().Should().Be(600_000);                  // 7,800,000 / 26 x 2
-        line.GetProperty("overtimePay").GetDecimal().Should().Be(112_500);              // 2 h x 37,500 x 1.5
         line.GetProperty("allowance").GetDecimal().Should().Be(600_000);
         line.GetProperty("bonus").GetDecimal().Should().Be(100_000);
-        line.GetProperty("insuranceDeduction").GetDecimal().Should().Be(819_000);
         line.GetProperty("penalty").GetDecimal().Should().Be(20_000);
         line.GetProperty("advance").GetDecimal().Should().Be(300_000);
-        line.GetProperty("netPay").GetDecimal().Should().Be(273_500);                   // 1,412,500 income - 1,139,000 deductions
-        line.GetProperty("grossPay").GetDecimal().Should().Be(273_500);
+        line.GetProperty("netPay").GetDecimal().Should().Be(980_000);                   // 1,300,000 income - 320,000 deductions
+        line.GetProperty("grossPay").GetDecimal().Should().Be(980_000);
 
         // Changing the rules afterwards does not move a finalized line.
         await Admin.Put($"{Api}/pay-rules", new
         {
-            fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5, insuranceEnabled = false, fullTimeAllowance = 0,
+            fullTimeDayRate = 300_000, partTimeHourRate = 25_000, replacementHourRate = 30_000, fullTimeAllowance = 0,
         }).ShouldBe(200);
         var again = await Manager.GetFromJsonAsync<JsonElement>($"{Periods}/{period.Id()}");
-        again.GetProperty("lines")[0].GetProperty("insuranceDeduction").GetDecimal().Should().Be(819_000);
-        again.GetProperty("lines")[0].GetProperty("netPay").GetDecimal().Should().Be(273_500);
+        again.GetProperty("lines")[0].GetProperty("allowance").GetDecimal().Should().Be(600_000);
+        again.GetProperty("lines")[0].GetProperty("netPay").GetDecimal().Should().Be(980_000);
 
         // The days are locked: no more paid leave or adjustment inside the period.
         await Manager.Post(Leave, new { employeeId = employee, date = D(Monday.AddDays(2)), reason = "Muộn" }).ShouldBe(409, "payroll.period_locked");
@@ -386,7 +346,6 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
         slip.GetProperty("paidLeaveDays").GetInt32().Should().Be(1);
         slip.GetProperty("allowance").GetDecimal().Should().Be(600_000);
         slip.GetProperty("bonus").GetDecimal().Should().Be(100_000);
-        slip.GetProperty("insuranceDeduction").GetDecimal().Should().Be(819_000);
         slip.GetProperty("penalty").GetDecimal().Should().Be(20_000);
         slip.GetProperty("advance").GetDecimal().Should().Be(300_000);
     }

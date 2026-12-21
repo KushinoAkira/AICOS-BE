@@ -6,7 +6,7 @@ using AICOS.Contracts.Events;
 
 namespace AICOS.Services.IntegrationTests;
 
-/// <summary>SCRUM-129: payroll adjustments (BR-56), overtime for full-time staff (BR-53) and the work-records export (FR-28). SCRUM-63: attendance is audited.</summary>
+/// <summary>SCRUM-129: payroll adjustments (BR-56) and the work-records export (FR-28). SCRUM-63: attendance is audited.</summary>
 public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 {
     private const string Payroll = $"{Api}/payroll";
@@ -14,7 +14,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
     public WorkforcePayrollAdjustmentTests()
     {
-        Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 30_000, replacementHourRate = 45_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5 })
+        Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 30_000, replacementHourRate = 45_000, })
             .ShouldBe(200).GetAwaiter().GetResult();
     }
 
@@ -34,9 +34,9 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
     private static object Adj(Guid employee, DateOnly date, decimal amount = 50_000, string reason = "Thưởng chuyên cần") => new { employeeId = employee, workDate = D(date), amount, reason };
 
-    // ------------------------------------------------------------------ full-time overtime
+    // ------------------------------------------------------------------ full-time pay
     [Fact]
-    public async Task A_full_time_day_longer_than_eight_hours_earns_overtime_at_the_hourly_equivalent_of_the_day_rate()
+    public async Task A_full_time_day_longer_than_eight_hours_is_still_paid_one_day_rate()
     {
         var shift = await NewShiftAsync("Dài", "07:00", "17:00");
         var (user, employee) = await NewEmployeeAsync("An Toàn Thời Gian", AicosRoles.Barista, "FullTime");
@@ -47,11 +47,9 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
         var line = Line(await SummaryAsync(), "An Toàn Thời Gian");
 
-        line.GetProperty("regularHours").GetDouble().Should().Be(8);
-        line.GetProperty("overtimeHours").GetDouble().Should().Be(2);
+        line.GetProperty("regularHours").GetDouble().Should().Be(10);
         line.GetProperty("basePay").GetDecimal().Should().Be(300_000);
-        line.GetProperty("overtimePay").GetDecimal().Should().Be(112_500);        // 2 h x (300,000 / 8) x 1.5
-        line.GetProperty("totalPay").GetDecimal().Should().Be(412_500);
+        line.GetProperty("totalPay").GetDecimal().Should().Be(300_000);
     }
 
     // ------------------------------------------------------------------ adjustments
@@ -90,8 +88,8 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
         var csv = await Manager.GetStringAsync($"{Payroll}/export?from={D(Monday)}&to={D(Monday.AddDays(6))}");
 
-        csv.Should().Contain("Replacement pay,Allowance,Bonus,Insurance deduction,Penalty,Advance,Adjustments,Total income,Total deductions,Total pay");
-        csv.Split('\n').Should().Contain(l => l.StartsWith("\"Chi Có Thưởng\"") && l.TrimEnd().EndsWith(",70000,0,0,0,70000,70000,0,70000"));
+        csv.Should().Contain("Replacement pay,Allowance,Bonus,Penalty,Advance,Adjustments,Total income,Total deductions,Total pay");
+        csv.Split('\n').Should().Contain(l => l.StartsWith("\"Chi Có Thưởng\"") && l.TrimEnd().EndsWith(",70000,0,0,70000,70000,0,70000"));
     }
 
     [Fact]
@@ -215,12 +213,12 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
         sheet.Cell(2, 1).DataType.Should().Be(ClosedXML.Excel.XLDataType.Text);
         sheet.Cell(2, 1).HasFormula.Should().BeFalse();
         sheet.Cell(2, 1).GetString().Should().Be("=HYPERLINK(\"http://evil\")");        // stored as text, shown as text
-        sheet.Cell(2, 11).GetDouble().Should().Be(300_000);                             // base pay is a number
-        sheet.Cell(2, 15).GetDouble().Should().Be(20_000);                              // bonus
-        sheet.Cell(2, 19).GetDouble().Should().Be(20_000);                              // adjustments
-        sheet.Cell(2, 22).GetDouble().Should().Be(320_000);
+        sheet.Cell(2, 10).GetDouble().Should().Be(300_000);                             // base pay is a number
+        sheet.Cell(2, 13).GetDouble().Should().Be(20_000);                              // bonus
+        sheet.Cell(2, 16).GetDouble().Should().Be(20_000);                              // adjustments
+        sheet.Cell(2, 19).GetDouble().Should().Be(320_000);
         sheet.Cell(3, 1).GetString().Should().Be("TOTAL");
-        sheet.Cell(3, 22).GetDouble().Should().Be(320_000);
+        sheet.Cell(3, 19).GetDouble().Should().Be(320_000);
     }
 
     [Fact]

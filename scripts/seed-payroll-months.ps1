@@ -164,17 +164,17 @@ $rules = Call GET "$Api/workforce/pay-rules" -Token $O
 if (Failed $rules) { throw $rules.__detail }
 if (-not $rules.isConfigured -or $SetDefaultRules) {
   $rules = Call PUT "$Api/workforce/pay-rules" @{
-    fullTimeDayRate = 300000; partTimeHourRate = 25000; replacementHourRate = 30000; overtimeAfterHours = 8; overtimeMultiplier = 1.5
-    standardWorkingDays = 26; sundayOvertimeMultiplier = 2.0; insuranceEnabled = $true; insuranceRate = 0.105; fullTimeAllowance = 500000; allowanceProrated = $false
+    fullTimeDayRate = 300000; partTimeHourRate = 25000; replacementHourRate = 30000
+    standardWorkingDays = 26; fullTimeAllowance = 500000; allowanceProrated = $false
   } $O
   if (Failed $rules) { throw $rules.__detail }
   Say "  Da dat quy tac mac dinh (brand chua cau hinh hoac dung -SetDefaultRules)." Green
 }
-if ($null -eq $rules.standardWorkingDays -or $null -eq $rules.sundayOvertimeMultiplier) {
-  throw "BE workforce dang chay la ban CU (chua co luong co ban / bao hiem / phu cap, PR #84). Chay: git checkout main; git pull; docker compose build workforce; docker compose up -d workforce  roi chay lai script."
+if ($null -eq $rules.standardWorkingDays) {
+  throw "BE workforce dang chay la ban CU (chua co luong co ban / phu cap). Chay: git checkout main; git pull; docker compose build workforce; docker compose up -d workforce  roi chay lai script."
 }
 Say ("  FullTime {0}/ngay (khi chua co luong co ban) | PartTime {1}/gio | Thay ca {2}/gio" -f (Money $rules.fullTimeDayRate), (Money $rules.partTimeHourRate), (Money $rules.replacementHourRate)) White
-Say ("  Tang ca sau {0} gio/ngay x{1} (Chu nhat x{2}) | Ngay cong chuan {3} | BH {4}% | Phu cap FT {5}" -f $rules.overtimeAfterHours, $rules.overtimeMultiplier, $rules.sundayOvertimeMultiplier, $rules.standardWorkingDays, ([double]$rules.insuranceRate * 100), (Money $rules.fullTimeAllowance)) White
+Say ("  Ngay cong chuan {0} | Phu cap FT {1}" -f $rules.standardWorkingDays, (Money $rules.fullTimeAllowance)) White
 
 # ------------------------------------------------------------------ 2) nhan vien
 Say "== Nhan vien (luong co ban, tai khoan ngan hang)" Cyan

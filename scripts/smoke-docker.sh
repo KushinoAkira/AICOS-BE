@@ -130,7 +130,7 @@ case "$(body_of "$r")" in *Mock*) check "Mock listed" yes yes ;; *) check "Mock 
 r=$(call GET "/api/v1/payments/reconciliation?branchId=$BRANCH" "$BRAND")
 check "reconciliation report" 200 "$(status_of "$r")"
 
-r=$(call PUT /api/v1/workforce/pay-rules "$BRAND" '{"fullTimeDayRate":300000,"partTimeHourRate":30000,"replacementHourRate":45000,"overtimeAfterHours":8,"overtimeMultiplier":1.5}')
+r=$(call PUT /api/v1/workforce/pay-rules "$BRAND" '{"fullTimeDayRate":300000,"partTimeHourRate":30000,"replacementHourRate":45000}')
 check "pay rules saved" 200 "$(status_of "$r")"
 today=$(date +%Y-%m-%d)
 r=$(call GET "/api/v1/workforce/payroll/summary?branchId=$BRANCH&from=$today&to=$today" "$BRAND")

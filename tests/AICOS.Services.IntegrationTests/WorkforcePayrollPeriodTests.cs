@@ -13,7 +13,7 @@ public sealed class WorkforcePayrollPeriodTests : WorkforceTestBase
 
     public WorkforcePayrollPeriodTests()
     {
-        Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 30_000, replacementHourRate = 45_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5 })
+        Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 30_000, replacementHourRate = 45_000 })
             .ShouldBe(200).GetAwaiter().GetResult();
     }
 

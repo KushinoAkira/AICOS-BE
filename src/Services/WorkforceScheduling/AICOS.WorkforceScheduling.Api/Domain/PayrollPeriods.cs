@@ -151,14 +151,13 @@ public sealed class PayrollPeriod : AuditableEntity<Guid>, IBranchScoped
     }
 }
 
+/// <summary>The salary components of a payroll line besides base and replacement pay. Every amount is positive; Penalty also holds negative "Other" adjustments.</summary>
+public sealed record PayrollBreakdown(int PaidDays, int PaidLeaveDays, decimal Allowance, decimal Bonus, decimal Penalty, decimal Advance);
+
 /// <summary>
 /// One employee's pay in a finalized period: the figures of the payroll summary at that moment, the salary account it goes to, and once paid,
 /// how and when. <see cref="NetPay"/> is never negative: deductions larger than the pay leave nothing to pay (and a warning).
 /// </summary>
-/// <summary>The salary components of a payroll line besides base, overtime and replacement pay. Every amount is positive; Penalty also holds negative "Other" adjustments.</summary>
-public sealed record PayrollBreakdown(
-    int PaidDays, int PaidLeaveDays, decimal Allowance, decimal Bonus, decimal InsuranceDeduction, decimal Penalty, decimal Advance);
-
 public sealed class PayrollPeriodLine : Entity<Guid>
 {
     public const int ReferenceMaxLength = 100;
@@ -168,8 +167,8 @@ public sealed class PayrollPeriodLine : Entity<Guid>
     }
 
     public PayrollPeriodLine(
-        Guid periodId, Employee employee, int workedDays, double regularHours, double overtimeHours, double replacementHours,
-        decimal basePay, decimal overtimePay, decimal replacementPay, decimal adjustments, decimal grossPay, PayrollBreakdown? breakdown = null)
+        Guid periodId, Employee employee, int workedDays, double regularHours, double replacementHours,
+        decimal basePay, decimal replacementPay, decimal adjustments, decimal grossPay, PayrollBreakdown? breakdown = null)
     {
         Id = Guid.NewGuid();
         PeriodId = periodId;
@@ -178,20 +177,17 @@ public sealed class PayrollPeriodLine : Entity<Guid>
         ContractType = employee.ContractType;
         WorkedDays = workedDays;
         RegularHours = regularHours;
-        OvertimeHours = overtimeHours;
         ReplacementHours = replacementHours;
         BasePay = basePay;
-        OvertimePay = overtimePay;
         ReplacementPay = replacementPay;
         Adjustments = adjustments;
         GrossPay = grossPay;
         NetPay = Math.Max(0, grossPay);
-        var b = breakdown ?? new PayrollBreakdown(workedDays, 0, 0, Math.Max(0, adjustments), 0, Math.Max(0, -adjustments), 0);
+        var b = breakdown ?? new PayrollBreakdown(workedDays, 0, 0, Math.Max(0, adjustments), Math.Max(0, -adjustments), 0);
         PaidDays = b.PaidDays;
         PaidLeaveDays = b.PaidLeaveDays;
         Allowance = b.Allowance;
         Bonus = b.Bonus;
-        InsuranceDeduction = b.InsuranceDeduction;
         Penalty = b.Penalty;
         Advance = b.Advance;
         BankName = employee.BankName;
@@ -211,13 +207,9 @@ public sealed class PayrollPeriodLine : Entity<Guid>
 
     public double RegularHours { get; private set; }
 
-    public double OvertimeHours { get; private set; }
-
     public double ReplacementHours { get; private set; }
 
     public decimal BasePay { get; private set; }
-
-    public decimal OvertimePay { get; private set; }
 
     public decimal ReplacementPay { get; private set; }
 
@@ -231,8 +223,6 @@ public sealed class PayrollPeriodLine : Entity<Guid>
     public decimal Allowance { get; private set; }
 
     public decimal Bonus { get; private set; }
-
-    public decimal InsuranceDeduction { get; private set; }
 
     public decimal Penalty { get; private set; }
 

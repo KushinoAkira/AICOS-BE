@@ -27,15 +27,15 @@ public sealed record BankAccountRequest(string? BankName, string? AccountNumber,
 public sealed record PayrollWarning(Guid EmployeeId, string EmployeeName, string Code, string Message);
 
 public sealed record PayrollPeriodLineResponse(
-    Guid EmployeeId, string EmployeeName, ContractType ContractType, int WorkedDays, double RegularHours, double OvertimeHours, double ReplacementHours,
-    decimal BasePay, decimal OvertimePay, decimal ReplacementPay, decimal Adjustments, decimal GrossPay, decimal NetPay,
+    Guid EmployeeId, string EmployeeName, ContractType ContractType, int WorkedDays, double RegularHours, double ReplacementHours,
+    decimal BasePay, decimal ReplacementPay, decimal Adjustments, decimal GrossPay, decimal NetPay,
     string? BankName, string? BankAccountNumber, string? BankAccountName, bool IsPaid, DateTime? PaidAtUtc, PayoutMethod? PayoutMethod, string? PayoutReference,
-    int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal InsuranceDeduction = 0, decimal Penalty = 0, decimal Advance = 0)
+    int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal Penalty = 0, decimal Advance = 0)
 {
     public static PayrollPeriodLineResponse From(PayrollPeriodLine l) => new(
-        l.EmployeeId, l.EmployeeName, l.ContractType, l.WorkedDays, l.RegularHours, l.OvertimeHours, l.ReplacementHours, l.BasePay, l.OvertimePay, l.ReplacementPay,
+        l.EmployeeId, l.EmployeeName, l.ContractType, l.WorkedDays, l.RegularHours, l.ReplacementHours, l.BasePay, l.ReplacementPay,
         l.Adjustments, l.GrossPay, l.NetPay, l.BankName, l.BankAccountNumber, l.BankAccountName, l.IsPaid, l.PaidAtUtc, l.PayoutMethod, l.PayoutReference,
-        l.PaidDays, l.PaidLeaveDays, l.Allowance, l.Bonus, l.InsuranceDeduction, l.Penalty, l.Advance);
+        l.PaidDays, l.PaidLeaveDays, l.Allowance, l.Bonus, l.Penalty, l.Advance);
 }
 
 public sealed record PayrollPeriodResponse(
@@ -69,10 +69,10 @@ public sealed record PayrollPeriodResponse(
 
 /// <summary>An employee's own pay for one finalized period.</summary>
 public sealed record PayslipResponse(
-    Guid PeriodId, Guid BranchId, PayrollKind Kind, DateOnly From, DateOnly To, PayrollPeriodStatus PeriodStatus, int WorkedDays, double RegularHours, double OvertimeHours,
-    double ReplacementHours, decimal BasePay, decimal OvertimePay, decimal ReplacementPay, decimal Adjustments, decimal GrossPay, decimal NetPay,
+    Guid PeriodId, Guid BranchId, PayrollKind Kind, DateOnly From, DateOnly To, PayrollPeriodStatus PeriodStatus, int WorkedDays, double RegularHours,
+    double ReplacementHours, decimal BasePay, decimal ReplacementPay, decimal Adjustments, decimal GrossPay, decimal NetPay,
     string? BankName, string? BankAccountHint, bool IsPaid, DateTime? PaidAtUtc, PayoutMethod? PayoutMethod, string? PayoutReference,
-    int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal InsuranceDeduction = 0, decimal Penalty = 0, decimal Advance = 0);
+    int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal Penalty = 0, decimal Advance = 0);
 
 /// <summary>
 /// Paying staff after the payroll summary: finalize a period (the figures freeze and its days lock), record who was paid and how, reopen a
@@ -141,7 +141,7 @@ public static class PayrollPeriodEndpoints
         foreach (var l in summary.Lines)
         {
             period.AddLine(new PayrollPeriodLine(
-                period.Id, employees[l.EmployeeId], l.WorkedDays, l.RegularHours, l.OvertimeHours, l.ReplacementHours, l.BasePay, l.OvertimePay, l.ReplacementPay,
+                period.Id, employees[l.EmployeeId], l.WorkedDays, l.RegularHours, l.ReplacementHours, l.BasePay, l.ReplacementPay,
                 l.Adjustments, l.GrossPay, l.Breakdown));
         }
 
@@ -255,10 +255,10 @@ public static class PayrollPeriodEndpoints
             .ToListAsync(ct);
 
         return rows.Select(x => new PayslipResponse(
-            x.Line.PeriodId, x.BranchId, x.Kind, x.From, x.To, x.Status, x.Line.WorkedDays, x.Line.RegularHours, x.Line.OvertimeHours, x.Line.ReplacementHours, x.Line.BasePay,
-            x.Line.OvertimePay, x.Line.ReplacementPay, x.Line.Adjustments, x.Line.GrossPay, x.Line.NetPay, x.Line.BankName,
+            x.Line.PeriodId, x.BranchId, x.Kind, x.From, x.To, x.Status, x.Line.WorkedDays, x.Line.RegularHours, x.Line.ReplacementHours, x.Line.BasePay,
+            x.Line.ReplacementPay, x.Line.Adjustments, x.Line.GrossPay, x.Line.NetPay, x.Line.BankName,
             x.Line.BankAccountNumber is { Length: >= 4 } number ? $"••••{number[^4..]}" : null, x.Line.IsPaid, x.Line.PaidAtUtc, x.Line.PayoutMethod,
-            x.Line.PayoutReference, x.Line.PaidDays, x.Line.PaidLeaveDays, x.Line.Allowance, x.Line.Bonus, x.Line.InsuranceDeduction, x.Line.Penalty, x.Line.Advance)).ToList();
+            x.Line.PayoutReference, x.Line.PaidDays, x.Line.PaidLeaveDays, x.Line.Allowance, x.Line.Bonus, x.Line.Penalty, x.Line.Advance)).ToList();
     }
 
     private static async Task<IResult> SetMyBankAccountAsync(BankAccountRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
