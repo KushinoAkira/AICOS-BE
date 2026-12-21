@@ -57,6 +57,8 @@ case "$method:$path" in
   POST:/api/v1/identity/tenants/*/subscription/payments)
     : > "$SMOKE_TEST_ROOT/paid"; status=201; body="{\"id\":\"$id\"}" ;;
   GET:/api/v1/identity/subscription) status=200 ;;
+  GET::8025/api/v1/search) body='{"messages":[{"ID":"mail-1"}]}' ;;
+  GET::8025/api/v1/message/*) body='{"Text":"Mat khau\nMật khẩu tạm: MockPass1\n"}' ;;
   POST:/api/v1/identity/branches)
     status=201; body="{\"id\":\"$id\"}" ;;
   GET:/api/v1/identity/tenants/*) body='{"branchCount":1}' ;;
@@ -84,7 +86,7 @@ for scenario in order-500 multi-line-error missing-id invalid-id valid-id login-
   result=0
   SMOKE_TEST_CASE="$scenario" SMOKE_TEST_ROOT="$test_dir" \
     SEED_ADMIN_EMAIL='seed@example.invalid' SEED_ADMIN_PASSWORD='DUMMY_TEST_PASSWORD' \
-    GATEWAY='http://smoke.invalid' PATH="$test_dir/bin:$PATH" \
+    GATEWAY='http://smoke.invalid' MAILPIT='http://smoke.invalid:8025' PATH="$test_dir/bin:$PATH" \
     bash "$test_dir/scripts/smoke-docker.sh" > "$test_dir/output" 2>&1 || result=$?
   [ "$result" -eq 1 ] || { echo "FAIL $scenario: expected a controlled abort, got $result"; exit 1; }
   if grep -Eq 'Usage: grep|DO_NOT_LOG_RESPONSE_BODY|UNIT_TEST_TOKEN_NOT_REAL|DUMMY_TEST_PASSWORD' "$test_dir/output"; then
