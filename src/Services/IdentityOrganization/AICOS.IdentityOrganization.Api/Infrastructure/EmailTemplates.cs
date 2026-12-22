@@ -32,14 +32,29 @@ public static class EmailTemplates
         return new EmailMessage(to, "AICOS - Mã xác thực tài khoản", text, html);
     }
 
+    /// <summary>Sent once an account exists. It never carries a password.</summary>
+    public static EmailMessage AccountCreated(string to, string? fullName, string? brandName, string? appUrl)
+    {
+        var link = string.IsNullOrWhiteSpace(appUrl) ? null : appUrl.TrimEnd('/') + "/login";
+        var what = string.IsNullOrWhiteSpace(brandName) ? "Tài khoản AICOS của bạn đã được tạo." : $"Tài khoản AICOS của bạn cho thương hiệu \"{brandName}\" đã được tạo.";
+        var text = $"{Greeting(fullName)}\n\n{what}\nTài khoản: {to}{(link is null ? string.Empty : $"\nĐăng nhập: {link}")}\nNếu không phải bạn thực hiện, hãy bỏ qua email này hoặc liên hệ đội ngũ AICOS.";
+        var html = Layout(
+            "Tài khoản đã được tạo",
+            $"<p>{Html(Greeting(fullName))}</p><p>{(string.IsNullOrWhiteSpace(brandName) ? "Tài khoản AICOS của bạn đã được tạo." : $"Tài khoản AICOS của bạn cho thương hiệu <strong>{Html(brandName)}</strong> đã được tạo.")}</p>"
+            + $"<p>Tài khoản: <strong>{Html(to)}</strong></p>"
+            + (link is null ? string.Empty : $"<p><a href=\"{Html(link)}\" style=\"display:inline-block;background:#6f4e37;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none\">Đăng nhập</a></p>")
+            + "<p>Nếu không phải bạn thực hiện, hãy bỏ qua email này hoặc liên hệ đội ngũ AICOS.</p>");
+        return new EmailMessage(to, "AICOS - Tài khoản đã được tạo", text, html);
+    }
+
     public static EmailMessage BrandRegistrationReceived(string to, string? ownerName, string brandName)
     {
-        var text = $"{Greeting(ownerName)}\n\nChúng tôi đã nhận đăng ký thương hiệu \"{brandName}\". Đội ngũ nền tảng sẽ xem xét và báo kết quả qua email này. Bạn đăng nhập được sau khi đăng ký được duyệt.";
+        var text = $"{Greeting(ownerName)}\n\nTài khoản {to} đã được tạo và chúng tôi đã nhận đăng ký thương hiệu \"{brandName}\". Đội ngũ nền tảng sẽ xem xét và báo kết quả qua email này. Bạn đăng nhập được sau khi đăng ký được duyệt.";
         var html = Layout(
             "Đã nhận đăng ký",
-            $"<p>{Html(Greeting(ownerName))}</p><p>Chúng tôi đã nhận đăng ký thương hiệu <strong>{Html(brandName)}</strong>. Đội ngũ nền tảng sẽ xem xét và báo kết quả qua email này.</p>"
+            $"<p>{Html(Greeting(ownerName))}</p><p>Tài khoản <strong>{Html(to)}</strong> đã được tạo và chúng tôi đã nhận đăng ký thương hiệu <strong>{Html(brandName)}</strong>. Đội ngũ nền tảng sẽ xem xét và báo kết quả qua email này.</p>"
             + "<p>Bạn đăng nhập được sau khi đăng ký được duyệt.</p>");
-        return new EmailMessage(to, "AICOS - Đã nhận đăng ký thương hiệu", text, html);
+        return new EmailMessage(to, "AICOS - Tài khoản đã được tạo, đã nhận đăng ký thương hiệu", text, html);
     }
 
     public static EmailMessage BrandApproved(string to, string? ownerName, string brandName, string? appUrl)

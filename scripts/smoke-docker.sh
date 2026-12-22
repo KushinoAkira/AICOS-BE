@@ -246,9 +246,20 @@ check "renewing a paid period too early is refused" 422 "$(status_of "$r")"
 
 r=$(call PUT /api/v1/customers/loyalty/rules "$BRAND" '{"isActive":true,"amountPerPoint":1000,"redeemValuePerPoint":1000,"minPointsToRedeem":10,"silverThreshold":100,"goldThreshold":500}')
 check "loyalty rules saved" 200 "$(status_of "$r")"
-# A customer account belongs to no brand: registering signs the member in at once (no email code), then they pick the brand.
+# register, login and verify share the 10-per-minute budget of the gateway: start this block in a fresh minute
+echo "(waiting one minute for the login rate window)"; sleep 62
+# A customer account belongs to no brand: sign up with an emailed code, then pick the brand. No mail goes out here, so the code is set in the database.
+set_otp() {
+  docker exec aicos-postgres psql -q -U "$(env_value POSTGRES_USER | grep . || echo aicos_admin)" -d "$(env_value POSTGRES_DB | grep . || echo aicos)_identity" \
+    -c "UPDATE identity.otp_codes SET code_hash = encode(sha256('123456'), 'hex') WHERE target = '$1'"
+}
 r=$(call POST /api/v1/identity/auth/register "" "{\"fullName\":\"Khach Hang\",\"email\":\"member-$STAMP@example.com\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\"}")
-check "member registers and is signed in" 201 "$(status_of "$r")"
+check "member registers" 202 "$(status_of "$r")"
+r=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"member-$STAMP@example.com\",\"password\":\"$BRAND_PASSWORD\"}")
+check "an unverified member cannot sign in" 403 "$(status_of "$r")"
+set_otp "member-$STAMP@example.com"
+r=$(call POST /api/v1/identity/auth/register/verify "" "{\"email\":\"member-$STAMP@example.com\",\"code\":\"123456\"}")
+check "the emailed code verifies the member" 200 "$(status_of "$r")"
 MEMBER_ID=$(body_of "$r" | sed 's/.*"user":{//' | json_field id)
 GLOBAL_TOKEN=$(body_of "$r" | json_field accessToken)
 GLOBAL_REFRESH=$(body_of "$r" | json_field refreshToken)
@@ -562,11 +573,16 @@ r=$(login_call "owner-$STAMP@example.com" "$BRAND_PASSWORD"); BRAND=$(body_of "$
 check "the brand admin token is fresh" 200 "$(status_of "$r")"
 REG_CODE="reg-$STAMP"
 REG_EMAIL="reg-owner-$STAMP@example.com"
-r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"$REG_EMAIL\",\"phone\":\"0900000077\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\",\"description\":\"Smoke brand\"}")
+r=$(call POST /api/v1/identity/auth/register-brand/code "" "{\"email\":\"$REG_EMAIL\",\"ownerFullName\":\"Reg Owner\"}")
+check "the owner is mailed a registration code" 202 "$(status_of "$r")"
+set_otp "$REG_EMAIL"
+r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"$REG_EMAIL\",\"phone\":\"0900000077\",\"verificationCode\":\"123456\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\",\"description\":\"Smoke brand\"}")
 check "an owner registers a brand" 201 "$(status_of "$r")"
 REG_ID=$(body_of "$r" | json_field tenantId)
 case "$(body_of "$r")" in *'"status":"Pending"'*) check "the new brand is Pending" yes yes ;; *) check "the new brand is Pending" yes no ;; esac
-r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"other-$REG_EMAIL\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\"}")
+r=$(call POST /api/v1/identity/auth/register-brand/code "" "{\"email\":\"other-$REG_EMAIL\"}")
+set_otp "other-$REG_EMAIL"
+r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"other-$REG_EMAIL\",\"verificationCode\":\"123456\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\"}")
 check "the same brand code is refused" 409 "$(status_of "$r")"
 r=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"$REG_EMAIL\",\"password\":\"$BRAND_PASSWORD\"}")
 check "the owner cannot sign in before approval" 403 "$(status_of "$r")"

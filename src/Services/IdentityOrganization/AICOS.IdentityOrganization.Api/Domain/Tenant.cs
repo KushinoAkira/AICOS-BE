@@ -127,6 +127,8 @@ public sealed class Tenant : AuditableEntity<Guid>
 
     public void Update(string name) => Name = name.Trim();
 
+    public void UpdateDescription(string? description) => Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+
     public void ChangeStatus(TenantStatus status) => Status = status;
 
     /// <summary>Accepts the registration. The brand then waits for its payment (<see cref="TenantStatus.AwaitingPayment"/>).</summary>

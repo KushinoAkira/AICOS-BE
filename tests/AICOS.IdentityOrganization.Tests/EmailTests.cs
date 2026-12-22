@@ -200,8 +200,8 @@ public sealed class EmailTests
         string[] codes = ["brand-ok", "brand-no"];
         foreach (var code in codes)
         {
-            (await anonymous.PostAsJsonAsync("/api/v1/identity/auth/register-brand",
-                new RegisterBrandRequest($"Quán {code}", code, "Chủ quán", $"{code}@example.com", null, "Brand1234", "Brand1234", null), AuthEndpointsTests.Json)).EnsureSuccessStatusCode();
+            (await BrandSelfServiceTests.RegisterWithCodeAsync(anonymous, factory,
+                new RegisterBrandRequest($"Quán {code}", code, "Chủ quán", $"{code}@example.com", null, "Brand1234", "Brand1234", null))).EnsureSuccessStatusCode();
         }
 
         var tenants = (await superAdmin.GetFromJsonAsync<AICOS.BuildingBlocks.Persistence.PagedResponse<TenantResponse>>("/api/v1/identity/tenants?status=Pending", AuthEndpointsTests.Json))!.Items;
@@ -209,7 +209,7 @@ public sealed class EmailTests
         await superAdmin.PostAsJsonAsync($"/api/v1/identity/tenants/{tenants.Single(t => t.Code == "brand-no").Id}/reject", new { reason = "Thiếu giấy phép" });
 
         var mails = factory.Emails.Messages.ToList();
-        mails.Where(m => m.Subject == "AICOS - Đã nhận đăng ký thương hiệu").Select(m => m.To).Should().BeEquivalentTo("brand-ok@example.com", "brand-no@example.com");
+        mails.Where(m => m.Subject == "AICOS - Tài khoản đã được tạo, đã nhận đăng ký thương hiệu").Select(m => m.To).Should().BeEquivalentTo("brand-ok@example.com", "brand-no@example.com");
         mails.Single(m => m.Subject == "AICOS - Đăng ký thương hiệu đã được duyệt").To.Should().Be("brand-ok@example.com");
         var refused = mails.Single(m => m.Subject == "AICOS - Đăng ký thương hiệu chưa được duyệt");
         (refused.To, refused.HtmlBody).Should().Be(("brand-no@example.com", refused.HtmlBody));
@@ -223,10 +223,12 @@ public sealed class EmailTests
         using var factory = new IdentityApiFactory();
         var anonymous = factory.CreateClient();
         using var superAdmin = factory.CreateClientAs(AicosRoles.SuperAdmin);
+        await anonymous.PostAsJsonAsync("/api/v1/identity/auth/register-brand/code", new BrandRegistrationCodeRequest("a@example.com"), AuthEndpointsTests.Json);
+        var codeOfA = factory.Emails.LastCodeFor("a@example.com");
         factory.Emails.Fail = new IOException("the mail server is down");
 
         var registered = await anonymous.PostAsJsonAsync("/api/v1/identity/auth/register-brand",
-            new RegisterBrandRequest("Quán A", "brand-a", "Chủ", "a@example.com", null, "Brand1234", "Brand1234", null), AuthEndpointsTests.Json);
+            new RegisterBrandRequest("Quán A", "brand-a", "Chủ", "a@example.com", null, "Brand1234", "Brand1234", null, VerificationCode: codeOfA), AuthEndpointsTests.Json);
         registered.StatusCode.Should().Be(HttpStatusCode.Created);
         var tenant = (await superAdmin.GetFromJsonAsync<AICOS.BuildingBlocks.Persistence.PagedResponse<TenantResponse>>("/api/v1/identity/tenants?status=Pending", AuthEndpointsTests.Json))!.Items.Single();
 

@@ -9,6 +9,7 @@ using AICOS.IdentityOrganization.Api.Features.Users;
 using AICOS.IdentityOrganization.Api.Infrastructure;
 using AICOS.IdentityOrganization.Api.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AICOS.IdentityOrganization.Api.Features.Tenants;
 
@@ -57,14 +58,15 @@ public static class TenantEndpoints
         await TenantResponse.FromAsync(await FindAsync(db, id, ct), db, ct);
 
     private static async Task<IResult> CreateAsync(
-        CreateTenantRequest request, IdentityOrganizationDbContext db, PasswordService passwords, AuditLogger audit, TimeProvider clock, CancellationToken ct)
+        CreateTenantRequest request, IdentityOrganizationDbContext db, PasswordService passwords, AuditLogger audit, TimeProvider clock,
+        IEmailSender email, IOptions<EmailOptions> mail, ILoggerFactory loggers, CancellationToken ct)
     {
         TenantRequestValidator.EnsureValid(request);
 
         var code = Tenant.NormalizeCode(request.Code!);
         if (await db.Tenants.AnyAsync(t => t.Code == code, ct))
         {
-            throw new ConflictException($"Tenant code '{code}' is already used.", "tenant.duplicate_code");
+            throw new ConflictException($"Mã thương hiệu '{code}' đã được sử dụng.", "tenant.duplicate_code");
         }
 
         var admin = request.FirstAdmin!;
@@ -86,6 +88,7 @@ public static class TenantEndpoints
         }
 
         await db.SaveChangesAsync(ct);
+        await AccountMails.SendAsync(email, loggers, EmailTemplates.AccountCreated(brandAdmin.Email, brandAdmin.FullName, tenant.Name, mail.Value.AppUrl), ct);
 
         return Results.CreatedAtRoute("GetTenant", new { id = tenant.Id }, await TenantResponse.FromAsync(tenant, db, ct));
     }
