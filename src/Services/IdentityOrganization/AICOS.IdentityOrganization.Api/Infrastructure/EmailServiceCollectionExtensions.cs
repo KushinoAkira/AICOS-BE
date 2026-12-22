@@ -12,7 +12,14 @@ public static class EmailServiceCollectionExtensions
         services.Configure<EmailOptions>(section);
         var options = section.Get<EmailOptions>() ?? new EmailOptions();
 
-        if (options.IsBrevoConfigured)
+        if (options.IsGmailApiConfigured)
+        {
+            services.AddSingleton<IEmailSender>(sp => new GmailApiEmailSender(
+                new HttpClient { Timeout = TimeSpan.FromSeconds(Math.Clamp(options.Gmail.TimeoutSeconds, 3, 60)) },
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EmailOptions>>(),
+                sp.GetRequiredService<ILogger<GmailApiEmailSender>>()));
+        }
+        else if (options.IsBrevoConfigured)
         {
             services.AddHttpClient<IEmailSender, BrevoEmailSender>(c => c.Timeout = TimeSpan.FromSeconds(Math.Clamp(options.Brevo.TimeoutSeconds, 3, 60)));
         }

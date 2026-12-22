@@ -28,6 +28,14 @@ public sealed class EmailOptions
 
     public BrevoOptions Brevo { get; set; } = new();
 
+    public GmailOptions Gmail { get; set; } = new();
+
+    public bool UsesGmailApi => string.Equals(Provider?.Trim(), "GmailApi", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True when the Gmail API client id, secret, refresh token and the sender address are all set.</summary>
+    public bool IsGmailApiConfigured => UsesGmailApi && !string.IsNullOrWhiteSpace(Gmail.ClientId) && !string.IsNullOrWhiteSpace(Gmail.ClientSecret)
+        && !string.IsNullOrWhiteSpace(Gmail.RefreshToken) && !string.IsNullOrWhiteSpace(FromAddress);
+
     public bool UsesBrevo => string.Equals(Provider?.Trim(), "Brevo", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>True when the Brevo API key and the sender address are set.</summary>
@@ -35,6 +43,24 @@ public sealed class EmailOptions
 
     /// <summary>True when a mail server is set up well enough to send.</summary>
     public bool IsSmtpConfigured => !string.IsNullOrWhiteSpace(Smtp.Host) && !string.IsNullOrWhiteSpace(FromAddress);
+}
+
+public sealed class GmailOptions
+{
+    /// <summary>OAuth client of the Google Cloud project (<c>Email__Gmail__ClientId</c>).</summary>
+    public string ClientId { get; set; } = string.Empty;
+
+    /// <summary>Secret: set through the environment only.</summary>
+    public string ClientSecret { get; set; } = string.Empty;
+
+    /// <summary>Secret: refresh token of the sending mailbox with the <c>gmail.send</c> scope. Set through the environment only.</summary>
+    public string RefreshToken { get; set; } = string.Empty;
+
+    public string TokenEndpoint { get; set; } = "https://oauth2.googleapis.com/token";
+
+    public string SendEndpoint { get; set; } = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
+
+    public int TimeoutSeconds { get; set; } = 15;
 }
 
 public sealed class BrevoOptions
