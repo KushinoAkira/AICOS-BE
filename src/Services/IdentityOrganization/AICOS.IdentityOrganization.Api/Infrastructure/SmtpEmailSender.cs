@@ -23,8 +23,28 @@ public sealed class EmailOptions
 
     public SmtpOptions Smtp { get; set; } = new();
 
+    /// <summary>"Brevo" sends through the Brevo HTTPS API (for hosts that block outbound SMTP, like Railway); empty sends through SMTP.</summary>
+    public string Provider { get; set; } = string.Empty;
+
+    public BrevoOptions Brevo { get; set; } = new();
+
+    public bool UsesBrevo => string.Equals(Provider?.Trim(), "Brevo", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True when the Brevo API key and the sender address are set.</summary>
+    public bool IsBrevoConfigured => UsesBrevo && !string.IsNullOrWhiteSpace(Brevo.ApiKey) && !string.IsNullOrWhiteSpace(FromAddress);
+
     /// <summary>True when a mail server is set up well enough to send.</summary>
     public bool IsSmtpConfigured => !string.IsNullOrWhiteSpace(Smtp.Host) && !string.IsNullOrWhiteSpace(FromAddress);
+}
+
+public sealed class BrevoOptions
+{
+    /// <summary>Secret: set it through the environment (<c>Email__Brevo__ApiKey</c>), never in a file that is committed.</summary>
+    public string ApiKey { get; set; } = string.Empty;
+
+    public string Endpoint { get; set; } = "https://api.brevo.com/v3/smtp/email";
+
+    public int TimeoutSeconds { get; set; } = 15;
 }
 
 public sealed class SmtpOptions

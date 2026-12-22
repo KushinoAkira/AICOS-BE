@@ -12,7 +12,11 @@ public static class EmailServiceCollectionExtensions
         services.Configure<EmailOptions>(section);
         var options = section.Get<EmailOptions>() ?? new EmailOptions();
 
-        if (options.IsSmtpConfigured)
+        if (options.IsBrevoConfigured)
+        {
+            services.AddHttpClient<IEmailSender, BrevoEmailSender>(c => c.Timeout = TimeSpan.FromSeconds(Math.Clamp(options.Brevo.TimeoutSeconds, 3, 60)));
+        }
+        else if (options.IsSmtpConfigured)
         {
             services.AddSingleton<IEmailSender, SmtpEmailSender>();
         }

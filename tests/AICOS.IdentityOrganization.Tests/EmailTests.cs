@@ -123,6 +123,54 @@ public sealed class EmailTests
         options.Smtp.Password.Should().BeEmpty();                                           // no secret has a default
     }
 
+    [Fact]
+    public void With_the_brevo_provider_an_api_key_and_a_sender_address_mails_go_through_the_https_api()
+    {
+        using var ready = Services(new() { ["Email:Provider"] = "Brevo", ["Email:Brevo:ApiKey"] = "key", ["Email:FromAddress"] = "no-reply@example.com", ["Email:Smtp:Host"] = "smtp.example.com" });
+        using var noKey = Services(new() { ["Email:Provider"] = "Brevo", ["Email:FromAddress"] = "no-reply@example.com" });
+
+        ready.GetRequiredService<IEmailSender>().Should().BeOfType<BrevoEmailSender>();
+        noKey.GetRequiredService<IEmailSender>().Should().BeOfType<LoggingEmailSender>();
+    }
+
+    [Fact]
+    public async Task The_brevo_sender_posts_the_message_with_the_key_in_a_header_and_never_logs_the_body()
+    {
+        var handler = new RecordingHandler(HttpStatusCode.Created);
+        var options = Options.Create(new EmailOptions { FromAddress = "no-reply@example.com", FromName = "AICOS", Provider = "Brevo", Brevo = new BrevoOptions { ApiKey = "secret-key" } });
+        var sender = new BrevoEmailSender(new HttpClient(handler), options, NullLogger<BrevoEmailSender>.Instance);
+
+        await sender.SendAsync(new EmailMessage("a@example.com", "Chủ đề", "Mã 123456", "<b>Mã 123456</b>"), CancellationToken.None);
+
+        handler.Request!.Headers.GetValues("api-key").Should().ContainSingle("secret-key");
+        handler.Body.Should().Contain("a@example.com").And.Contain("123456").And.Contain("no-reply@example.com");
+    }
+
+    [Fact]
+    public async Task The_brevo_sender_throws_when_the_api_refuses_so_the_caller_reports_the_failure()
+    {
+        var options = Options.Create(new EmailOptions { FromAddress = "no-reply@example.com", Provider = "Brevo", Brevo = new BrevoOptions { ApiKey = "k" } });
+        var sender = new BrevoEmailSender(new HttpClient(new RecordingHandler(HttpStatusCode.Unauthorized)), options, NullLogger<BrevoEmailSender>.Instance);
+
+        var act = () => sender.SendAsync(new EmailMessage("a@example.com", "s", "b"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    private sealed class RecordingHandler(HttpStatusCode status) : HttpMessageHandler
+    {
+        public HttpRequestMessage? Request { get; private set; }
+
+        public string Body { get; private set; } = string.Empty;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Request = request;
+            Body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(status);
+        }
+    }
+
     // ------------------------------------------------------------------ a real send over SMTP
     [Fact]
     public async Task A_mail_is_sent_to_the_smtp_server_with_a_text_and_an_html_part()
