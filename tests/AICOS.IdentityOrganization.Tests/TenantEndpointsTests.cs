@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AICOS.IdentityOrganization.Api.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using AICOS.BuildingBlocks.Persistence;
 using AICOS.BuildingBlocks.Security;
 using AICOS.IdentityOrganization.Api.Domain;
@@ -309,21 +312,39 @@ public sealed class TenantEndpointsTests : IDisposable
             .EnsureSuccessStatusCode();
 
     [Fact]
-    public async Task The_super_admin_soft_deletes_a_tenant_its_users_cannot_sign_in_and_it_leaves_the_list()
+    public async Task Deleting_a_tenant_removes_it_with_its_accounts_and_subscription_and_tells_the_other_services()
     {
         var tenant = await CreateTenantAsync("gone", "owner@gone.com");
         var session = await LoginAsync("owner@gone.com");
+        (await _superAdmin.GetFromJsonAsync<PagedResponse<SubscriptionSummaryResponse>>("/api/v1/identity/subscriptions", Json))!.Items.Should().Contain(s => s.TenantId == tenant.Id);
 
         (await _factory.CreateClientAs(AicosRoles.BrandAdmin, tenantId: tenant.Id).DeleteAsync($"{Tenants}/{tenant.Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await _superAdmin.DeleteAsync($"{Tenants}/{tenant.Id}?reason=Test%20data")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        await ExpectLoginRejectedAsync("owner@gone.com", "tenant.deleted");
+        (await _factory.CreateClient().PostAsJsonAsync($"{Auth}/login", new LoginRequest("owner@gone.com", Password), Json)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await _factory.CreateClient().PostAsJsonAsync($"{Auth}/refresh", new RefreshTokenRequest(session.RefreshToken), Json)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>(Tenants, Json))!.Items.Should().NotContain(t => t.Id == tenant.Id);
-        (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Tenants}?status=Deleted", Json))!.Items.Should().ContainSingle(t => t.Id == tenant.Id);
-        (await _superAdmin.DeleteAsync($"{Tenants}/{tenant.Id}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await _superAdmin.PatchAsJsonAsync($"{Tenants}/{tenant.Id}/status", new ChangeTenantStatusRequest(TenantStatus.Active), Json)).StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await _superAdmin.PostAsJsonAsync(Tenants, NewTenant("gone", "x@gone.com"), Json)).StatusCode.Should().Be(HttpStatusCode.Conflict);   // the code stays taken
+        (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Tenants}?status=Deleted", Json))!.Items.Should().NotContain(t => t.Id == tenant.Id);
+        (await _superAdmin.GetAsync($"{Tenants}/{tenant.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _superAdmin.GetFromJsonAsync<PagedResponse<SubscriptionSummaryResponse>>("/api/v1/identity/subscriptions", Json))!.Items.Should().NotContain(s => s.TenantId == tenant.Id);
+        (await _superAdmin.DeleteAsync($"{Tenants}/{tenant.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        _factory.Events.Published.OfType<AICOS.Contracts.Events.TenantDeletedEvent>().Should().ContainSingle(e => e.TenantId == tenant.Id);
+        (await _superAdmin.PostAsJsonAsync(Tenants, NewTenant("gone", "owner@gone.com"), Json)).StatusCode.Should().Be(HttpStatusCode.Created);   // code and email are free again
+    }
+
+    [Fact]
+    public async Task A_tenant_deleted_the_old_way_is_hidden_from_subscriptions_and_purged_by_deleting_it_again()
+    {
+        var tenant = await CreateTenantAsync("legacy", "owner@legacy.com");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityOrganizationDbContext>();
+            (await db.Tenants.FirstAsync(t => t.Id == tenant.Id)).SoftDelete("old", DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+
+        (await _superAdmin.GetFromJsonAsync<PagedResponse<SubscriptionSummaryResponse>>("/api/v1/identity/subscriptions", Json))!.Items.Should().NotContain(s => s.TenantId == tenant.Id);
+        (await _superAdmin.DeleteAsync($"{Tenants}/{tenant.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await _superAdmin.GetAsync($"{Tenants}/{tenant.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     private static async Task<BranchResponse> CreateBranchAsync(HttpClient admin, string name)

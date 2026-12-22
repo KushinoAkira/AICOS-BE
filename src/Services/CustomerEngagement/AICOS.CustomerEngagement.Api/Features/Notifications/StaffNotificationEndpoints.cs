@@ -103,7 +103,7 @@ public static class StaffNotificationEndpoints
         return query;
     }
 
-    private static Guid UserId(ICurrentUser user) => user.UserId ?? throw new UnauthorizedException("Not signed in.");
+    private static Guid UserId(ICurrentUser user) => user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
 }
 
 /// <summary>Turns what happens in the other services into notifications for the people who must act on it. Safe to repeat: one per role and key.</summary>

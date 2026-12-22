@@ -19,6 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddAicosServiceDefaults(WorkforceSchedulingService.Info);
 builder.AddAicosPostgres<WorkforceSchedulingDbContext>(WorkforceSchedulingService.Info);
 builder.AddAicosEventBus();
+builder.Services.AddTenantPurge<WorkforceSchedulingDbContext>();   // Identity: a brand was deleted
 
 builder.Services.AddSingleton<ShopClock>();
 builder.Services.AddAicosBranchDirectory(builder.Configuration);   // asks Identity whether a branch belongs to the brand

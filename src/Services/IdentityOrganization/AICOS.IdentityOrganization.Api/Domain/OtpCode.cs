@@ -6,6 +6,7 @@ public static class OtpPurposes
 {
     public const string PasswordReset = "password_reset";
     public const string EmailVerification = "email_verification";
+    public const string BrandRegistration = "brand_registration";
 }
 
 /// <summary>One-time code sent by email (forgot password, sign-up verification). Only the SHA-256 hash of the code is stored.</summary>

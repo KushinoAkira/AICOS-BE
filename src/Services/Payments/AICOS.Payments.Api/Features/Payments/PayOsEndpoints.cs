@@ -95,7 +95,7 @@ public static class PayOsEndpoints
         if (orderCode is { } planCode && PayOs.IsPlanCode(planCode))
         {
             // A plan fee paid at the checkout page: the registration page checks the payment itself, so only the reference goes back.
-            return Results.Redirect(QueryHelpers.AddQueryString(options.Value.PlanResultPageUrl, new Dictionary<string, string?>
+            return Results.Redirect(QueryHelpers.AddQueryString(options.Value.PlanPageUrl, new Dictionary<string, string?>
             { ["planPayment"] = planCode.ToString(System.Globalization.CultureInfo.InvariantCulture) }));
         }
         if (orderCode is {} billCode && PayOs.BillReferencePrefixOf(billCode) is not null)

@@ -6,7 +6,7 @@ using AICOS.Contracts.Events;
 
 namespace AICOS.Services.IntegrationTests;
 
-/// <summary>SCRUM-129: payroll adjustments (BR-56), overtime for full-time staff (BR-53) and the work-records export (FR-28). SCRUM-63: attendance is audited.</summary>
+/// <summary>SCRUM-129: payroll adjustments (BR-56) and the work-records export (FR-28). SCRUM-63: attendance is audited.</summary>
 public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 {
     private const string Payroll = $"{Api}/payroll";
@@ -14,7 +14,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
     public WorkforcePayrollAdjustmentTests()
     {
-        Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 30_000, replacementHourRate = 45_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5 })
+        Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 30_000, replacementHourRate = 45_000, })
             .ShouldBe(200).GetAwaiter().GetResult();
     }
 
@@ -32,11 +32,11 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
     private static JsonElement Line(JsonElement summary, string name) =>
         summary.GetProperty("lines").EnumerateArray().Single(l => l.GetProperty("employeeName").GetString() == name);
 
-    private static object Adj(Guid employee, DateOnly date, decimal amount = 50_000, string reason = "Thưởng chuyên cần") => new { employeeId = employee, workDate = D(date), amount, reason };
+    private static object Adj(Guid employee, DateOnly date, decimal amount = 50_000, string reason = "Thưởng chuyên cần", string? category = null) => new { employeeId = employee, workDate = D(date), amount, reason, category };
 
-    // ------------------------------------------------------------------ full-time overtime
+    // ------------------------------------------------------------------ full-time pay
     [Fact]
-    public async Task A_full_time_day_longer_than_eight_hours_is_still_one_day_rate_without_overtime()
+    public async Task A_full_time_day_longer_than_eight_hours_is_still_paid_one_day_rate()
     {
         var shift = await NewShiftAsync("Dài", "07:00", "17:00");
         var (user, employee) = await NewEmployeeAsync("An Toàn Thời Gian", AicosRoles.Barista, "FullTime");
@@ -48,9 +48,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
         var line = Line(await SummaryAsync(), "An Toàn Thời Gian");
 
         line.GetProperty("regularHours").GetDouble().Should().Be(10);
-        line.GetProperty("overtimeHours").GetDouble().Should().Be(0);
         line.GetProperty("basePay").GetDecimal().Should().Be(300_000);
-        line.GetProperty("overtimePay").GetDecimal().Should().Be(0);
         line.GetProperty("totalPay").GetDecimal().Should().Be(300_000);
     }
 
@@ -63,7 +61,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
         var bonus = await Manager.Post(Adjustments, Adj(employee, Monday, 50_000, "Thưởng"));
         bonus.StatusCode.Should().Be(System.Net.HttpStatusCode.Created);
-        await Manager.PostOk(Adjustments, Adj(employee, Monday.AddDays(1), -20_000, "Làm vỡ ly"));
+        await Manager.PostOk(Adjustments, Adj(employee, Monday.AddDays(1), -20_000, "Làm vỡ ly", "Advance"));
         SetLocal(Monday.AddDays(12), 9);
         await Manager.PostOk(Adjustments, Adj(employee, Monday.AddDays(10), 99_000, "Another period"));
 
@@ -90,8 +88,8 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
         var csv = await Manager.GetStringAsync($"{Payroll}/export?from={D(Monday)}&to={D(Monday.AddDays(6))}");
 
-        csv.Should().Contain("Replacement pay,Allowance,Bonus,Insurance deduction,Penalty,Advance,Adjustments,Total income,Total deductions,Total pay");
-        csv.Split('\n').Should().Contain(l => l.StartsWith("\"Chi Có Thưởng\"") && l.TrimEnd().EndsWith(",70000,0,0,0,70000,70000,0,70000"));
+        csv.Should().Contain("Replacement pay,Allowance,Bonus,Attendance bonus,Advance,Adjustments,Total income,Total deductions,Total pay");
+        csv.Split('\n').Should().Contain(l => l.StartsWith("\"Chi Có Thưởng\"") && l.TrimEnd().EndsWith(",70000,0,0,70000,70000,0,70000"));
     }
 
     [Fact]
@@ -156,7 +154,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
     {
         var (_, employee) = await NewEmployeeAsync("Em", AicosRoles.Cashier);
         SetLocal(Monday.AddDays(3), 9);
-        var row = await Manager.PostOk(Adjustments, Adj(employee, Monday, -15_000, "Đi trễ"));
+        var row = await Manager.PostOk(Adjustments, Adj(employee, Monday, -15_000, "Ứng lương", "Advance"));
         await Manager.DeleteAsync($"{Adjustments}/{row.Id()}").ShouldBe(204);
 
         var events = F.Events.Published.OfType<AuditRecordedEvent>().Where(e => e.EntityType == "PayrollAdjustment").ToList();
@@ -215,12 +213,12 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
         sheet.Cell(2, 1).DataType.Should().Be(ClosedXML.Excel.XLDataType.Text);
         sheet.Cell(2, 1).HasFormula.Should().BeFalse();
         sheet.Cell(2, 1).GetString().Should().Be("=HYPERLINK(\"http://evil\")");        // stored as text, shown as text
-        sheet.Cell(2, 11).GetDouble().Should().Be(300_000);                             // base pay is a number
-        sheet.Cell(2, 15).GetDouble().Should().Be(20_000);                              // bonus
-        sheet.Cell(2, 19).GetDouble().Should().Be(20_000);                              // adjustments
-        sheet.Cell(2, 22).GetDouble().Should().Be(320_000);
+        sheet.Cell(2, 10).GetDouble().Should().Be(300_000);                             // base pay is a number
+        sheet.Cell(2, 13).GetDouble().Should().Be(20_000);                              // bonus
+        sheet.Cell(2, 16).GetDouble().Should().Be(20_000);                              // adjustments
+        sheet.Cell(2, 19).GetDouble().Should().Be(320_000);
         sheet.Cell(3, 1).GetString().Should().Be("TOTAL");
-        sheet.Cell(3, 22).GetDouble().Should().Be(320_000);
+        sheet.Cell(3, 19).GetDouble().Should().Be(320_000);
     }
 
     [Fact]

@@ -60,7 +60,7 @@ public static class SessionEndpoints
         return new RevokedSessionsResponse(others.Count);
     }
 
-    private static Guid UserId(ICurrentUser user) => user.UserId ?? throw new UnauthorizedException("Not signed in.");
+    private static Guid UserId(ICurrentUser user) => user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
 
     private static Guid CurrentSession(HttpContext http) =>
         Guid.TryParse(http.User.FindFirst(AicosClaimTypes.SessionId)?.Value, out var id) ? id : Guid.Empty;

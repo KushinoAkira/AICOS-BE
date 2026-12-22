@@ -21,6 +21,11 @@ public static class EventBusExtensions
         return builder;
     }
 
+    /// <summary>Makes the service remove everything it keeps for a brand when the brand is deleted.</summary>
+    public static IServiceCollection AddTenantPurge<TDbContext>(this IServiceCollection services)
+        where TDbContext : Microsoft.EntityFrameworkCore.DbContext =>
+        services.AddIntegrationEventHandler<AICOS.Contracts.Events.TenantDeletedEvent, AICOS.BuildingBlocks.Persistence.TenantDeletedPurgeHandler<TDbContext>>();
+
     /// <summary>Subscribes <typeparamref name="THandler"/> to <typeparamref name="TEvent"/>. Call once per handler.</summary>
     public static IServiceCollection AddIntegrationEventHandler<TEvent, THandler>(this IServiceCollection services)
         where TEvent : IntegrationEvent

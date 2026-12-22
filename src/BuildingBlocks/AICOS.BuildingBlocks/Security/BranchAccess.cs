@@ -21,7 +21,7 @@ public static class BranchAccess
                 ?? throw new ValidationFailedException("branchId", "branchId is required for a BrandAdmin (staff use the branch of their account).");
         }
 
-        var own = user.BranchId ?? throw new ForbiddenException("Your account is not assigned to a branch.");
+        var own = user.BranchId ?? throw new ForbiddenException("Tài khoản của bạn chưa được gán chi nhánh.");
         if (requestedBranchId is not null && requestedBranchId != own)
         {
             throw new ForbiddenException("You can only access data of your own branch.", "branch.forbidden");

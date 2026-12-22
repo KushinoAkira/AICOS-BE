@@ -104,7 +104,7 @@ public sealed class Tenant : AuditableEntity<Guid>
     {
         if (Status == TenantStatus.Deleted)
         {
-            throw new ConflictException("This brand is already deleted.", "tenant.deleted");
+            throw new ConflictException("Thương hiệu này đã bị xóa.", "tenant.deleted");
         }
 
         Status = TenantStatus.Deleted;
@@ -126,6 +126,8 @@ public sealed class Tenant : AuditableEntity<Guid>
     }
 
     public void Update(string name) => Name = name.Trim();
+
+    public void UpdateDescription(string? description) => Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
 
     public void ChangeStatus(TenantStatus status) => Status = status;
 
@@ -163,7 +165,7 @@ public sealed class Tenant : AuditableEntity<Guid>
     {
         if (Status != TenantStatus.Pending)
         {
-            throw new ConflictException($"Only a pending registration can be decided (this brand is {Status}).", "tenant.not_pending");
+            throw new ConflictException($"Chỉ đăng ký đang chờ duyệt mới quyết định được (thương hiệu này đang ở trạng thái {Status}).", "tenant.not_pending");
         }
     }
 

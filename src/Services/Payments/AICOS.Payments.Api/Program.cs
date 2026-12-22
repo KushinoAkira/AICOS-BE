@@ -22,6 +22,7 @@ if (BillingMachineAuth.Enabled(builder.Configuration)) _ = BillingMachineAuth.Ke
 builder.AddAicosServiceDefaults(PaymentsService.Info);
 builder.AddAicosPostgres<PaymentsDbContext>(PaymentsService.Info);
 builder.AddAicosEventBus();
+builder.Services.AddTenantPurge<PaymentsDbContext>();   // Identity: a brand was deleted
 
 builder.Services.Configure<PaymentOptions>(builder.Configuration.GetSection(PaymentOptions.SectionName));
 builder.Services.AddSingleton<SecretProtector>();

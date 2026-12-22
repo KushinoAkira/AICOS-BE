@@ -202,8 +202,6 @@ $null = Invoke-Json -Method Put -Url "$base/workforce/pay-rules" -Headers $owner
   fullTimeDayRate = 300000
   partTimeHourRate = 30000
   replacementHourRate = 45000
-  overtimeAfterHours = 8
-  overtimeMultiplier = 1.5
 } -AllowFail
 
 foreach ($row in $staffMap) {

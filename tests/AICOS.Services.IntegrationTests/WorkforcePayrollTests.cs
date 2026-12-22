@@ -14,9 +14,9 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
     private const string Rules = $"{Api}/pay-rules";
     private const string Payroll = $"{Api}/payroll";
 
-    private static object NewRules(decimal day = 300_000, decimal hour = 30_000, decimal replacement = 45_000, decimal otAfter = 8, decimal otMultiplier = 1.5m) => new
+    private static object NewRules(decimal day = 300_000, decimal hour = 30_000, decimal replacement = 45_000) => new
     {
-        fullTimeDayRate = day, partTimeHourRate = hour, replacementHourRate = replacement, overtimeAfterHours = otAfter, overtimeMultiplier = otMultiplier,
+        fullTimeDayRate = day, partTimeHourRate = hour, replacementHourRate = replacement,
     };
 
     private async Task WorkAsync(HttpClient staff, Guid assignment, DateOnly date, (int H, int M) inAt, (int H, int M) outAt)
@@ -44,7 +44,6 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         (await saved.Body()).GetProperty("isConfigured").GetBoolean().Should().BeTrue();
         var read = await Manager.GetFromJsonAsync<JsonElement>(Rules);
         read.GetProperty("fullTimeDayRate").GetDecimal().Should().Be(300_000);
-        read.GetProperty("overtimeMultiplier").GetDecimal().Should().Be(1.5m);
 
         await Admin.Put(Rules, NewRules(day: 350_000)).ShouldBe(200);
         (await Admin.GetFromJsonAsync<JsonElement>(Rules)).GetProperty("fullTimeDayRate").GetDecimal().Should().Be(350_000);
@@ -58,10 +57,6 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         await Admin.Put(Rules, NewRules(day: 0)).ShouldBe(400);
         await Admin.Put(Rules, NewRules(hour: -1)).ShouldBe(400);
         await Admin.Put(Rules, NewRules(replacement: 0)).ShouldBe(400);
-        await Admin.Put(Rules, NewRules(otAfter: 0)).ShouldBe(400);
-        await Admin.Put(Rules, NewRules(otAfter: 25)).ShouldBe(400);
-        await Admin.Put(Rules, NewRules(otMultiplier: 0.9m)).ShouldBe(400);
-        await Admin.Put(Rules, NewRules(otMultiplier: 6)).ShouldBe(400);
         await Admin.Put(Rules, NewRules(day: 100_000_001)).ShouldBe(400);
 
         await Manager.Put(Rules, NewRules()).ShouldBe(403);
@@ -99,7 +94,7 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
     }
 
     [Fact]
-    public async Task Full_time_staff_are_paid_per_day_part_time_per_hour_and_replacements_at_their_own_rate()
+    public async Task Full_time_staff_are_paid_per_day_part_time_per_hour_with_replacements_at_their_own_rate()
     {
         await Admin.Put(Rules, NewRules()).ShouldBe(200);
         var morning = await NewShiftAsync("Sáng", "07:00", "12:00");
@@ -123,7 +118,7 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         var application = (await Manager.GetFromJsonAsync<JsonElement>($"{Api}/replacement-shifts/{replacement.Id()}/applications"))[0];
         var replaced = await Manager.PostOk($"{Api}/replacement-shifts/{replacement.Id()}/approve", new { applicationId = application.Id() });
 
-        // Full-time: two normal days of 5 hours -> 2 x 300,000. Part-time: one 10-hour day -> 10 hours at the normal rate.
+        // Full-time: two normal days of 5 hours -> 2 x 300,000. Part-time: one 10-hour day -> 10 hours at the same rate.
         await WorkAsync(Staff(ftUser), ft1, Monday, (7, 0), (12, 0));
         await WorkAsync(Staff(ptUser, AicosRoles.Cashier), pt1, Monday, (7, 0), (17, 0));
         await WorkAsync(Staff(ftUser), ft2, Monday.AddDays(1), (7, 0), (12, 0));
@@ -142,9 +137,7 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
 
         var ptLine = Line(summary, "Bình Bán Thời Gian");
         ptLine.GetProperty("regularHours").GetDouble().Should().Be(10);
-        ptLine.GetProperty("overtimeHours").GetDouble().Should().Be(0);
         ptLine.GetProperty("basePay").GetDecimal().Should().Be(300_000);                // 10 h x 30,000
-        ptLine.GetProperty("overtimePay").GetDecimal().Should().Be(0);
         ptLine.GetProperty("totalPay").GetDecimal().Should().Be(300_000);
 
         var absentLine = Line(summary, "Chi Nghỉ Ca");                                   // declined: not paid
@@ -153,7 +146,6 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         var totals = summary.GetProperty("totals");
         totals.GetProperty("totalPay").GetDecimal().Should().Be(1_035_000);
         totals.GetProperty("basePay").GetDecimal().Should().Be(900_000);
-        totals.GetProperty("overtimePay").GetDecimal().Should().Be(0);
         totals.GetProperty("replacementPay").GetDecimal().Should().Be(135_000);
         summary.GetProperty("rules").GetProperty("partTimeHourRate").GetDecimal().Should().Be(30_000);
     }
@@ -251,8 +243,8 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         bytes.Take(3).Should().Equal(0xEF, 0xBB, 0xBF);                              // UTF-8 byte-order mark
         var lines = Encoding.UTF8.GetString(bytes).TrimStart('﻿').Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r')).ToList();
         lines[0].Should().StartWith("Employee,Contract,Worked days");
-        lines[1].Should().StartWith("\"'=HYPERLINK(\"\"http://evil\"\")\",FullTime,1,0,1,5,0,0,0,0,300000,0,0,0,0,0,0,0,0,300000,0,300000");
-        lines[2].Should().StartWith("TOTAL").And.EndWith("300000,0,0,0,0,0,0,0,0,300000,0,300000");
+        lines[1].Should().StartWith("\"'=HYPERLINK(\"\"http://evil\"\")\",FullTime,1,0,1,5,0,0,0,300000,0,0,0,0,0,0,300000,0,300000");
+        lines[2].Should().StartWith("TOTAL").And.EndWith("0,300000,0,0,0,0,0,0,300000,0,300000");
 
         await Manager.GetAsync($"{Payroll}/export").ShouldBe(400);
     }
@@ -280,10 +272,10 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         return assignment;
     }
 
-    private static readonly PayRule Rule = new(Guid.NewGuid(), 300_000, 30_000, 45_000, 8, 1.5m);
+    private static readonly PayRule Rule = new(Guid.NewGuid(), 300_000, 30_000, 45_000);
 
     [Fact]
-    public void The_calculator_pays_full_time_the_day_rate_whatever_the_hours_of_the_day()
+    public void The_calculator_pays_full_time_the_day_rate_whatever_the_hours()
     {
         var e = EmployeeOf(ContractType.FullTime);
         var records = new[] { Worked(Tenant, e, Monday, 7, 9), Worked(Tenant, e, Monday.AddDays(1), 7, 17) };
@@ -292,8 +284,6 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
 
         line.WorkedDays.Should().Be(2);
         line.BasePay.Should().Be(600_000);
-        line.OvertimeHours.Should().Be(0);                 // the 10-hour day is one day rate
-        line.OvertimePay.Should().Be(0);
         line.TotalPay.Should().Be(600_000);
     }
 
@@ -307,7 +297,7 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
     }
 
     [Fact]
-    public void The_calculator_pays_part_time_by_the_hour_with_no_overtime()
+    public void The_calculator_pays_part_time_every_hour_at_the_hourly_rate()
     {
         var e = EmployeeOf(ContractType.PartTime);
         var records = new[] { Worked(Tenant, e, Monday, 7, 17), Worked(Tenant, e, Monday.AddDays(1), 8, 12) };   // 10 h and 4 h
@@ -315,9 +305,7 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         var line = PayrollCalculator.Calculate(e, records, Rule, _ => true);
 
         line.RegularHours.Should().Be(14);
-        line.OvertimeHours.Should().Be(0);
         line.BasePay.Should().Be(420_000);
-        line.OvertimePay.Should().Be(0);
         line.TotalPay.Should().Be(420_000);
     }
 
@@ -349,7 +337,7 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
     {
         var partTime = EmployeeOf(ContractType.PartTime);
         var fullTime = EmployeeOf(ContractType.FullTime);
-        var odd = new PayRule(Guid.NewGuid(), 333_333, 33_333.33m, 44_444.44m, 8, 1.25m);
+        var odd = new PayRule(Guid.NewGuid(), 333_333, 33_333.33m, 44_444.44m);
 
         var pt = PayrollCalculator.Calculate(partTime, [Worked(Tenant, partTime, Monday, 7, 10), Worked(Tenant, partTime, Monday.AddDays(1), 7, 10, replacement: true)], odd, _ => true);
         var ft = PayrollCalculator.Calculate(fullTime, [Worked(Tenant, fullTime, Monday.AddDays(1), 7, 10, replacement: true)], odd, _ => true);

@@ -31,7 +31,7 @@ internal static class EmployeeLookup
     /// <summary>The employee profile behind the caller token (404 when the account has no HR profile yet).</summary>
     public static async Task<Employee> CurrentAsync(WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
     {
-        var userId = user.UserId ?? throw new UnauthorizedException("Not signed in.");
+        var userId = user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
         var tenantId = TenantScope.Require(user);
         return await db.Employees.FirstOrDefaultAsync(e => e.UserId == userId && e.TenantId == tenantId, ct)
             ?? throw new NotFoundException("Employee profile for user", userId);

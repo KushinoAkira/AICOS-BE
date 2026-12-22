@@ -67,7 +67,7 @@ public static class StaffSupportEndpoints
         var query = db.StaffSupportRequests.AsNoTracking().Where(r => r.TenantId == tenantId);
         if (!user.IsInRole(AicosRoles.BrandAdmin))
         {
-            var own = user.BranchId ?? throw new ForbiddenException("Your account is not assigned to a branch.");
+            var own = user.BranchId ?? throw new ForbiddenException("Tài khoản của bạn chưa được gán chi nhánh.");
             var helped = db.StaffSupportAssignments.Where(a => a.OfferingBranchId == own).Select(a => a.RequestId);
             query = query.Where(r => r.BranchId == own || r.Status == StaffSupportStatus.Open || helped.Contains(r.Id));
         }

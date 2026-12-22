@@ -15,6 +15,7 @@ if (BillingMachineAuth.Enabled(builder.Configuration)) _ = BillingMachineAuth.Ke
 builder.AddAicosServiceDefaults(TableReservationService.Info);
 builder.AddAicosPostgres<TableReservationDbContext>(TableReservationService.Info);
 builder.AddAicosEventBus();
+builder.Services.AddTenantPurge<TableReservationDbContext>();   // Identity: a brand was deleted
 builder.Services.AddAicosBranchDirectory(builder.Configuration);   // asks Identity whether a branch belongs to the brand
 builder.Services.AddAicosServiceClient<IPlanLimitsClient, HttpPlanLimitsClient>(builder.Configuration, "Identity");   // and how many tables the plan allows
 

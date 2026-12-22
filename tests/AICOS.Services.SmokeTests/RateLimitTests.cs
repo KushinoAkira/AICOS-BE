@@ -88,6 +88,7 @@ public class RateLimitTests(WebApplicationFactory<Program> factory) : IClassFixt
     [InlineData("POST", "/api/v1/ai/chat/messages", "chat", 20)]
     [InlineData("POST", "/api/v1/orders", "all", 600)]
     [InlineData("POST", "/api/v1/identity/auth/register-brand", "auth", 10)]
+    [InlineData("POST", "/api/v1/identity/auth/register-brand/code", "auth", 10)]
     [InlineData("POST", "/api/v1/identity/public/contact", "auth", 10)]
     [InlineData("GET", "/api/v1/identity/public/brands/acme", "all", 600)]
     [InlineData("POST", "/api/v1/orders/qr/scan", "qr", 120)]

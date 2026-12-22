@@ -19,7 +19,7 @@ internal static class AccountRules
 
         if (await users.AnyAsync(u => u.Email == normalizedEmail, ct))
         {
-            throw new ConflictException($"Email '{normalizedEmail}' is already registered.", "user.duplicate_email");
+            throw new ConflictException($"Email '{normalizedEmail}' đã được đăng ký.", "user.duplicate_email");
         }
 
         if (!string.IsNullOrWhiteSpace(username))
@@ -27,7 +27,7 @@ internal static class AccountRules
             var normalizedUsername = User.NormalizeLogin(username);
             if (await users.AnyAsync(u => u.Username == normalizedUsername, ct))
             {
-                throw new ConflictException($"Username '{normalizedUsername}' is already taken.", "user.duplicate_username");
+                throw new ConflictException($"Tên đăng nhập '{normalizedUsername}' đã được sử dụng.", "user.duplicate_username");
             }
         }
     }
@@ -43,12 +43,12 @@ internal static class AccountRules
         var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == branchId && b.TenantId == tenantId, ct);
         if (branch is null)
         {
-            throw new ValidationFailedException("BranchId", $"Branch '{branchId}' does not exist.");
+            throw new ValidationFailedException("BranchId", $"Chi nhánh '{branchId}' không tồn tại.");
         }
 
         if (branch.Status != BranchStatus.Active)
         {
-            throw new ValidationFailedException("BranchId", $"Branch '{branch.Name}' is suspended; staff cannot be assigned to it.");
+            throw new ValidationFailedException("BranchId", $"Chi nhánh '{branch.Name}' đang tạm ngưng nên không gán nhân viên vào được.");
         }
     }
 

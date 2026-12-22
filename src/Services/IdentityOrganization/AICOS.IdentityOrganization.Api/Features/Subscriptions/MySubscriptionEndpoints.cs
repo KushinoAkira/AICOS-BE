@@ -90,7 +90,7 @@ public static class MySubscriptionEndpoints
             if (now < opensAt)
             {
                 throw new BusinessRuleException(
-                    "subscription.renewal_not_open", $"Renewal opens on {opensAt:yyyy-MM-dd}; the current period is paid until {sub.PeriodEndUtc:yyyy-MM-dd}.");
+                    "subscription.renewal_not_open", $"Gia hạn mở từ {opensAt:dd/MM/yyyy}; kỳ hiện tại đã thanh toán đến {sub.PeriodEndUtc:dd/MM/yyyy}.");
             }
 
             sub.Renew(now);
@@ -100,7 +100,7 @@ public static class MySubscriptionEndpoints
         var amount = sub.Outstanding;
         if (amount <= 0)
         {
-            throw new BusinessRuleException("subscription.nothing_to_pay", "This plan has no fee to pay.");
+            throw new BusinessRuleException("subscription.nothing_to_pay", "Gói này không có phí cần thanh toán.");
         }
 
         sub.AddPayment(amount, now);

@@ -16,6 +16,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddAicosServiceDefaults(MenuCatalogService.Info);
 builder.AddAicosPostgres<MenuCatalogDbContext>(MenuCatalogService.Info);
 builder.AddAicosEventBus();
+builder.Services.AddTenantPurge<MenuCatalogDbContext>();   // Identity: a brand was deleted
 
 builder.Services.AddAicosCache();                                      // Redis cache of the published branch menus
 builder.Services.AddAicosBranchDirectory(builder.Configuration);       // asks Identity whether a branch belongs to the brand

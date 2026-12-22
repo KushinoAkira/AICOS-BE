@@ -80,7 +80,7 @@ internal static class AuthRequestValidator
         CommonRules.Email(errors, nameof(r.Email), r.Email);
         if (string.IsNullOrWhiteSpace(r.Code) || r.Code.Trim().Length != 6 || !r.Code.Trim().All(char.IsAsciiDigit))
         {
-            errors.Add(nameof(r.Code), "Code must be the 6-digit code from the email.");
+            errors.Add(nameof(r.Code), "Mã xác thực gồm 6 chữ số trong email.");
         }
 
         errors.ThrowIfAny();
@@ -98,7 +98,7 @@ internal static class AuthRequestValidator
         var errors = new ValidationErrors();
         if (string.IsNullOrWhiteSpace(r.IdToken))
         {
-            errors.Add(nameof(r.IdToken), "Google credential is required.");
+            errors.Add(nameof(r.IdToken), "Thiếu thông tin đăng nhập Google.");
         }
 
         errors.ThrowIfAny();
@@ -109,12 +109,12 @@ internal static class AuthRequestValidator
         var errors = new ValidationErrors();
         if (string.IsNullOrWhiteSpace(r.IdToken))
         {
-            errors.Add(nameof(r.IdToken), "Phone sign-in credential is required.");
+            errors.Add(nameof(r.IdToken), "Thiếu thông tin đăng nhập bằng số điện thoại.");
         }
 
         if (r.FullName is { Length: > User.FullNameMaxLength })
         {
-            errors.Add(nameof(r.FullName), $"Full name must be at most {User.FullNameMaxLength} characters.");
+            errors.Add(nameof(r.FullName), $"Họ tên tối đa {User.FullNameMaxLength} ký tự.");
         }
 
         errors.ThrowIfAny();
@@ -125,12 +125,12 @@ internal static class AuthRequestValidator
         var errors = new ValidationErrors();
         if (string.IsNullOrWhiteSpace(r.RefreshToken))
         {
-            errors.Add(nameof(r.RefreshToken), "Refresh token is required.");
+            errors.Add(nameof(r.RefreshToken), "Thiếu phiên đăng nhập.");
         }
 
         if (string.IsNullOrWhiteSpace(r.TenantCode) && r.TenantId is null)
         {
-            errors.Add(nameof(r.TenantCode), "Choose a brand.");
+            errors.Add(nameof(r.TenantCode), "Hãy chọn thương hiệu.");
         }
 
         errors.ThrowIfAny();
@@ -141,12 +141,12 @@ internal static class AuthRequestValidator
         var errors = new ValidationErrors();
         if (string.IsNullOrWhiteSpace(r.Login))
         {
-            errors.Add(nameof(r.Login), "Email or username is required.");
+            errors.Add(nameof(r.Login), "Nhập email hoặc tên đăng nhập.");
         }
 
         if (string.IsNullOrEmpty(r.Password))
         {
-            errors.Add(nameof(r.Password), "Password is required.");
+            errors.Add(nameof(r.Password), "Nhập mật khẩu.");
         }
 
         errors.ThrowIfAny();
@@ -165,7 +165,7 @@ internal static class AuthRequestValidator
     {
         if (string.IsNullOrWhiteSpace(r.RefreshToken))
         {
-            throw new BuildingBlocks.Exceptions.ValidationFailedException(nameof(r.RefreshToken), "Refresh token is required.");
+            throw new BuildingBlocks.Exceptions.ValidationFailedException(nameof(r.RefreshToken), "Thiếu phiên đăng nhập.");
         }
     }
 
@@ -174,13 +174,13 @@ internal static class AuthRequestValidator
         var errors = new ValidationErrors();
         if (string.IsNullOrEmpty(r.CurrentPassword))
         {
-            errors.Add(nameof(r.CurrentPassword), "Current password is required.");
+            errors.Add(nameof(r.CurrentPassword), "Nhập mật khẩu hiện tại.");
         }
 
         InputRules.NewPassword(errors, nameof(r.NewPassword), r.NewPassword, nameof(r.ConfirmNewPassword), r.ConfirmNewPassword);
         if (!errors.Has(nameof(r.NewPassword)) && r.NewPassword == r.CurrentPassword)
         {
-            errors.Add(nameof(r.NewPassword), "New password must be different from the current password.");
+            errors.Add(nameof(r.NewPassword), "Mật khẩu mới phải khác mật khẩu hiện tại.");
         }
 
         errors.ThrowIfAny();
@@ -205,7 +205,7 @@ internal static class AuthRequestValidator
     {
         if (string.IsNullOrWhiteSpace(code) || code.Trim().Length != 6 || !code.Trim().All(char.IsAsciiDigit))
         {
-            errors.Add(field, "Code must be the 6-digit code from the email.");
+            errors.Add(field, "Mã xác thực gồm 6 chữ số trong email.");
         }
     }
 

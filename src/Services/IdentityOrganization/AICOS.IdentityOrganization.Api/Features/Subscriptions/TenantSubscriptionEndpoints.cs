@@ -53,7 +53,7 @@ public static class TenantSubscriptionEndpoints
     {
         if (request.PlanId is null || request.PlanId == Guid.Empty)
         {
-            throw new ValidationFailedException(nameof(request.PlanId), "planId is required.");
+            throw new ValidationFailedException(nameof(request.PlanId), "Hãy chọn gói.");
         }
 
         var tenant = await FindTenantAsync(db, tenantId, ct);
@@ -77,17 +77,17 @@ public static class TenantSubscriptionEndpoints
         CancellationToken ct)
     {
         var plan = await db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Id == planId, ct)
-            ?? throw new ValidationFailedException("PlanId", $"Plan '{planId}' does not exist.");
+            ?? throw new ValidationFailedException("PlanId", $"Gói '{planId}' không tồn tại.");
         if (!plan.IsActive)
         {
-            throw new BusinessRuleException("subscription.plan_inactive", $"Plan '{plan.Name}' is deactivated and cannot be assigned.");
+            throw new BusinessRuleException("subscription.plan_inactive", $"Gói '{plan.Name}' đã ngừng bán nên không thể gán.");
         }
 
         var current = await SubscriptionRules.CurrentAsync(db, tenant.Id, ct);
         if (current?.PlanId == plan.Id)
         {
             throw new ConflictException(
-                $"The tenant is already on plan '{plan.Name}'. Renew the subscription instead.", "subscription.same_plan");
+                $"Thương hiệu đang dùng gói '{plan.Name}'. Hãy gia hạn thay vì đổi gói.", "subscription.same_plan");
         }
 
         SubscriptionRules.EnsureUsageFits(plan, await SubscriptionRules.UsageAsync(db, tenant.Id, ct));
@@ -123,7 +123,7 @@ public static class TenantSubscriptionEndpoints
         var paidAt = (request.PaidAt ?? now).ToUniversalTime();
         if (paidAt > now.AddDays(1))
         {
-            throw new ValidationFailedException(nameof(request.PaidAt), "The payment date cannot be in the future.");
+            throw new ValidationFailedException(nameof(request.PaidAt), "Ngày thanh toán không được ở tương lai.");
         }
 
         var tenant = await FindTenantAsync(db, tenantId, ct);
@@ -198,7 +198,7 @@ public static class TenantSubscriptionEndpoints
 
         var query = from s in db.TenantSubscriptions.AsNoTracking()
                     join t in db.Tenants.AsNoTracking() on s.TenantId equals t.Id
-                    where s.Status == SubscriptionStatus.Active
+                    where s.Status == SubscriptionStatus.Active && t.Status != TenantStatus.Deleted
                     select new { Sub = s, Tenant = t };
 
         if (paymentStatus is not null)

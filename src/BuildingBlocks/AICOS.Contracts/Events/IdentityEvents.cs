@@ -20,3 +20,6 @@ public sealed record CustomerDataErasedEvent(Guid UserId) : IntegrationEvent;
 
 /// <summary>A shop owner registered a brand, which now waits for the Super Admin. Customer Engagement tells the Super Admin.</summary>
 public sealed record BrandRegisteredEvent(Guid TenantId, string BrandName, string Code, string OwnerEmail) : IntegrationEvent;
+
+/// <summary>A brand was deleted for good. Every service removes what it keeps for that brand. Idempotent.</summary>
+public sealed record TenantDeletedEvent(Guid TenantId, string TenantName) : IntegrationEvent;

@@ -191,7 +191,7 @@ public sealed class TenantSubscription : AuditableEntity<Guid>
         if (amount > Outstanding)
         {
             throw new BusinessRuleException(
-                "subscription.overpayment", $"Only {Outstanding:N0} VND is outstanding for the current period.");
+                "subscription.overpayment", $"Kỳ hiện tại chỉ còn {Outstanding:N0} đồng cần thanh toán.");
         }
 
         PaidAmount += amount;
@@ -211,7 +211,7 @@ public sealed class TenantSubscription : AuditableEntity<Guid>
         if (PaymentStatus != SubscriptionPaymentStatus.Paid)
         {
             throw new BusinessRuleException(
-                "subscription.current_period_unpaid", "The current period must be paid in full before the subscription is renewed.");
+                "subscription.current_period_unpaid", "Kỳ hiện tại phải thanh toán đủ trước khi gia hạn.");
         }
 
         var start = PeriodEndUtc;
