@@ -111,28 +111,28 @@ public static class TenantEndpoints
     {
         if (request.Status is null)
         {
-            throw new ValidationFailedException(nameof(request.Status), "Status is required (Active or Suspended).");
+            throw new ValidationFailedException(nameof(request.Status), "Cần chọn trạng thái (Active hoặc Suspended).");
         }
 
         if (request.Status is not (TenantStatus.Active or TenantStatus.Suspended))
         {
-            throw new ValidationFailedException(nameof(request.Status), "Use approve or reject for a registration, record the payment to open a brand, and delete to remove one; the status here is Active or Suspended.");
+            throw new ValidationFailedException(nameof(request.Status), "Dùng duyệt hoặc từ chối cho đăng ký, ghi nhận thanh toán để mở thương hiệu, xóa để gỡ; ở đây trạng thái chỉ là Active hoặc Suspended.");
         }
 
         var tenant = await FindAsync(db, id, ct);
         if (tenant.Status is TenantStatus.Pending or TenantStatus.Rejected)
         {
-            throw new ConflictException("A registration is decided with approve or reject.", "tenant.use_review");
+            throw new ConflictException("Đăng ký được quyết định bằng duyệt hoặc từ chối.", "tenant.use_review");
         }
 
         if (tenant.Status == TenantStatus.Deleted)
         {
-            throw new ConflictException("This brand is deleted.", "tenant.deleted");
+            throw new ConflictException("Thương hiệu này đã bị xóa.", "tenant.deleted");
         }
 
         if (tenant.Status == TenantStatus.AwaitingPayment && request.Status == TenantStatus.Active)
         {
-            throw new BusinessRuleException("tenant.awaiting_payment", "This brand opens once its plan is paid: record the payment first.");
+            throw new BusinessRuleException("tenant.awaiting_payment", "Thương hiệu mở sau khi phí gói được thanh toán: hãy ghi nhận thanh toán trước.");
         }
 
         var before = AuditSnapshots.Of(tenant);
@@ -161,7 +161,7 @@ public static class TenantEndpoints
     {
         if (reason is { Length: > Tenant.ReviewNoteMaxLength })
         {
-            throw new ValidationFailedException(nameof(reason), $"The reason has at most {Tenant.ReviewNoteMaxLength} characters.");
+            throw new ValidationFailedException(nameof(reason), $"Lý do tối đa {Tenant.ReviewNoteMaxLength} ký tự.");
         }
 
         var tenant = await FindAsync(db, id, ct);

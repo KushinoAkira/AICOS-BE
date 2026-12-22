@@ -16,7 +16,7 @@ public static class DevTokenEndpoints
         api.MapPost("/dev/token", (DevTokenRequest request, JwtTokenService tokens) =>
         {
             var role = AicosRoles.All.FirstOrDefault(r => string.Equals(r, request.Role, StringComparison.OrdinalIgnoreCase))
-                ?? throw new ValidationFailedException(nameof(request.Role), $"Role must be one of: {string.Join(", ", AicosRoles.All)}.");
+                ?? throw new ValidationFailedException(nameof(request.Role), $"Vai trò phải là một trong: {string.Join(", ", AicosRoles.All)}.");
 
             var (token, expiresAtUtc) = tokens.CreateAccessToken(
                 Guid.NewGuid(), request.Name ?? $"Dev {role}", role, request.BranchId, request.TenantId);

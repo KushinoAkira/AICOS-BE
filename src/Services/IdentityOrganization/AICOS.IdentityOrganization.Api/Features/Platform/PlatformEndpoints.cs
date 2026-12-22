@@ -106,12 +106,12 @@ public static class PlatformEndpoints
 
         if (start > end)
         {
-            throw new ValidationFailedException(nameof(from), "'from' must not be later than 'to'.");
+            throw new ValidationFailedException(nameof(from), "Ngày bắt đầu không được sau ngày kết thúc.");
         }
 
         if ((end.Year - start.Year) * 12 + end.Month - start.Month >= MaxReportMonths)
         {
-            throw new ValidationFailedException(nameof(from), $"The report covers at most {MaxReportMonths} months.");
+            throw new ValidationFailedException(nameof(from), $"Báo cáo tối đa {MaxReportMonths} tháng.");
         }
 
         var rows = await (from p in db.SubscriptionPayments.AsNoTracking()

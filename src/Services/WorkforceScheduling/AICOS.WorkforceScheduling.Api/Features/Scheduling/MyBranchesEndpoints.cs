@@ -41,7 +41,7 @@ public static class MyBranchesEndpoints
     private static async Task<List<MyBranchResponse>> ListAsync(
         WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, CancellationToken ct)
     {
-        var userId = user.UserId ?? throw new UnauthorizedException("Not signed in.");
+        var userId = user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
         var tenantId = TenantScope.Require(user);
         var today = shop.Today;
         var until = today.AddDays(HorizonDays);

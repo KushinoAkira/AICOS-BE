@@ -103,7 +103,7 @@ public static class PickupOrderEndpoints
         errors.ThrowIfAny();
 
         var tenantId = TenantScope.Require(user);
-        var customerId = user.UserId ?? throw new UnauthorizedException("Not signed in.");
+        var customerId = user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
 
         var fingerprint = PickupRequestFingerprint.Compute(r);
         if (!string.IsNullOrEmpty(idempotencyKey))
@@ -304,7 +304,7 @@ public static class PickupOrderEndpoints
     private static async Task<List<OrderFeedbackResponse>> MyFeedbacksAsync(OrderingDbContext db, ICurrentUser user, int? limit, CancellationToken ct)
     {
         var tenantId = TenantScope.Require(user);
-        var customerId = user.UserId ?? throw new UnauthorizedException("Not signed in.");
+        var customerId = user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
         var rows = await db.OrderFeedbacks.AsNoTracking().Where(f => f.TenantId == tenantId && f.CustomerId == customerId)
             .OrderByDescending(f => f.CreatedAtUtc).Take(Math.Clamp(limit ?? 50, 1, OrderEndpoints.MaxPageSize)).ToListAsync(ct);
         return await WithItemsAsync(db, rows, ct);

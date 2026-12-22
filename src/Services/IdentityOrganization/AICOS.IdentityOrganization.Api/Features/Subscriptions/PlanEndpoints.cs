@@ -105,13 +105,13 @@ public static class PlanEndpoints
     {
         if (request.IsActive is null)
         {
-            throw new ValidationFailedException(nameof(request.IsActive), "isActive is required (true or false).");
+            throw new ValidationFailedException(nameof(request.IsActive), "Cần chọn bật hoặc tắt.");
         }
 
         var plan = await FindAsync(db, id, ct);
         if (plan.IsDeleted)
         {
-            throw new ConflictException("This plan is deleted.", "plan.deleted");
+            throw new ConflictException("Gói này đã bị xóa.", "plan.deleted");
         }
 
         var before = Snapshot(plan);
@@ -128,7 +128,7 @@ public static class PlanEndpoints
         var plan = await FindAsync(db, id, ct);
         if (plan.IsDeleted)
         {
-            throw new ConflictException("This plan is already deleted.", "plan.deleted");
+            throw new ConflictException("Gói này đã bị xóa.", "plan.deleted");
         }
 
         var before = Snapshot(plan);
@@ -158,7 +158,7 @@ public static class PlanEndpoints
         var normalized = name.Trim().ToLower();
         if (await db.SubscriptionPlans.AnyAsync(p => p.Name.ToLower() == normalized && p.Id != excludeId, ct))
         {
-            throw new ConflictException($"A plan named '{name.Trim()}' already exists.", "plan.duplicate_name");
+            throw new ConflictException($"Đã có gói tên '{name.Trim()}'.", "plan.duplicate_name");
         }
     }
 }

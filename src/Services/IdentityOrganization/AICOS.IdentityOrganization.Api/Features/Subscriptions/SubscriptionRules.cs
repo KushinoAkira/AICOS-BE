@@ -46,7 +46,7 @@ internal static class SubscriptionRules
     public static async Task EnsureCanAddBranchAsync(IdentityOrganizationDbContext db, Guid tenantId, CancellationToken ct)
     {
         var plan = await PlanOfAsync(db, tenantId, ct)
-            ?? throw new BusinessRuleException("subscription.required", "The brand has no subscription plan yet. The platform owner assigns one before branches can be added.");
+            ?? throw new BusinessRuleException("subscription.required", "Thương hiệu chưa có gói dịch vụ. Quản trị AICOS cần gán gói trước khi thêm chi nhánh.");
         if (plan.MaxBranches is not { } max)
         {
             return;
@@ -56,7 +56,7 @@ internal static class SubscriptionRules
         if (branches >= max)
         {
             throw new BusinessRuleException(
-                "subscription.limit_reached", $"Plan '{plan.Name}' allows at most {max} active branch(es). Upgrade the plan to add more.");
+                "subscription.limit_reached", $"Gói '{plan.Name}' cho tối đa {max} chi nhánh đang hoạt động. Hãy nâng cấp gói để thêm.");
         }
     }
 
@@ -78,7 +78,7 @@ internal static class SubscriptionRules
         if (staff >= max)
         {
             throw new BusinessRuleException(
-                "subscription.limit_reached", $"Plan '{plan.Name}' allows at most {max} staff account(s). Upgrade the plan to add more.");
+                "subscription.limit_reached", $"Gói '{plan.Name}' cho tối đa {max} tài khoản nhân viên. Hãy nâng cấp gói để thêm.");
         }
     }
 
@@ -103,7 +103,7 @@ internal static class SubscriptionRules
         {
             throw new BusinessRuleException(
                 "subscription.limits_exceeded",
-                $"The tenant currently has {string.Join(" and ", problems)}, which exceeds plan '{plan.Name}'. Reduce usage first.");
+                $"Thương hiệu hiện có {string.Join(" và ", problems)}, vượt gói '{plan.Name}'. Hãy giảm bớt trước.");
         }
     }
 

@@ -7,5 +7,5 @@ public static class TenantScope
 {
     /// <summary>The caller tenant. 403 for tokens without one (the SuperAdmin, who never reads brand data - BR-06).</summary>
     public static Guid Require(ICurrentUser user) =>
-        user.TenantId ?? throw new ForbiddenException("Your account does not belong to a tenant.", "tenant.required");
+        user.TenantId ?? throw new ForbiddenException("Tài khoản của bạn chưa thuộc thương hiệu nào.", "tenant.required");
 }

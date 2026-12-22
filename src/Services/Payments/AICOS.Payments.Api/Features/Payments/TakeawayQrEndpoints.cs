@@ -67,7 +67,7 @@ public static class TakeawayQrEndpoints
     {
         if (!Enabled(config, env, db)) throw new ConflictException("Takeaway test QR is disabled.", "payment.takeaway_qr_disabled");
         var tenant = TenantScope.Require(user);
-        var actor = user.UserId ?? throw new UnauthorizedException("Not signed in.");
+        var actor = user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
         var branch = await BranchScope.ResolveAsync(user, branches, r.BranchId, requireActive: true, ct);
         var key = http.Request.Headers["Idempotency-Key"].ToString();
         if (key.Length is < 16 or > 80 || key.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_')

@@ -26,7 +26,7 @@ public class KitchenHub(ILogger<KitchenHub> logger) : Hub
 
     private async Task JoinAsync(string branchIdText, Func<Guid, Guid, string> groupName, params string[] roles)
     {
-        var user = Context.User ?? throw new HubException("Not signed in.");
+        var user = Context.User ?? throw new HubException("Bạn chưa đăng nhập.");
         if (!roles.Any(user.IsInRole))
         {
             throw new HubException("Your role cannot join this channel.");

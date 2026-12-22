@@ -119,7 +119,7 @@ public static class PlanPaymentEndpoints
             throw new ValidationFailedException("planId", "Pick a plan first.");
         }
 
-        var plan = await plans.FindAsync(planId.Value, ct) ?? throw new ValidationFailedException("planId", "That plan is not on sale.");
+        var plan = await plans.FindAsync(planId.Value, ct) ?? throw new ValidationFailedException("planId", "Gói này hiện không bán.");
         if (plan.Fee <= 0)
         {
             throw new ValidationFailedException("planId", "This plan is free: there is nothing to pay.");

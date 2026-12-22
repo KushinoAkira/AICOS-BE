@@ -39,7 +39,7 @@ public static class PickupSlotEndpoints
         var query = db.PickupSlotSettings.AsNoTracking().Where(s => s.TenantId == tenantId);
         if (!user.IsInRole(AicosRoles.BrandAdmin))
         {
-            var own = user.BranchId ?? throw new ForbiddenException("Your account is not assigned to a branch.");
+            var own = user.BranchId ?? throw new ForbiddenException("Tài khoản của bạn chưa được gán chi nhánh.");
             query = query.Where(s => s.BranchId == null || s.BranchId == own);
         }
 

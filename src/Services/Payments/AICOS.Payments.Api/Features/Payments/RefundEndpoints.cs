@@ -273,7 +273,7 @@ public static partial class RefundEndpoints
             throw new ForbiddenException("This brand lets only the brand admin decide refund exceptions.", "refund.approver_required");
         }
 
-        refund.Reject(r.Note!.Trim(), user.UserId ?? throw new UnauthorizedException("Not signed in."), refunds.UtcNow);
+        refund.Reject(r.Note!.Trim(), user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập."), refunds.UtcNow);
         await db.SaveChangesAsync(ct);
         await bus.PublishAsync(new PaymentRefundFailedEvent(refund.TenantId, refund.BranchId, refund.PaymentId, refund.Id, refund.OrderId, refund.DecisionNote ?? "The refund was rejected."), ct);
         await AuditTrail.PublishAsync(bus, user, loggers.CreateLogger("AICOS.Payments.Refunds"), refund.TenantId, "refund.rejected", "PaymentRefund", refund.Id, null, Snapshot(refund));

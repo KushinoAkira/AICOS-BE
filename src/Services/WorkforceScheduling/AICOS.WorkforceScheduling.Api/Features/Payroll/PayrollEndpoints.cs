@@ -217,7 +217,7 @@ public static class PayrollEndpoints
         }
         else if (from > to)
         {
-            errors.Add("from", "'from' must not be later than 'to'.");
+            errors.Add("from", "Ngày bắt đầu không được sau ngày kết thúc.");
         }
         else if (to.Value.DayNumber - from.Value.DayNumber >= MaxPeriodDays)
         {

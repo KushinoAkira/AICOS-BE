@@ -50,7 +50,7 @@ public static class SignUpEndpoints
         var existing = await db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == address, ct);
         if (existing is not null && (existing.Status != UserStatus.PendingVerification || existing.DeletedAtUtc is not null))
         {
-            throw new ConflictException($"Email '{address}' is already registered.", "user.duplicate_email");
+            throw new ConflictException($"Email '{address}' đã được đăng ký.", "user.duplicate_email");
         }
 
         var user = existing ?? new User(request.FullName!, address, username: null, phone: null, AicosRoles.Customer, branchId: null);
@@ -134,15 +134,15 @@ public static class SignUpEndpoints
         AuthRequestValidator.EnsureValid(request);
         if (!googleOptions.Value.IsConfigured)
         {
-            throw new BusinessRuleException("auth.google_not_configured", "Sign in with Google is not set up on this server.");
+            throw new BusinessRuleException("auth.google_not_configured", "Máy chủ chưa cấu hình đăng nhập Google.");
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
         var identity = await google.VerifyAsync(request.IdToken!, ct)
-            ?? throw new UnauthorizedException("The Google sign-in could not be verified. Try again.", "auth.google_invalid_token");
+            ?? throw new UnauthorizedException("Chưa xác minh được đăng nhập Google. Hãy thử lại.", "auth.google_invalid_token");
         if (!identity.EmailVerified)
         {
-            throw new UnauthorizedException("The Google account's email is not verified.", "auth.google_email_unverified");
+            throw new UnauthorizedException("Email của tài khoản Google chưa được xác minh.", "auth.google_email_unverified");
         }
 
         var address = User.NormalizeLogin(identity.Email);
@@ -163,7 +163,7 @@ public static class SignUpEndpoints
             if (user.DeletedAtUtc is not null || user.Role != AicosRoles.Customer
                 || (user.GoogleSubject is not null && user.GoogleSubject != identity.Subject))
             {
-                throw new ForbiddenException("This Google account cannot be used to sign in here.", "auth.google_not_allowed");
+                throw new ForbiddenException("Không dùng được tài khoản Google này để đăng nhập.", "auth.google_not_allowed");
             }
 
             if (user.Status == UserStatus.Locked)
@@ -207,12 +207,12 @@ public static class SignUpEndpoints
         AuthRequestValidator.EnsureValid(request);
         if (!firebaseOptions.Value.IsConfigured)
         {
-            throw new BusinessRuleException("auth.phone_not_configured", "Sign in with a phone number is not set up on this server.");
+            throw new BusinessRuleException("auth.phone_not_configured", "Máy chủ chưa cấu hình đăng nhập bằng số điện thoại.");
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
         var identity = await verifier.VerifyAsync(request.IdToken!, ct)
-            ?? throw new UnauthorizedException("The phone sign-in could not be verified. Try again.", "auth.phone_invalid_token");
+            ?? throw new UnauthorizedException("Chưa xác minh được đăng nhập bằng số điện thoại. Hãy thử lại.", "auth.phone_invalid_token");
 
         var (local, international) = PhoneForms(identity.PhoneNumber);
         var matches = await db.Users.IgnoreQueryFilters()
@@ -228,7 +228,7 @@ public static class SignUpEndpoints
             if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == placeholder, ct))
             {
                 // The number belonged to an account that was deleted: it is not reused (same rule as an email address).
-                throw new ForbiddenException("This phone number cannot be used to sign in here.", "auth.phone_not_allowed");
+                throw new ForbiddenException("Không dùng được số điện thoại này để đăng nhập.", "auth.phone_not_allowed");
             }
 
             user = new User(name, placeholder, username: null, phone: local, AicosRoles.Customer, branchId: null);
@@ -285,7 +285,7 @@ public static class SignUpEndpoints
         AuthRequestValidator.EnsureValid(request);
         if (!currentUser.IsInRole(AicosRoles.Customer))
         {
-            throw new ForbiddenException("Only customers choose a brand.", "auth.customer_only");
+            throw new ForbiddenException("Chỉ khách hàng mới chọn thương hiệu.", "auth.customer_only");
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
@@ -293,7 +293,7 @@ public static class SignUpEndpoints
         var session = await db.UserSessions.Include(s => s.User).FirstOrDefaultAsync(s => s.RefreshTokenHash == hash && s.UserId == currentUser.UserId, ct);
         if (session?.User is null || !session.IsActive(now))
         {
-            throw new UnauthorizedException("Refresh token is invalid, expired or revoked. Please log in again.", "auth.invalid_refresh_token");
+            throw new UnauthorizedException("Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Hãy đăng nhập lại.", "auth.invalid_refresh_token");
         }
 
         var code = string.IsNullOrWhiteSpace(request.TenantCode) ? null : Tenant.NormalizeCode(request.TenantCode);
@@ -328,14 +328,14 @@ public static class SignUpEndpoints
     {
         if (!currentUser.IsInRole(AicosRoles.Customer))
         {
-            throw new ForbiddenException("Only customers can delete their data here.", "auth.customer_only");
+            throw new ForbiddenException("Chỉ khách hàng mới xóa dữ liệu của mình tại đây.", "auth.customer_only");
         }
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == currentUser.UserId, ct)
             ?? throw new NotFoundException("User", currentUser.UserId ?? Guid.Empty);
         if (user.GoogleSubject is null && (string.IsNullOrEmpty(request.Password) || !passwords.Verify(user, request.Password).Verified))
         {
-            throw new ValidationFailedException(nameof(request.Password), "Password is incorrect.");
+            throw new ValidationFailedException(nameof(request.Password), "Mật khẩu không đúng.");
         }
 
         audit.RecordUser("customer.data_deleted", user);
@@ -391,7 +391,7 @@ public static class SignUpEndpoints
             // The code never reached the customer: free the slot so the next try is not held back by the resend delay.
             otp.Consume(now);
             await db.SaveChangesAsync(ct);
-            throw new BusinessRuleException("auth.email_send_failed", "The verification email could not be sent. Try again in a moment.");
+            throw new BusinessRuleException("auth.email_send_failed", "Chưa gửi được email xác thực. Hãy thử lại sau ít phút.");
         }
 
         return Results.Accepted(value: new SignUpPendingResponse(target, expiresIn, settings.SignUpResendSeconds));

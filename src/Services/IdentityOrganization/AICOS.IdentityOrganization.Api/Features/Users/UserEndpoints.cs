@@ -43,7 +43,7 @@ public static class UserEndpoints
 
         if (currentUser.IsInRole(AicosRoles.BranchManager))
         {
-            var branchId = currentUser.BranchId ?? throw new ForbiddenException("Your account is not assigned to a branch.");
+            var branchId = currentUser.BranchId ?? throw new ForbiddenException("Tài khoản của bạn chưa được gán chi nhánh.");
             query = query.Where(u => u.BranchId == branchId && (u.Role == AicosRoles.Barista || u.Role == AicosRoles.Cashier));
         }
 
@@ -59,15 +59,15 @@ public static class UserEndpoints
             return (role, requestedBranchId);
         }
 
-        var own = currentUser.BranchId ?? throw new ForbiddenException("Your account is not assigned to a branch.");
+        var own = currentUser.BranchId ?? throw new ForbiddenException("Tài khoản của bạn chưa được gán chi nhánh.");
         if (!BranchManagerRoles.Contains(role))
         {
-            throw new ForbiddenException("A branch manager can only manage Barista and Cashier accounts.", "user.role_not_allowed");
+            throw new ForbiddenException("Quản lý chi nhánh chỉ quản lý được tài khoản Barista và Cashier.", "user.role_not_allowed");
         }
 
         if (requestedBranchId is not null && requestedBranchId != own)
         {
-            throw new ForbiddenException("You can only manage staff of your own branch.", "branch.forbidden");
+            throw new ForbiddenException("Bạn chỉ quản lý được nhân viên của chi nhánh mình.", "branch.forbidden");
         }
 
         return (role, own);
@@ -183,7 +183,7 @@ public static class UserEndpoints
 
         if (id == currentUser.UserId && role != user.Role)
         {
-            throw new ConflictException("You cannot change the role of your own account.", "user.self_action");
+            throw new ConflictException("Bạn không thể đổi vai trò của chính mình.", "user.self_action");
         }
 
         await AccountRules.EnsureUniqueAsync(db, request.Email!, request.Username, excludeUserId: id, ct);
@@ -223,12 +223,12 @@ public static class UserEndpoints
     {
         if (request.Status is null)
         {
-            throw new ValidationFailedException(nameof(request.Status), "Status is required (Active or Locked).");
+            throw new ValidationFailedException(nameof(request.Status), "Cần chọn trạng thái (Active hoặc Locked).");
         }
 
         if (id == currentUser.UserId)
         {
-            throw new ConflictException("You cannot change the status of your own account.", "user.self_action");
+            throw new ConflictException("Bạn không thể đổi trạng thái tài khoản của chính mình.", "user.self_action");
         }
 
         var user = await FindAsync(db, currentUser, id, ct);
@@ -256,7 +256,7 @@ public static class UserEndpoints
     {
         if (id == currentUser.UserId)
         {
-            throw new ConflictException("You cannot delete your own account.", "user.self_action");
+            throw new ConflictException("Bạn không thể xóa tài khoản của chính mình.", "user.self_action");
         }
 
         var user = await FindAsync(db, currentUser, id, ct);

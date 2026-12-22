@@ -14,10 +14,10 @@ public static class StaffDisplayEndpoints
             var tenant = TenantScope.Require(user);
             var parts = ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (parts.Length is < 1 or > 50 || parts.Any(x => !Guid.TryParse(x, out _)))
-                throw new ValidationFailedException("ids", "Supply 1-50 staff ids.");
+                throw new ValidationFailedException("ids", "Chọn từ 1 đến 50 nhân viên.");
             var wanted = parts.Select(Guid.Parse).Distinct().ToArray();
             var admin = user.IsInRole(AicosRoles.BrandAdmin);
-            if (!admin && user.BranchId is null) throw new ForbiddenException("No branch assignment.");
+            if (!admin && user.BranchId is null) throw new ForbiddenException("Chưa được gán chi nhánh.");
             return await db.Users.AsNoTracking().Where(u => u.TenantId == tenant && wanted.Contains(u.Id)
                 && (u.Role == AicosRoles.Cashier || u.Role == AicosRoles.Barista || u.Role == AicosRoles.BranchManager || u.Role == AicosRoles.BrandAdmin)
                 && (admin || u.BranchId == user.BranchId || u.Role == AicosRoles.BrandAdmin))
