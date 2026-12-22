@@ -303,6 +303,7 @@ internal sealed class PayrollPeriodLineConfiguration : IEntityTypeConfiguration<
         builder.Property(l => l.PayoutReference).HasMaxLength(PayrollPeriodLine.ReferenceMaxLength);
         builder.Ignore(l => l.HasBankAccount);
         builder.Ignore(l => l.IsPaid);
+        builder.Ignore(l => l.IsReceived);
         builder.Ignore(l => l.IsSettled);
         builder.HasIndex(l => new { l.PeriodId, l.EmployeeId }).IsUnique();
         builder.HasIndex(l => l.EmployeeId);

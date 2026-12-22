@@ -175,6 +175,29 @@ public sealed class WorkforcePayrollPeriodTests : WorkforceTestBase
     }
 
     [Fact]
+    public async Task An_employee_confirms_the_money_arrived_only_after_the_payer_recorded_it_and_only_once()
+    {
+        var (anUser, an, _) = await WorkedAsync("An");
+        var (binhUser, _, _) = await WorkedAsync("Bình");
+        await ApproveWeekAsync();
+        var period = await FinalizeAsync();
+        var confirm = $"{Api}/payroll/payslips/{period.Id()}/received";
+
+        await Staff(anUser).Post(confirm, new { }).ShouldBe(422, "payroll.not_paid_yet");                // the payer has not confirmed the transfer yet
+
+        await Manager.PostOk($"{Periods}/{period.Id()}/payments", new { employeeIds = new[] { an }, method = "Cash" });
+        (await Staff(anUser).GetFromJsonAsync<JsonElement>($"{Api}/payroll/payslips/mine"))[0].GetProperty("receivedAtUtc").ValueKind.Should().Be(JsonValueKind.Null);
+
+        await Staff(anUser).Post(confirm, new { }).ShouldBe(204);
+        (await Staff(anUser).GetFromJsonAsync<JsonElement>($"{Api}/payroll/payslips/mine"))[0].GetProperty("receivedAtUtc").ValueKind.Should().Be(JsonValueKind.String);
+        await Staff(anUser).Post(confirm, new { }).ShouldBe(409, "payroll.already_received");
+        await Staff(binhUser).Post(confirm, new { }).ShouldBe(422, "payroll.not_paid_yet");               // someone else's confirmation does not count for them
+
+        var line = Line(await Manager.GetFromJsonAsync<JsonElement>($"{Periods}/{period.Id()}"), "An");
+        line.GetProperty("receivedAtUtc").ValueKind.Should().Be(JsonValueKind.String);
+    }
+
+    [Fact]
     public async Task A_manager_of_another_branch_cannot_see_or_pay_the_period()
     {
         var (_, employee, _) = await WorkedAsync("An");
