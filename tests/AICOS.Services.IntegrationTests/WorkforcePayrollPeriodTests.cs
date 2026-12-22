@@ -169,6 +169,7 @@ public sealed class WorkforcePayrollPeriodTests : WorkforceTestBase
 
         mine.GetArrayLength().Should().Be(1);
         var slip = mine[0];
+        slip.GetProperty("branchName").GetString().Should().NotBeNullOrWhiteSpace();   // the payslip says which branch it was paid in
         (slip.GetProperty("netPay").GetDecimal(), slip.GetProperty("isPaid").GetBoolean(), slip.GetProperty("bankAccountHint").GetString()).Should().Be((120_000m, true, "••••7777"));
         (await Staff(binhUser).GetFromJsonAsync<JsonElement>($"{Api}/payroll/payslips/mine"))[0].GetProperty("isPaid").GetBoolean().Should().BeFalse();
         (await Staff(anUser).GetAsync($"{Periods}/{period.Id()}")).StatusCode.Should().Be(System.Net.HttpStatusCode.Forbidden);

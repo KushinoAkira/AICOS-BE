@@ -74,7 +74,8 @@ public sealed record PayslipResponse(
     double ReplacementHours, decimal BasePay, decimal ReplacementPay, decimal Adjustments, decimal GrossPay, decimal NetPay,
     string? BankName, string? BankAccountHint, bool IsPaid, DateTime? PaidAtUtc, PayoutMethod? PayoutMethod, string? PayoutReference,
     int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal AttendanceBonus = 0, decimal Advance = 0,
-    string? PaidByName = null, ContractType ContractType = ContractType.FullTime, DateTime? ReceivedAtUtc = null);
+    string? PaidByName = null, ContractType ContractType = ContractType.FullTime, DateTime? ReceivedAtUtc = null,
+    string? BranchName = null);
 
 /// <summary>
 /// Paying staff after the payroll summary: finalize a period (the figures freeze and its days lock), record who was paid and how, reopen a
@@ -245,7 +246,7 @@ public static class PayrollPeriodEndpoints
     }
 
     // ------------------------------------------------------------------ employee side
-    private static async Task<List<PayslipResponse>> MyPayslipsAsync(WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
+    private static async Task<List<PayslipResponse>> MyPayslipsAsync(WorkforceSchedulingDbContext db, ICurrentUser user, IBranchDirectory directory, CancellationToken ct)
     {
         var me = await EmployeeLookup.CurrentAsync(db, user, ct);
         var rows = await (
@@ -262,13 +263,27 @@ public static class PayrollPeriodEndpoints
         var payers = await db.Employees.AsNoTracking().Where(e => payerIds.Contains(e.UserId)).Select(e => new { e.UserId, e.FullName }).ToListAsync(ct);
         var payerNames = payers.GroupBy(e => e.UserId).ToDictionary(g => g.Key, g => g.First().FullName);
 
+        // The branch each period was paid in, by name. A branch that cannot be looked up just has no name on the payslip.
+        var branchNames = new Dictionary<Guid, string?>();
+        foreach (var branchId in rows.Select(x => x.BranchId).Distinct())
+        {
+            try
+            {
+                branchNames[branchId] = (await directory.GetAsync(branchId, ct)).Name;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                branchNames[branchId] = null;
+            }
+        }
+
         return rows.Select(x => new PayslipResponse(
             x.Line.PeriodId, x.BranchId, x.Kind, x.From, x.To, x.Status, x.Line.WorkedDays, x.Line.RegularHours, x.Line.ReplacementHours, x.Line.BasePay,
             x.Line.ReplacementPay, x.Line.Adjustments, x.Line.GrossPay, x.Line.NetPay, x.Line.BankName,
             x.Line.BankAccountNumber is { Length: >= 4 } number ? $"••••{number[^4..]}" : null, x.Line.IsPaid, x.Line.PaidAtUtc, x.Line.PayoutMethod,
             x.Line.PayoutReference, x.Line.PaidDays, x.Line.PaidLeaveDays, x.Line.Allowance, x.Line.Bonus, x.Line.AttendanceBonus, x.Line.Advance,
             x.Line.PaidBy is { } payerId && payerNames.TryGetValue(payerId, out var payerName) ? payerName : null,
-            x.Line.ContractType, x.Line.ReceivedAtUtc)).ToList();
+            x.Line.ContractType, x.Line.ReceivedAtUtc, branchNames[x.BranchId])).ToList();
     }
 
     /// <summary>The employee confirms the money of one period arrived. Their own line only, and only after the payer recorded the payment.</summary>
