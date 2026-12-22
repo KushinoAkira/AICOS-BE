@@ -320,6 +320,29 @@ public sealed class WorkforceReplacementTests : WorkforceTestBase
     }
 
     [Fact]
+    public async Task The_requester_sees_the_reason_when_the_manager_turns_the_request_down_but_not_when_they_took_it_back()
+    {
+        var shift = await NewShiftAsync("Trưa", "10:00", "14:00");
+        var (ownerUser, owner) = await NewEmployeeAsync("Lan Báo Bận");
+        var (otherUser, other) = await NewEmployeeAsync("Mai Cùng Ca");
+        var turnedDown = await AssignAsync(owner, shift, Monday.AddDays(1));
+        var takenBack = await AssignAsync(owner, shift, Monday.AddDays(2));
+        var othersShift = await AssignAsync(other, shift, Monday.AddDays(1));
+        var request = await Staff(ownerUser).PostOk(Replacements, new { assignmentId = turnedDown, reason = "Bận" });
+        var retracted = await Staff(ownerUser).PostOk(Replacements, new { assignmentId = takenBack, reason = "Bận" });
+        var othersRequest = await Staff(otherUser).PostOk(Replacements, new { assignmentId = othersShift, reason = "Bận" });
+        await Staff(ownerUser).PostOk($"{Replacements}/{retracted.Id()}/retract", new { });
+        await Manager.PostOk($"{Replacements}/{request.Id()}/cancel", new { note = "Ca này thiếu người" });
+        await Manager.PostOk($"{Replacements}/{othersRequest.Id()}/cancel", new { note = "Không duyệt" });
+
+        var mine = (await Staff(ownerUser).GetFromJsonAsync<JsonElement>(Replacements)).EnumerateArray().ToList();
+        mine.Should().ContainSingle();
+        mine[0].Id().Should().Be(request.Id());
+        mine[0].GetProperty("status").GetString().Should().Be("Cancelled");
+        mine[0].GetProperty("managerNote").GetString().Should().Be("Ca này thiếu người");
+    }
+
+    [Fact]
     public async Task Removing_a_shift_cancels_its_open_replacement_but_an_approved_one_keeps_it()
     {
         var shift = await NewShiftAsync("Tối", "18:00", "22:00");
