@@ -21,6 +21,17 @@ public static class EmailTemplates
         return new EmailMessage(to, "AICOS - Mã đặt lại mật khẩu", text, html);
     }
 
+    /// <summary>Sent after a password was reset with the emailed code. It never carries a password.</summary>
+    public static EmailMessage PasswordChanged(string to, string? fullName)
+    {
+        var text = $"{Greeting(fullName)}\n\nMật khẩu tài khoản {to} vừa được thay đổi. Mọi phiên đăng nhập cũ đã được đăng xuất.\nNếu không phải bạn thực hiện, hãy đặt lại mật khẩu ngay hoặc liên hệ đội ngũ AICOS.";
+        var html = Layout(
+            "Mật khẩu đã được thay đổi",
+            $"<p>{Html(Greeting(fullName))}</p><p>Mật khẩu tài khoản <strong>{Html(to)}</strong> vừa được thay đổi. Mọi phiên đăng nhập cũ đã được đăng xuất.</p>"
+            + "<p>Nếu không phải bạn thực hiện, hãy đặt lại mật khẩu ngay hoặc liên hệ đội ngũ AICOS.</p>");
+        return new EmailMessage(to, "AICOS - Mật khẩu đã được thay đổi", text, html);
+    }
+
     public static EmailMessage SignUpCode(string to, string? fullName, string code, int validMinutes)
     {
         var text = $"{Greeting(fullName)}\n\nMã xác thực tài khoản AICOS của bạn là: {code}\nMã có hiệu lực trong {validMinutes} phút. Nếu bạn không đăng ký, hãy bỏ qua email này.";

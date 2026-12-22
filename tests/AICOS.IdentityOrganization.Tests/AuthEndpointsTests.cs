@@ -567,11 +567,16 @@ public sealed class AuthEndpointsTests : IDisposable
 
         var forgot = await _anonymous.PostAsJsonAsync($"{Auth}/forgot-password", new ForgotPasswordRequest("lan@example.com"));
         forgot.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await forgot.Content.ReadAsStringAsync()).Should().Contain("Nếu email này có tài khoản");
         var code = _factory.Emails.LastCodeFor("lan@example.com");
 
         var reset = await _anonymous.PostAsJsonAsync($"{Auth}/reset-password",
             new ResetPasswordRequest("lan@example.com", code, "Brand1234", "Brand1234"));
         reset.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var confirm = _factory.Emails.Messages.Last(m => m.To == "lan@example.com");
+        confirm.Subject.Should().Be("AICOS - Mật khẩu đã được thay đổi");
+        confirm.TextBody.Should().NotContain("Brand1234");
 
         (await LoginAsync("lan@example.com", "Brand1234")).StatusCode.Should().Be(HttpStatusCode.OK);
 

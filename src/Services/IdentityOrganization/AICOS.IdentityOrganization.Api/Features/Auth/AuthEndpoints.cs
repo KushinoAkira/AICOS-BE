@@ -72,7 +72,7 @@ public static class AuthEndpoints
             if (lockedNow)
             {
                 throw TemporarilyLocked(
-                    $"Too many failed login attempts. The account is locked for {settings.LockoutMinutes} minutes.", user.LockoutEndUtc!.Value, now);
+                    $"Bạn nhập sai quá nhiều lần. Tài khoản bị khóa {settings.LockoutMinutes} phút.", user.LockoutEndUtc!.Value, now);
             }
 
             var remaining = settings.MaxFailedLoginAttempts - user.FailedLoginCount;
@@ -242,7 +242,7 @@ public static class AuthEndpoints
 
         // Same answer whether or not the email exists, so this endpoint cannot be used to discover accounts.
         var accepted = Results.Accepted(value: new MessageResponse(
-            "If an account with that email exists, a 6-digit reset code has been sent to it."));
+            "Nếu email này có tài khoản, chúng tôi đã gửi mã xác thực gồm 6 chữ số tới hộp thư của bạn."));
 
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == target, ct);
         if (user is null || user.Status != UserStatus.Active)
@@ -320,7 +320,7 @@ public static class AuthEndpoints
     }
 
     private static BusinessRuleException InvalidResetCode() =>
-        new("auth.reset_code_invalid", "The reset code is invalid or has expired. Request a new code.");
+        new("auth.reset_code_invalid", "Mã xác thực chưa đúng hoặc đã hết hạn. Hãy yêu cầu mã mới.");
 
     private static async Task<IResult> ResetPasswordAsync(
         ResetPasswordRequest request,
@@ -328,6 +328,8 @@ public static class AuthEndpoints
         PasswordService passwords,
         AuthTokenIssuer tokens,
         AuditLogger audit,
+        IEmailSender email,
+        ILoggerFactory loggers,
         IOptions<AuthOptions> options,
         TimeProvider clock,
         CancellationToken ct)
@@ -347,15 +349,16 @@ public static class AuthEndpoints
         await tokens.RevokeAllSessionsAsync(user.Id, ct);
         await db.SaveChangesAsync(ct);
 
+        await AccountMails.SendAsync(email, loggers, EmailTemplates.PasswordChanged(target, user.FullName), ct);
         return Results.NoContent();
     }
 
     // ---------------------------------------------------------------- helpers
     private static UnauthorizedException InvalidCredentials() =>
-        new("Invalid email/username or password.", "auth.invalid_credentials");
+        new("Email/tên đăng nhập hoặc mật khẩu chưa đúng.", "auth.invalid_credentials");
 
     internal static ForbiddenException AccountLocked() =>
-        new("This account has been locked by an administrator.", "account.locked");
+        new("Tài khoản này đã bị quản trị viên khóa.", "account.locked");
 
     private static void EnsureNotLocked(User user, DateTime now)
     {
@@ -368,7 +371,7 @@ public static class AuthEndpoints
         {
             var minutes = (int)Math.Ceiling((user.LockoutEndUtc!.Value - now).TotalMinutes);
             throw TemporarilyLocked(
-                $"Too many failed login attempts. Try again in {minutes} minute(s) or reset your password.", user.LockoutEndUtc!.Value, now);
+                $"Bạn nhập sai quá nhiều lần. Hãy thử lại sau {minutes} phút hoặc đặt lại mật khẩu.", user.LockoutEndUtc!.Value, now);
         }
     }
 
