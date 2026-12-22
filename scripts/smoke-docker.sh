@@ -246,6 +246,8 @@ check "renewing a paid period too early is refused" 422 "$(status_of "$r")"
 
 r=$(call PUT /api/v1/customers/loyalty/rules "$BRAND" '{"isActive":true,"amountPerPoint":1000,"redeemValuePerPoint":1000,"minPointsToRedeem":10,"silverThreshold":100,"goldThreshold":500}')
 check "loyalty rules saved" 200 "$(status_of "$r")"
+# register, login and verify share the 10-per-minute budget of the gateway: start this block in a fresh minute
+echo "(waiting one minute for the login rate window)"; sleep 62
 # A customer account belongs to no brand: sign up with an emailed code, then pick the brand. No mail goes out here, so the code is set in the database.
 set_otp() {
   docker exec aicos-postgres psql -q -U "$(env_value POSTGRES_USER | grep . || echo aicos_admin)" -d "$(env_value POSTGRES_DB | grep . || echo aicos)_identity" \
