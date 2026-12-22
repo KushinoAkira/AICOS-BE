@@ -73,8 +73,7 @@ public static class TenantEndpoints
         var tenant = new Tenant(request.Name!, code);
         tenant.AwaitPayment();   // opens once the plan is paid
         var brandAdmin = new User(admin.FullName!, admin.Email!, username: null, admin.Phone, AicosRoles.BrandAdmin, branchId: null, tenant.Id);
-        var temporaryPassword = TemporaryPassword.Generate();
-        brandAdmin.SetPassword(passwords.Hash(brandAdmin, temporaryPassword), mustChangePassword: true);
+        brandAdmin.SetPassword(passwords.Hash(brandAdmin, admin.Password!), mustChangePassword: true);
 
         db.Tenants.Add(tenant);
         db.Users.Add(brandAdmin);
@@ -87,32 +86,9 @@ public static class TenantEndpoints
         }
 
         await db.SaveChangesAsync(ct);
+        await AccountMails.SendAsync(email, loggers, EmailTemplates.AccountCreated(brandAdmin.Email, brandAdmin.FullName, tenant.Name, mail.Value.AppUrl), ct);
 
-        var emailed = await SendCredentialsAsync(email, loggers, EmailTemplates.BrandAdminCreated(brandAdmin.Email, brandAdmin.FullName, tenant.Name, mail.Value.AppUrl, temporaryPassword), ct);
-        return Results.CreatedAtRoute("GetTenant", new { id = tenant.Id }, (await TenantResponse.FromAsync(tenant, db, ct)) with { OwnerCredentialsEmailed = emailed });
-    }
-
-    /// <summary>The brand is already saved: a mail problem is logged (never with the password) and reported to the caller, it does not undo the brand.</summary>
-    private static async Task<bool> SendCredentialsAsync(IEmailSender email, ILoggerFactory loggers, EmailMessage message, CancellationToken ct)
-    {
-        var log = loggers.CreateLogger("AICOS.Identity.TenantCreation");
-        try
-        {
-            await email.SendAsync(message, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            log.LogError("The sign-in mail to the new Brand Admin could not be sent ({Reason}).", ex.GetType().Name);
-            return false;
-        }
-
-        if (email is LoggingEmailSender)
-        {
-            log.LogWarning("No mail provider is configured: the sign-in mail to the new Brand Admin was not delivered.");
-            return false;
-        }
-
-        return true;
+        return Results.CreatedAtRoute("GetTenant", new { id = tenant.Id }, await TenantResponse.FromAsync(tenant, db, ct));
     }
 
     private static async Task<TenantResponse> UpdateAsync(

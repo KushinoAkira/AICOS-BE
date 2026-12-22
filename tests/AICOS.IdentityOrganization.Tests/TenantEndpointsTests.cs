@@ -9,7 +9,6 @@ using AICOS.IdentityOrganization.Api.Features.Branches;
 using AICOS.IdentityOrganization.Api.Features.Subscriptions;
 using AICOS.IdentityOrganization.Api.Features.Tenants;
 using AICOS.IdentityOrganization.Api.Features.Users;
-using AICOS.IdentityOrganization.Api.Infrastructure;
 
 namespace AICOS.IdentityOrganization.Tests;
 
@@ -48,75 +47,6 @@ public sealed class TenantEndpointsTests : IDisposable
         login.User.Role.Should().Be(AicosRoles.BrandAdmin);
         login.User.TenantId.Should().Be(tenant.Id);
         login.User.MustChangePassword.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Creating_a_tenant_generates_the_brand_admin_password_and_mails_it()
-    {
-        var response = await _superAdmin.PostAsJsonAsync(Tenants,
-            new CreateTenantRequest("Mail", "mailbrand", new FirstAdminRequest("Chủ quán", "owner@mailbrand.com", "0901234567", "Ignored1234")), Json);
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var raw = await response.Content.ReadAsStringAsync();
-        var generated = GeneratedPasswordFor("owner@mailbrand.com");
-
-        raw.Should().NotContain(generated).And.NotContain("Ignored1234");
-        generated.Should().NotBe("Ignored1234");
-        TemporaryPassword.Generate().Length.Should().Be(TemporaryPassword.DefaultLength);
-        var mail = _factory.Emails.Messages.Last(m => m.To == "owner@mailbrand.com");
-        mail.Subject.Should().Contain("Tài khoản quản trị");
-        mail.TextBody.Should().Contain("Mail").And.Contain("owner@mailbrand.com").And.Contain("đổi mật khẩu");
-        mail.HtmlBody.Should().Contain(System.Net.WebUtility.HtmlEncode(generated));
-        (await response.Content.ReadFromJsonAsync<TenantResponse>(Json))!.OwnerCredentialsEmailed.Should().BeTrue();
-
-        _generated["owner@mailbrand.com"] = generated;
-        var tenant = (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Tenants}?search=mailbrand", Json))!.Items.Single();
-        _factory.Open(tenant.Id);
-        (await LoginAsync("owner@mailbrand.com")).User.MustChangePassword.Should().BeTrue();
-        (await _factory.CreateClient().PostAsJsonAsync($"{Auth}/login", new LoginRequest("owner@mailbrand.com", "Ignored1234"), Json))
-            .StatusCode.Should().NotBe(HttpStatusCode.OK);
-    }
-
-    [Fact]
-    public void The_brand_admin_mail_links_to_the_staff_login_page_when_the_app_address_is_known()
-    {
-        var with = EmailTemplates.BrandAdminCreated("a@b.com", "A", "Quán <x>", "https://app.example.com/", "Pw12345678!a");
-        with.TextBody.Should().Contain("https://app.example.com/staff-login").And.Contain("Pw12345678!a");
-        with.HtmlBody.Should().Contain("Quán &lt;x&gt;").And.NotContain("Quán <x>");
-        EmailTemplates.BrandAdminCreated("a@b.com", "A", "Q", null, "Pw12345678!a").TextBody.Should().NotContain("staff-login");
-    }
-
-    [Fact]
-    public async Task A_mail_failure_does_not_undo_the_tenant_and_is_reported()
-    {
-        _factory.Emails.Fail = new InvalidOperationException("smtp down");
-        try
-        {
-            var response = await _superAdmin.PostAsJsonAsync(Tenants, NewTenant("nomail", "owner@nomail.com"), Json);
-            response.StatusCode.Should().Be(HttpStatusCode.Created);
-            (await response.Content.ReadFromJsonAsync<TenantResponse>(Json))!.OwnerCredentialsEmailed.Should().BeFalse();
-        }
-        finally
-        {
-            _factory.Emails.Fail = null;
-        }
-
-        (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Tenants}?search=nomail", Json))!.Items.Should().ContainSingle();
-    }
-
-    [Fact]
-    public void Generated_passwords_are_strong_unambiguous_and_different_each_time()
-    {
-        var batch = Enumerable.Range(0, 200).Select(_ => TemporaryPassword.Generate()).ToList();
-        batch.Distinct().Count().Should().Be(200);
-        foreach (var p in batch)
-        {
-            p.Should().HaveLength(12);
-            p.Any(char.IsUpper).Should().BeTrue();
-            p.Any(char.IsLower).Should().BeTrue();
-            p.Any(char.IsDigit).Should().BeTrue();
-            p.Any(c => "@#$%&*!?".Contains(c)).Should().BeTrue();
-            p.IndexOfAny(['0', 'O', 'o', '1', 'l', 'I']).Should().Be(-1);
-        }
     }
 
     [Fact]
@@ -353,7 +283,6 @@ public sealed class TenantEndpointsTests : IDisposable
         var response = await _superAdmin.PostAsJsonAsync(Tenants, NewTenant(code, adminEmail), Json);
         response.EnsureSuccessStatusCode();
         var tenant = (await response.Content.ReadFromJsonAsync<TenantResponse>(Json))!;
-        _generated[adminEmail] = GeneratedPasswordFor(adminEmail);
         if (plan)
         {
             _factory.GivePlan(tenant.Id);
@@ -411,21 +340,16 @@ public sealed class TenantEndpointsTests : IDisposable
         return (await response.Content.ReadFromJsonAsync<UserResponse>(Json))!;
     }
 
-    private readonly Dictionary<string, string> _generated = new();
-
-    private string GeneratedPasswordFor(string email) =>
-        System.Text.RegularExpressions.Regex.Match(_factory.Emails.Sent.Last(m => m.To == email).Body, @"Mật khẩu tạm: (\S+)").Groups[1].Value;
-
     private async Task<AuthResponse> LoginAsync(string login)
     {
-        var response = await _factory.CreateClient().PostAsJsonAsync($"{Auth}/login", new LoginRequest(login, _generated.GetValueOrDefault(login, Password)), Json);
+        var response = await _factory.CreateClient().PostAsJsonAsync($"{Auth}/login", new LoginRequest(login, Password), Json);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await response.Content.ReadFromJsonAsync<AuthResponse>(Json))!;
     }
 
     private async Task ExpectLoginRejectedAsync(string login, string errorCode)
     {
-        var response = await _factory.CreateClient().PostAsJsonAsync($"{Auth}/login", new LoginRequest(login, _generated.GetValueOrDefault(login, Password)), Json);
+        var response = await _factory.CreateClient().PostAsJsonAsync($"{Auth}/login", new LoginRequest(login, Password), Json);
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString().Should().Be(errorCode);
     }

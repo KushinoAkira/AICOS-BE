@@ -7,16 +7,3 @@ services:
   kitchen:
     environment:
       Database__MigrateOnStartup: ${AICOS_CI_MIGRATE_ON_STARTUP:?CI-only migration opt-in is required}
-  # A local mail catcher so the smoke test can read the sign-in mail of a new Brand Admin (the password is never returned by the API).
-  mailpit:
-    image: axllent/mailpit:v1.21
-    ports:
-      - "8025:8025"
-  identity:
-    depends_on:
-      - mailpit
-    environment:
-      Email__Smtp__Host: mailpit
-      Email__Smtp__Port: "1025"
-      Email__Smtp__Security: None
-      Email__FromAddress: no-reply@example.com

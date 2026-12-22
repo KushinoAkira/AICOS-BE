@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AICOS.IdentityOrganization.Api.Features.Tenants;
 
-/// <summary>First Brand Admin created together with the tenant (FR-02). <see cref="Password"/> is no longer read: the password is generated and mailed to the admin.</summary>
+/// <summary>First Brand Admin created together with the tenant (FR-02).</summary>
 public sealed record FirstAdminRequest(string? FullName, string? Email, string? Phone, string? Password);
 
 /// <summary>POST /tenants. <see cref="Code"/> is the tenant identifier / subdomain.</summary>
@@ -23,8 +23,7 @@ public sealed record ChangeTenantStatusRequest(TenantStatus? Status);
 public sealed record TenantResponse(
     Guid Id, string Name, string Code, TenantStatus Status, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc,
     Guid? PlanId = null, string? PlanName = null, int BranchCount = 0, string? OwnerName = null, string? OwnerEmail = null, string? OwnerPhone = null,
-    string? ReviewNote = null, string? LogoUrl = null, Guid? RequestedPlanId = null, string? PaymentClaimReference = null, DateTime? DeletedAtUtc = null,
-    bool? OwnerCredentialsEmailed = null)
+    string? ReviewNote = null, string? LogoUrl = null, Guid? RequestedPlanId = null, string? PaymentClaimReference = null, DateTime? DeletedAtUtc = null)
 {
     public static TenantResponse From(Tenant t) => new(
         t.Id, t.Name, t.Code, t.Status, t.CreatedAtUtc, t.UpdatedAtUtc, ReviewNote: t.ReviewNote, LogoUrl: t.LogoUrl,
@@ -89,6 +88,7 @@ internal static partial class TenantRequestValidator
             CommonRules.Required(errors, "FirstAdmin.FullName", r.FirstAdmin.FullName, "Full name", User.FullNameMaxLength);
             CommonRules.Email(errors, "FirstAdmin.Email", r.FirstAdmin.Email);
             CommonRules.Phone(errors, "FirstAdmin.Phone", r.FirstAdmin.Phone);
+            InputRules.NewPassword(errors, "FirstAdmin.Password", r.FirstAdmin.Password, "FirstAdmin.Password", r.FirstAdmin.Password);
         }
 
         errors.ThrowIfAny();

@@ -1,7 +1,7 @@
 namespace AICOS.IdentityOrganization.Api.Infrastructure;
 
 /// <summary>One email: a plain text body for every client and an optional HTML body for the ones that show it.</summary>
-public sealed record EmailMessage(string To, string Subject, string TextBody, string? HtmlBody = null, bool HasSecret = false, string? LogPreview = null);
+public sealed record EmailMessage(string To, string Subject, string TextBody, string? HtmlBody = null);
 
 public interface IEmailSender
 {
@@ -19,26 +19,17 @@ public interface IEmailSender
 /// </summary>
 public sealed class LoggingEmailSender(ILogger<LoggingEmailSender> logger, IHostEnvironment environment) : IEmailSender
 {
-    /// <summary>
-    /// Only <see cref="EmailMessage.LogPreview"/> (a reset or sign-up code, set by those mails alone) can reach the Development log: a mail that carries a
-    /// password has no preview, so the password never reaches a log.
-    /// </summary>
-    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
-    {
-        if (environment.IsDevelopment() && message.LogPreview is not null)
-        {
-            logger.LogWarning("[DEV EMAIL - not really sent] To: {To} | Subject: {Subject} | {Body}", message.To, message.Subject, message.LogPreview);
-            return Task.CompletedTask;
-        }
-
-        logger.LogWarning("Email requested but no mail provider is configured. Subject: {Subject}", message.Subject);
-        return Task.CompletedTask;
-    }
-
-    /// <summary>A plain body is never written to the log: only a masked address and the subject.</summary>
     public Task SendAsync(string to, string subject, string body, CancellationToken cancellationToken)
     {
-        logger.LogWarning("Email requested but no mail provider is configured. To: {To} | Subject: {Subject}", Mask(to), subject);
+        if (environment.IsDevelopment())
+        {
+            logger.LogWarning("[DEV EMAIL - not really sent] To: {To} | Subject: {Subject} | {Body}", to, subject, body);
+        }
+        else
+        {
+            logger.LogWarning("Email requested but no mail provider is configured. To: {To} | Subject: {Subject}", Mask(to), subject);
+        }
+
         return Task.CompletedTask;
     }
 

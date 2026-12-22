@@ -14,9 +14,9 @@ namespace AICOS.IdentityOrganization.Api.Features.Auth;
 
 /// <summary>
 /// UC-04 Sign up of a customer, by email, with Google or with a phone number and an SMS code. One account works at every brand: the customer picks a brand after signing in
-/// (select-brand), which also creates their profile and loyalty wallet at that brand. By email: register creates the account active and
-/// signs the customer in at once, no code is mailed (the one-time code is kept for the password reset). Verify and resend remain only for
-/// accounts created as pending before that change. With Google: one call that signs in or creates the account. Routes: /api/v1/identity/auth/register, /register/verify, /register/resend, /google (anonymous), /select-brand.
+/// (select-brand), which also creates their profile and loyalty wallet at that brand. By email: register (account created as pending,
+/// 6-digit code mailed) then verify (account activated and signed in); resend sends a new code. With Google: one call that signs in or
+/// creates the account. Routes: /api/v1/identity/auth/register, /register/verify, /register/resend, /google (anonymous), /select-brand.
 /// </summary>
 public static class SignUpEndpoints
 {
@@ -33,20 +33,20 @@ public static class SignUpEndpoints
         auth.MapPost("/me/delete", DeleteMyDataAsync).RequireAuthorization();
     }
 
-    // ---------------------------------------------------------------- Register: the account is active at once and the customer is signed in
+    // ---------------------------------------------------------------- Step 1: create the pending account and mail the code
     private static async Task<IResult> RegisterAsync(
         RegisterRequest request,
-        HttpContext http,
         IdentityOrganizationDbContext db,
         PasswordService passwords,
-        AuthTokenIssuer tokens,
+        IEmailSender email,
+        IOptions<AuthOptions> options,
         TimeProvider clock,
         CancellationToken ct)
     {
         AuthRequestValidator.EnsureValid(request);
         var address = User.NormalizeLogin(request.Email!);
 
-        // A pending account (left from the time sign-up needed a code) is overwritten, so it never traps the email.
+        // A pending account is overwritten, so a mistyped address or a lost code never traps the email.
         var existing = await db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == address, ct);
         if (existing is not null && (existing.Status != UserStatus.PendingVerification || existing.DeletedAtUtc is not null))
         {
@@ -58,15 +58,11 @@ public static class SignUpEndpoints
         user.SetPassword(passwords.Hash(user, request.Password!), mustChangePassword: false);
         if (existing is null)
         {
+            user.ChangeStatus(UserStatus.PendingVerification);
             db.Users.Add(user);
         }
 
-        user.ChangeStatus(UserStatus.Active);
-        user.RecordSuccessfulLogin(clock.GetUtcNow().UtcDateTime);
-        var issued = tokens.StartSession(user, http);
-        await db.SaveChangesAsync(ct);
-
-        return Results.Created("/api/v1/identity/auth/me", AuthResponse.From(issued, UserResponse.From(user)));
+        return await IssueCodeAsync(db, email, options.Value, clock.GetUtcNow().UtcDateTime, user.Email, user.FullName, OtpPurposes.EmailVerification, ct);
     }
 
     // ---------------------------------------------------------------- Step 2: the code activates the account and signs the customer in
@@ -76,6 +72,9 @@ public static class SignUpEndpoints
         IdentityOrganizationDbContext db,
         AuthTokenIssuer tokens,
         IOptions<AuthOptions> options,
+        IEmailSender email,
+        IOptions<EmailOptions> mail,
+        ILoggerFactory loggers,
         TimeProvider clock,
         CancellationToken ct)
     {
@@ -87,27 +86,12 @@ public static class SignUpEndpoints
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == address && u.Status == UserStatus.PendingVerification, ct)
             ?? throw InvalidCode();
 
-        var otp = await db.OtpCodes
-            .Where(o => o.Target == address && o.Purpose == OtpPurposes.EmailVerification && o.ConsumedAtUtc == null)
-            .OrderByDescending(o => o.CreatedAtUtc)
-            .FirstOrDefaultAsync(ct);
-        if (otp is null || !otp.IsUsable(now, settings.SignUpMaxAttempts))
-        {
-            throw InvalidCode();
-        }
-
-        if (!Secrets.HashEquals(otp.CodeHash, Secrets.Sha256(request.Code!.Trim())))
-        {
-            otp.RecordFailedAttempt();
-            await db.SaveChangesAsync(ct);
-            throw InvalidCode();
-        }
-
-        otp.Consume(now);
+        await ConsumeCodeAsync(db, settings, now, address, OtpPurposes.EmailVerification, request.Code!, ct);
         user.ChangeStatus(UserStatus.Active);
         user.RecordSuccessfulLogin(now);
         var issued = tokens.StartSession(user, http);
         await db.SaveChangesAsync(ct);
+        await AccountMails.SendAsync(email, loggers, EmailTemplates.AccountCreated(user.Email, user.FullName, brandName: null, mail.Value.AppUrl), ct);
 
         return AuthResponse.From(issued, UserResponse.From(user));
     }
@@ -132,7 +116,7 @@ public static class SignUpEndpoints
             return Results.Accepted(value: new SignUpPendingResponse(address, settings.SignUpCodeMinutes * 60, settings.SignUpResendSeconds));
         }
 
-        return await IssueCodeAsync(db, email, settings, clock.GetUtcNow().UtcDateTime, user, ct);
+        return await IssueCodeAsync(db, email, settings, clock.GetUtcNow().UtcDateTime, user.Email, user.FullName, OtpPurposes.EmailVerification, ct);
     }
 
     // ---------------------------------------------------------------- Google: signs in, or creates the account
@@ -376,12 +360,12 @@ public static class SignUpEndpoints
     /// Mails a new code for the pending <paramref name="user"/> and saves it together with the user. When a code was sent less than
     /// <c>SignUpResendSeconds</c> ago, nothing is mailed and the answer says how long to wait.
     /// </summary>
-    private static async Task<IResult> IssueCodeAsync(
-        IdentityOrganizationDbContext db, IEmailSender email, AuthOptions settings, DateTime now, User user, CancellationToken ct)
+    internal static async Task<IResult> IssueCodeAsync(
+        IdentityOrganizationDbContext db, IEmailSender email, AuthOptions settings, DateTime now, string target, string? fullName, string purpose, CancellationToken ct)
     {
         var expiresIn = settings.SignUpCodeMinutes * 60;
         var previous = await db.OtpCodes
-            .Where(o => o.Target == user.Email && o.Purpose == OtpPurposes.EmailVerification && o.ConsumedAtUtc == null)
+            .Where(o => o.Target == target && o.Purpose == purpose && o.ConsumedAtUtc == null)
             .ToListAsync(ct);
 
         var last = previous.Count == 0 ? (DateTime?)null : previous.Max(o => o.CreatedAtUtc);
@@ -389,18 +373,18 @@ public static class SignUpEndpoints
         {
             await db.SaveChangesAsync(ct); // the (possibly overwritten) pending account
             var wait = (int)Math.Ceiling((last.Value.AddSeconds(settings.SignUpResendSeconds) - now).TotalSeconds);
-            return Results.Accepted(value: new SignUpPendingResponse(user.Email, expiresIn, Math.Max(1, wait)));
+            return Results.Accepted(value: new SignUpPendingResponse(target, expiresIn, Math.Max(1, wait)));
         }
 
         previous.ForEach(o => o.Consume(now)); // only the newest code is valid
         var code = Secrets.NewNumericCode();
-        var otp = new OtpCode(user.Email, Secrets.Sha256(code), OtpPurposes.EmailVerification, now, now.AddSeconds(expiresIn));
+        var otp = new OtpCode(target, Secrets.Sha256(code), purpose, now, now.AddSeconds(expiresIn));
         db.OtpCodes.Add(otp);
         await db.SaveChangesAsync(ct);
 
         try
         {
-            await email.SendAsync(EmailTemplates.SignUpCode(user.Email, user.FullName, code, settings.SignUpCodeMinutes), ct);
+            await email.SendAsync(EmailTemplates.SignUpCode(target, fullName, code, settings.SignUpCodeMinutes), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -410,9 +394,32 @@ public static class SignUpEndpoints
             throw new BusinessRuleException("auth.email_send_failed", "The verification email could not be sent. Try again in a moment.");
         }
 
-        return Results.Accepted(value: new SignUpPendingResponse(user.Email, expiresIn, settings.SignUpResendSeconds));
+        return Results.Accepted(value: new SignUpPendingResponse(target, expiresIn, settings.SignUpResendSeconds));
     }
 
-    private static BusinessRuleException InvalidCode() =>
+    /// <summary>Checks the newest unused code of <paramref name="target"/>: wrong, expired or too many attempts all answer the same, a right one is consumed.</summary>
+    internal static async Task ConsumeCodeAsync(
+        IdentityOrganizationDbContext db, AuthOptions settings, DateTime now, string target, string purpose, string code, CancellationToken ct)
+    {
+        var otp = await db.OtpCodes
+            .Where(o => o.Target == target && o.Purpose == purpose && o.ConsumedAtUtc == null)
+            .OrderByDescending(o => o.CreatedAtUtc)
+            .FirstOrDefaultAsync(ct);
+        if (otp is null || !otp.IsUsable(now, settings.SignUpMaxAttempts))
+        {
+            throw InvalidCode();
+        }
+
+        if (!Secrets.HashEquals(otp.CodeHash, Secrets.Sha256(code.Trim())))
+        {
+            otp.RecordFailedAttempt();
+            await db.SaveChangesAsync(ct);
+            throw InvalidCode();
+        }
+
+        otp.Consume(now);
+    }
+
+    internal static BusinessRuleException InvalidCode() =>
         new("auth.verification_code_invalid", "The verification code is invalid or has expired. Request a new code.");
 }

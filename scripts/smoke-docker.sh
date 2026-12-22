@@ -11,19 +11,6 @@ ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-$(env_value SEED_ADMIN_PASSWORD)}"
 STAMP="$(date +%s)"
 BRAND_PASSWORD="Smoke-$(date +%N)aA1!"
 
-MAILPIT="${MAILPIT:-http://localhost:8025}"
-# The temporary password mailed to <address> (the API never returns it): waits for the mail, then reads the "Mật khẩu tạm" line.
-mailed_password() {
-  n=0
-  while [ "$n" -lt 30 ]; do
-    for id in $(curl -s -G "$MAILPIT/api/v1/search" --data-urlencode "query=to:$1" | grep -o '"ID":"[^"]*"' | sed 's/^"ID":"//; s/"$//'); do
-      pw=$(curl -s "$MAILPIT/api/v1/message/$id" | grep -o 'Mật khẩu tạm: [^\\]*' | head -1 | sed 's/^Mật khẩu tạm: //; s/\\u0026/\&/g')
-      if [ -n "$pw" ]; then printf '%s' "$pw"; return; fi
-    done
-    n=$((n + 1)); sleep 1
-  done
-}
-
 json_field() { grep -o "\"$1\":\"[^\"]*\"" | head -1 | sed "s/^\"$1\":\"//; s/\"$//"; }
 call() { # method path token [body] -> prints "<status> <body>"
   method="$1"; path="$2"; token="$3"; body="${4:-}"
@@ -95,11 +82,9 @@ fi
 r=$(call POST /api/v1/identity/tenants "$SUPER" "{\"name\":\"Smoke $STAMP\",\"code\":\"smoke-$STAMP\",\"firstAdmin\":{\"fullName\":\"Smoke Owner\",\"email\":\"owner-$STAMP@example.com\",\"password\":\"$BRAND_PASSWORD\"}}")
 check "tenant created with its first brand admin" 201 "$(status_of "$r")"
 TENANT=$(body_of "$r" | json_field id)
-OWNER_PASSWORD=$(mailed_password "owner-$STAMP@example.com")
-check "the sign-in mail with the generated password arrived" yes "$([ -n "$OWNER_PASSWORD" ] && echo yes || echo no)"
 
 # A brand opens only once its plan is paid: until the Super Admin records the payment, its admin cannot sign in.
-r=$(login_call "owner-$STAMP@example.com" "$OWNER_PASSWORD")
+r=$(login_call "owner-$STAMP@example.com" "$BRAND_PASSWORD")
 check "a brand waiting for its plan payment cannot sign in" 403 "$(status_of "$r")"
 case "$(body_of "$r")" in *tenant.awaiting_payment*) check "the refusal says the plan is not paid yet" yes yes ;; *) check "the refusal says the plan is not paid yet" yes no ;; esac
 r=$(call POST /api/v1/identity/subscription-plans "$SUPER" "{\"name\":\"Smoke $STAMP\",\"tier\":\"Basic\",\"fee\":500000,\"billingPeriod\":\"Monthly\",\"maxBranches\":5,\"maxStaffAccounts\":50}")
@@ -107,11 +92,11 @@ check "plan created" 201 "$(status_of "$r")"
 PLAN=$(body_of "$r" | json_field id)
 r=$(call POST "/api/v1/identity/tenants/$TENANT/subscription" "$SUPER" "{\"planId\":\"$PLAN\"}")
 check "plan assigned to the brand" 201 "$(status_of "$r")"
-r=$(login_call "owner-$STAMP@example.com" "$OWNER_PASSWORD")
+r=$(login_call "owner-$STAMP@example.com" "$BRAND_PASSWORD")
 check "a plan that is not paid yet keeps the brand closed" 403 "$(status_of "$r")"
 r=$(call POST "/api/v1/identity/tenants/$TENANT/subscription/payments" "$SUPER" "{\"amount\":500000,\"method\":\"BankTransfer\",\"reference\":\"SMOKE-$STAMP\"}")
 check "the Super Admin records the plan payment" 201 "$(status_of "$r")"
-r=$(login_call "owner-$STAMP@example.com" "$OWNER_PASSWORD")
+r=$(login_call "owner-$STAMP@example.com" "$BRAND_PASSWORD")
 check "brand admin signs in once the plan is paid" 200 "$(status_of "$r")"
 BRAND=$(body_of "$r" | json_field accessToken)
 r=$(call GET /api/v1/identity/subscription "$BRAND")
@@ -261,9 +246,18 @@ check "renewing a paid period too early is refused" 422 "$(status_of "$r")"
 
 r=$(call PUT /api/v1/customers/loyalty/rules "$BRAND" '{"isActive":true,"amountPerPoint":1000,"redeemValuePerPoint":1000,"minPointsToRedeem":10,"silverThreshold":100,"goldThreshold":500}')
 check "loyalty rules saved" 200 "$(status_of "$r")"
-# A customer account belongs to no brand: registering signs the member in at once (no email code), then they pick the brand.
+# A customer account belongs to no brand: sign up with an emailed code, then pick the brand. No mail goes out here, so the code is set in the database.
+set_otp() {
+  docker exec aicos-postgres psql -q -U "$(env_value POSTGRES_USER | grep . || echo aicos_admin)" -d "$(env_value POSTGRES_DB | grep . || echo aicos)_identity" \
+    -c "UPDATE identity.otp_codes SET code_hash = encode(sha256('123456'), 'hex') WHERE target = '$1'"
+}
 r=$(call POST /api/v1/identity/auth/register "" "{\"fullName\":\"Khach Hang\",\"email\":\"member-$STAMP@example.com\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\"}")
-check "member registers and is signed in" 201 "$(status_of "$r")"
+check "member registers" 202 "$(status_of "$r")"
+r=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"member-$STAMP@example.com\",\"password\":\"$BRAND_PASSWORD\"}")
+check "an unverified member cannot sign in" 403 "$(status_of "$r")"
+set_otp "member-$STAMP@example.com"
+r=$(call POST /api/v1/identity/auth/register/verify "" "{\"email\":\"member-$STAMP@example.com\",\"code\":\"123456\"}")
+check "the emailed code verifies the member" 200 "$(status_of "$r")"
 MEMBER_ID=$(body_of "$r" | sed 's/.*"user":{//' | json_field id)
 GLOBAL_TOKEN=$(body_of "$r" | json_field accessToken)
 GLOBAL_REFRESH=$(body_of "$r" | json_field refreshToken)
@@ -573,18 +567,22 @@ echo "(waiting one minute for the login rate window)"; sleep 62
 # fresh tokens for this block, so it does not depend on how long ago the first ones were issued
 r=$(login_call "$ADMIN_EMAIL" "$ADMIN_PASSWORD"); SUPER=$(body_of "$r" | json_field accessToken)
 check "the Super Admin token is fresh" 200 "$(status_of "$r")"
-r=$(login_call "owner-$STAMP@example.com" "$OWNER_PASSWORD"); BRAND=$(body_of "$r" | json_field accessToken)
+r=$(login_call "owner-$STAMP@example.com" "$BRAND_PASSWORD"); BRAND=$(body_of "$r" | json_field accessToken)
 check "the brand admin token is fresh" 200 "$(status_of "$r")"
 REG_CODE="reg-$STAMP"
 REG_EMAIL="reg-owner-$STAMP@example.com"
-r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"$REG_EMAIL\",\"phone\":\"0900000077\",\"description\":\"Smoke brand\"}")
+r=$(call POST /api/v1/identity/auth/register-brand/code "" "{\"email\":\"$REG_EMAIL\",\"ownerFullName\":\"Reg Owner\"}")
+check "the owner is mailed a registration code" 202 "$(status_of "$r")"
+set_otp "$REG_EMAIL"
+r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"$REG_EMAIL\",\"phone\":\"0900000077\",\"verificationCode\":\"123456\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\",\"description\":\"Smoke brand\"}")
 check "an owner registers a brand" 201 "$(status_of "$r")"
 REG_ID=$(body_of "$r" | json_field tenantId)
 case "$(body_of "$r")" in *'"status":"Pending"'*) check "the new brand is Pending" yes yes ;; *) check "the new brand is Pending" yes no ;; esac
-r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"other-$REG_EMAIL\"}")
+r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"other-$REG_EMAIL\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\"}")
 check "the same brand code is refused" 409 "$(status_of "$r")"
 r=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"$REG_EMAIL\",\"password\":\"$BRAND_PASSWORD\"}")
-check "the owner cannot sign in before approval (no password exists yet)" 401 "$(status_of "$r")"
+check "the owner cannot sign in before approval" 403 "$(status_of "$r")"
+case "$(body_of "$r")" in *tenant.pending_approval*) check "the answer says the brand awaits approval" yes yes ;; *) check "the answer says the brand awaits approval" yes no ;; esac
 r=$(call GET "/api/v1/identity/public/brands/$REG_CODE" "")
 check "a pending brand has no public page" 404 "$(status_of "$r")"
 r=$(call GET "/api/v1/identity/tenants?status=Pending" "$SUPER")
@@ -596,15 +594,13 @@ check "the Super Admin approves the registration" 200 "$(status_of "$r")"
 case "$(body_of "$r")" in *'"status":"AwaitingPayment"'*) check "an approved brand waits for its plan payment" yes yes ;; *) check "an approved brand waits for its plan payment" yes no ;; esac
 r=$(call POST "/api/v1/identity/tenants/$REG_ID/approve" "$SUPER" '{}')
 check "a registration is decided once" 409 "$(status_of "$r")"
-REG_PASSWORD=$(mailed_password "$REG_EMAIL")
-check "the approval mail with the generated password arrived" yes "$([ -n "$REG_PASSWORD" ] && echo yes || echo no)"
-r=$(login_call "$REG_EMAIL" "$REG_PASSWORD")
+r=$(login_call "$REG_EMAIL" "$BRAND_PASSWORD")
 check "the owner cannot sign in before the plan is paid" 403 "$(status_of "$r")"
 r=$(call POST "/api/v1/identity/tenants/$REG_ID/subscription" "$SUPER" "{\"planId\":\"$PLAN\"}")
 check "a plan is assigned to the registered brand" 201 "$(status_of "$r")"
 r=$(call POST "/api/v1/identity/tenants/$REG_ID/subscription/payments" "$SUPER" "{\"amount\":500000,\"method\":\"BankTransfer\",\"reference\":\"SMOKE-REG-$STAMP\"}")
 check "the plan payment of the registered brand is recorded" 201 "$(status_of "$r")"
-r=$(login_call "$REG_EMAIL" "$REG_PASSWORD")
+r=$(login_call "$REG_EMAIL" "$BRAND_PASSWORD")
 check "the owner signs in once approved and paid" 200 "$(status_of "$r")"
 REG_TOKEN=$(body_of "$r" | json_field accessToken)
 r=$(call PUT /api/v1/identity/brand/profile "$REG_TOKEN" '{"description":"Ca phe rang xay","logoUrl":"https://cdn.example.com/logo.png","primaryColor":"#6F4E37","secondaryColor":"#FFF8E7"}')

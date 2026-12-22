@@ -6,6 +6,7 @@ using AICOS.BuildingBlocks.Persistence;
 using AICOS.BuildingBlocks.Security;
 using AICOS.BuildingBlocks.Validation;
 using AICOS.IdentityOrganization.Api.Domain;
+using AICOS.IdentityOrganization.Api.Features.Auth;
 using AICOS.IdentityOrganization.Api.Features.Common;
 using AICOS.IdentityOrganization.Api.Features.Users;
 using AICOS.IdentityOrganization.Api.Infrastructure;
@@ -16,14 +17,16 @@ using Microsoft.Extensions.Options;
 namespace AICOS.IdentityOrganization.Api.Features.Tenants;
 
 /// <summary>
-/// POST /auth/register-brand. The owner picks the brand code (the identifier of the brand). <c>Password</c>/<c>ConfirmPassword</c> are no longer read:
-/// the password is generated and mailed when the Super Admin approves the brand. <c>PayLater</c> saves the registration before the plan fee is paid;
+/// POST /auth/register-brand. The owner picks the brand code and the password of the first Brand Admin, and proves the email with the code mailed by
+/// /auth/register-brand/code (<c>VerificationCode</c>). <c>PayLater</c> saves the registration before the plan fee is paid;
 /// the payment is attached afterwards with /auth/register-brand/payment.
 /// </summary>
-/// <summary><c>PlanId</c>/<c>PaymentReference</c>: the plan picked on the pricing page and the reference of its (simulated) payment, both optional.</summary>
 public sealed record RegisterBrandRequest(
     string? BrandName, string? Code, string? OwnerFullName, string? Email, string? Phone, string? Password, string? ConfirmPassword, string? Description,
-    Guid? PlanId = null, string? PaymentReference = null, bool PayLater = false);
+    Guid? PlanId = null, string? PaymentReference = null, bool PayLater = false, string? VerificationCode = null);
+
+/// <summary>POST /auth/register-brand/code: mails the 6-digit code that proves the owner reads this address.</summary>
+public sealed record BrandRegistrationCodeRequest(string? Email, string? OwnerFullName = null);
 
 /// <summary>POST /auth/register-brand/payment: the plan fee of a saved registration was paid, so its payment reference is attached to it.</summary>
 public sealed record AttachBrandPaymentRequest(Guid? TenantId, string? Email, string? PaymentReference);
@@ -72,6 +75,7 @@ public static partial class BrandSelfServiceEndpoints
     public static void MapBrandSelfServiceEndpoints(this RouteGroupBuilder api)
     {
         api.MapPost("/auth/register-brand", RegisterBrandAsync).WithTags("Brand registration").AllowAnonymous();
+        api.MapPost("/auth/register-brand/code", SendRegistrationCodeAsync).WithTags("Brand registration").AllowAnonymous();
         api.MapPost("/auth/register-brand/payment", AttachPaymentAsync).WithTags("Brand registration").AllowAnonymous();
 
         api.MapPost("/tenants/{id:guid}/approve", ApproveAsync).WithTags("Tenants").RequireAuthorization(AicosPolicies.PlatformAdmin);
@@ -93,6 +97,7 @@ public static partial class BrandSelfServiceEndpoints
     // ------------------------------------------------------------------ registration and review
     private static async Task<IResult> RegisterBrandAsync(
         RegisterBrandRequest r, IdentityOrganizationDbContext db, PasswordService passwords, AuditLogger audit, IEventBus bus, IEmailSender email, ILoggerFactory loggers,
+        IOptions<AuthOptions> auth, TimeProvider clock,
         IPlanPaymentDirectory planPayments, IOptions<SubscriptionOptions> subscriptions, CancellationToken ct)
     {
         var errors = new ValidationErrors();
@@ -106,7 +111,13 @@ public static partial class BrandSelfServiceEndpoints
         CommonRules.Email(errors, nameof(r.Email), r.Email);
         CommonRules.Phone(errors, nameof(r.Phone), r.Phone);
         CommonRules.MaxLength(errors, nameof(r.Description), r.Description, "Description", Tenant.DescriptionMaxLength);
+        InputRules.NewPassword(errors, nameof(r.Password), r.Password, nameof(r.ConfirmPassword), r.ConfirmPassword);
         CommonRules.MaxLength(errors, nameof(r.PaymentReference), r.PaymentReference, "Payment reference", 80);
+        if (string.IsNullOrWhiteSpace(r.VerificationCode))
+        {
+            errors.Add(nameof(r.VerificationCode), "Enter the code mailed to the owner's email.");
+        }
+
         errors.ThrowIfAny();
         var plan = r.PlanId is null ? null : await db.SubscriptionPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == r.PlanId && p.IsActive && p.DeletedAtUtc == null, ct);
         if (r.PlanId is not null && plan is null)
@@ -123,6 +134,8 @@ public static partial class BrandSelfServiceEndpoints
         {
             // The owner came back after closing the page before paying: the saved registration is updated, not duplicated.
             var (savedTenant, savedOwner) = existing.Value;
+            await SignUpEndpoints.ConsumeCodeAsync(db, auth.Value, clock.GetUtcNow().UtcDateTime, savedOwner.Email, OtpPurposes.BrandRegistration, r.VerificationCode!, ct);
+            savedOwner.SetPassword(passwords.Hash(savedOwner, r.Password!), mustChangePassword: false);
             savedTenant.Update(r.BrandName!);
             savedTenant.UpdateDescription(r.Description);
             savedTenant.RequestPlan(r.PlanId, null);
@@ -137,11 +150,12 @@ public static partial class BrandSelfServiceEndpoints
         }
 
         await AccountRules.EnsureUniqueAsync(db, r.Email!, username: null, excludeUserId: null, ct);
+        await SignUpEndpoints.ConsumeCodeAsync(db, auth.Value, clock.GetUtcNow().UtcDateTime, User.NormalizeLogin(r.Email!), OtpPurposes.BrandRegistration, r.VerificationCode!, ct);
 
         var tenant = Tenant.Register(r.BrandName!, code, r.Description);
         tenant.RequestPlan(r.PlanId, paymentReference);
         var owner = new User(r.OwnerFullName!, r.Email!, username: null, r.Phone, AicosRoles.BrandAdmin, branchId: null, tenant.Id);
-        owner.SetPassword(passwords.Hash(owner, TemporaryPassword.Generate()), mustChangePassword: true);   // nobody knows it: the real one is generated on approval
+        owner.SetPassword(passwords.Hash(owner, r.Password!), mustChangePassword: false);
         db.Tenants.Add(tenant);
         db.Users.Add(owner);
         audit.Record(AuditScope.Platform, tenant.Id, "tenant.registered", "Tenant", tenant.Id, after: AuditSnapshots.Of(tenant));
@@ -150,10 +164,10 @@ public static partial class BrandSelfServiceEndpoints
         await bus.PublishAsync(new BrandRegisteredEvent(tenant.Id, tenant.Name, tenant.Code, owner.Email), ct);
         await SafeMailAsync(email, loggers, EmailTemplates.BrandRegistrationReceived(owner.Email, owner.FullName, tenant.Name), ct);
         return Results.Created($"/api/v1/identity/public/brands/{code}", new RegisterBrandResponse(
-            tenant.Id, tenant.Code, tenant.Status, payLater ? SavedMessage : "Registration received. You will get your sign-in details by email once the platform team approves it."));
+            tenant.Id, tenant.Code, tenant.Status, payLater ? SavedMessage : "Registration received. You can sign in once the platform team approves it and confirms the payment."));
     }
 
-    private const string SavedMessage = "Registration saved. Pay the plan fee to finish; your sign-in details are emailed once the platform team approves it.";
+    private const string SavedMessage = "Registration saved. Pay the plan fee to finish; you can sign in once the platform team approves it.";
 
     /// <summary>A registration that was saved before payment and still has none: same code, same owner email, still waiting for review.</summary>
     private static async Task<(Tenant Tenant, User Owner)?> FindUnpaidRegistrationAsync(IdentityOrganizationDbContext db, string code, string email, CancellationToken ct)
@@ -167,6 +181,28 @@ public static partial class BrandSelfServiceEndpoints
         var normalized = email.Trim().ToLowerInvariant();
         var owner = await db.Users.FirstOrDefaultAsync(u => u.TenantId == tenant.Id && u.Role == AicosRoles.BrandAdmin && u.Email.ToLower() == normalized, ct);
         return owner is null ? null : (tenant, owner);
+    }
+
+    /// <summary>Mails the verification code for a brand registration. An address that already has an account is refused, except the owner of a registration still waiting for its payment.</summary>
+    private static async Task<IResult> SendRegistrationCodeAsync(
+        BrandRegistrationCodeRequest r, IdentityOrganizationDbContext db, IEmailSender email, IOptions<AuthOptions> auth, TimeProvider clock, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.Email(errors, nameof(r.Email), r.Email);
+        errors.ThrowIfAny();
+        var address = User.NormalizeLogin(r.Email!);
+        var owner = await db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == address, ct);
+        if (owner is not null)
+        {
+            var resumable = owner.DeletedAtUtc is null && owner.TenantId is not null
+                && await db.Tenants.AnyAsync(t => t.Id == owner.TenantId && t.Status == TenantStatus.Pending && t.PaymentClaimReference == null && t.RequestedPlanId != null, ct);
+            if (!resumable)
+            {
+                throw new ConflictException($"Email '{address}' is already registered.", "user.duplicate_email");
+            }
+        }
+
+        return await SignUpEndpoints.IssueCodeAsync(db, email, auth.Value, clock.GetUtcNow().UtcDateTime, address, r.OwnerFullName, OtpPurposes.BrandRegistration, ct);
     }
 
     /// <summary>The plan fee of a saved registration arrived: its payOS reference is checked (paid, this plan, not used before) and kept with the brand.</summary>
@@ -200,7 +236,7 @@ public static partial class BrandSelfServiceEndpoints
             new RegisterBrandRequest(null, null, null, null, null, null, null, null, tenant.RequestedPlanId, r.PaymentReference), plan, db, planPayments, subscriptions.Value, ct);
         tenant.RequestPlan(tenant.RequestedPlanId, reference);
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new RegisterBrandResponse(tenant.Id, tenant.Code, tenant.Status, "Payment recorded. Your sign-in details are emailed once the platform team approves the brand."));
+        return Results.Ok(new RegisterBrandResponse(tenant.Id, tenant.Code, tenant.Status, "Payment recorded. You can sign in once the platform team approves the brand."));
     }
 
     /// <summary>
@@ -249,7 +285,7 @@ public static partial class BrandSelfServiceEndpoints
     }
 
     private static async Task<TenantResponse> ApproveAsync(
-        Guid id, IdentityOrganizationDbContext db, ICurrentUser user, AuditLogger audit, TimeProvider clock, PasswordService passwords, IEmailSender email, IOptions<EmailOptions> mail, ILoggerFactory loggers, CancellationToken ct)
+        Guid id, IdentityOrganizationDbContext db, ICurrentUser user, AuditLogger audit, TimeProvider clock, IEmailSender email, IOptions<EmailOptions> mail, ILoggerFactory loggers, CancellationToken ct)
     {
         var tenant = await FindAsync(db, id, ct);
         var before = AuditSnapshots.Of(tenant);
@@ -261,16 +297,8 @@ public static partial class BrandSelfServiceEndpoints
         }
 
         audit.Record(AuditScope.Platform, tenant.Id, "tenant.approved", "Tenant", tenant.Id, before, AuditSnapshots.Of(tenant));
-        // The owner never chose a password: one is generated now (only its hash is kept) and mailed with the approval.
-        var owner = await db.Users.Where(u => u.TenantId == tenant.Id && u.Role == AicosRoles.BrandAdmin).OrderBy(u => u.CreatedAtUtc).FirstOrDefaultAsync(ct);
-        var temporaryPassword = TemporaryPassword.Generate();
-        owner?.SetPassword(passwords.Hash(owner, temporaryPassword), mustChangePassword: true);
         await db.SaveChangesAsync(ct);
-        if (owner is not null)
-        {
-            await SafeMailAsync(email, loggers, EmailTemplates.BrandApproved(owner.Email, owner.FullName, tenant.Name, mail.Value.AppUrl, temporaryPassword), ct);
-        }
-
+        await NotifyOwnerAsync(db, tenant, email, loggers, owner => EmailTemplates.BrandApproved(owner.Email, owner.FullName, tenant.Name, mail.Value.AppUrl), ct);
         return await TenantResponse.FromAsync(tenant, db, ct);
     }
 
