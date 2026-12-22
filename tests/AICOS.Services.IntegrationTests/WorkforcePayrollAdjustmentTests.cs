@@ -32,7 +32,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
     private static JsonElement Line(JsonElement summary, string name) =>
         summary.GetProperty("lines").EnumerateArray().Single(l => l.GetProperty("employeeName").GetString() == name);
 
-    private static object Adj(Guid employee, DateOnly date, decimal amount = 50_000, string reason = "Thưởng chuyên cần") => new { employeeId = employee, workDate = D(date), amount, reason };
+    private static object Adj(Guid employee, DateOnly date, decimal amount = 50_000, string reason = "Thưởng chuyên cần", string? category = null) => new { employeeId = employee, workDate = D(date), amount, reason, category };
 
     // ------------------------------------------------------------------ full-time pay
     [Fact]
@@ -61,7 +61,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
         var bonus = await Manager.Post(Adjustments, Adj(employee, Monday, 50_000, "Thưởng"));
         bonus.StatusCode.Should().Be(System.Net.HttpStatusCode.Created);
-        await Manager.PostOk(Adjustments, Adj(employee, Monday.AddDays(1), -20_000, "Làm vỡ ly"));
+        await Manager.PostOk(Adjustments, Adj(employee, Monday.AddDays(1), -20_000, "Làm vỡ ly", "Advance"));
         SetLocal(Monday.AddDays(12), 9);
         await Manager.PostOk(Adjustments, Adj(employee, Monday.AddDays(10), 99_000, "Another period"));
 
@@ -88,7 +88,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
         var csv = await Manager.GetStringAsync($"{Payroll}/export?from={D(Monday)}&to={D(Monday.AddDays(6))}");
 
-        csv.Should().Contain("Replacement pay,Allowance,Bonus,Penalty,Advance,Adjustments,Total income,Total deductions,Total pay");
+        csv.Should().Contain("Replacement pay,Allowance,Bonus,Attendance bonus,Advance,Adjustments,Total income,Total deductions,Total pay");
         csv.Split('\n').Should().Contain(l => l.StartsWith("\"Chi Có Thưởng\"") && l.TrimEnd().EndsWith(",70000,0,0,70000,70000,0,70000"));
     }
 
@@ -154,7 +154,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
     {
         var (_, employee) = await NewEmployeeAsync("Em", AicosRoles.Cashier);
         SetLocal(Monday.AddDays(3), 9);
-        var row = await Manager.PostOk(Adjustments, Adj(employee, Monday, -15_000, "Đi trễ"));
+        var row = await Manager.PostOk(Adjustments, Adj(employee, Monday, -15_000, "Ứng lương", "Advance"));
         await Manager.DeleteAsync($"{Adjustments}/{row.Id()}").ShouldBe(204);
 
         var events = F.Events.Published.OfType<AuditRecordedEvent>().Where(e => e.EntityType == "PayrollAdjustment").ToList();

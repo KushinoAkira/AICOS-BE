@@ -363,6 +363,26 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("allowance_prorated");
 
+                    b.Property<decimal>("AttendanceBonus")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("attendance_bonus");
+
+                    b.Property<decimal>("AttendanceBonusStep")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("attendance_bonus_step");
+
+                    b.Property<int>("AttendanceLateGraceMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5)
+                        .HasColumnName("attendance_late_grace_minutes");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
@@ -422,7 +442,7 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_pay_rules_rates_positive", "full_time_day_rate > 0 AND part_time_hour_rate > 0 AND replacement_hour_rate > 0");
 
-                            t.HasCheckConstraint("ck_pay_rules_salary_range", "standard_working_days BETWEEN 1 AND 31 AND full_time_allowance >= 0");
+                            t.HasCheckConstraint("ck_pay_rules_salary_range", "standard_working_days BETWEEN 1 AND 31 AND full_time_allowance >= 0 AND attendance_bonus >= 0 AND attendance_bonus_step >= 0 AND attendance_late_grace_minutes BETWEEN 0 AND 120");
                         });
                 });
 
@@ -606,6 +626,13 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("allowance");
 
+                    b.Property<decimal>("AttendanceBonus")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14)
+                        .HasColumnType("numeric(14,0)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("attendance_bonus");
+
                     b.Property<string>("BankAccountName")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -684,13 +711,6 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("payout_reference");
-
-                    b.Property<decimal>("Penalty")
-                        .ValueGeneratedOnAdd()
-                        .HasPrecision(14)
-                        .HasColumnType("numeric(14,0)")
-                        .HasDefaultValue(0m)
-                        .HasColumnName("penalty");
 
                     b.Property<Guid>("PeriodId")
                         .HasColumnType("uuid")

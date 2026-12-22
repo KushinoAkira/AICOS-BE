@@ -772,6 +772,7 @@ public sealed class StaffSupportAssignment : AuditableEntity<Guid>
 public sealed class PayRule : AuditableEntity<Guid>
 {
     public const int DefaultStandardWorkingDays = 26;
+    public const int DefaultAttendanceLateGraceMinutes = 5;
 
     private PayRule()
     {
@@ -779,11 +780,14 @@ public sealed class PayRule : AuditableEntity<Guid>
 
     public PayRule(
         Guid tenantId, decimal fullTimeDayRate, decimal partTimeHourRate, decimal replacementHourRate,
-        int standardWorkingDays = DefaultStandardWorkingDays, decimal fullTimeAllowance = 0, bool allowanceProrated = false)
+        int standardWorkingDays = DefaultStandardWorkingDays, decimal fullTimeAllowance = 0, bool allowanceProrated = false,
+        decimal attendanceBonus = 0, int attendanceLateGraceMinutes = DefaultAttendanceLateGraceMinutes, decimal attendanceBonusStep = 0)
     {
         Id = Guid.NewGuid();
         TenantId = tenantId;
-        Update(fullTimeDayRate, partTimeHourRate, replacementHourRate, standardWorkingDays, fullTimeAllowance, allowanceProrated);
+        Update(
+            fullTimeDayRate, partTimeHourRate, replacementHourRate, standardWorkingDays, fullTimeAllowance, allowanceProrated,
+            attendanceBonus, attendanceLateGraceMinutes, attendanceBonusStep);
     }
 
     public Guid TenantId { get; private set; }
@@ -803,9 +807,19 @@ public sealed class PayRule : AuditableEntity<Guid>
     /// <summary>False: the allowance is paid in full. True: it is multiplied by paid days / standard working days.</summary>
     public bool AllowanceProrated { get; private set; }
 
+    /// <summary>The most a full-time employee can earn a month as an attendance bonus (VND). 0 switches the bonus off.</summary>
+    public decimal AttendanceBonus { get; private set; }
+
+    /// <summary>Minutes after the shift start before a check-in counts as late.</summary>
+    public int AttendanceLateGraceMinutes { get; private set; } = DefaultAttendanceLateGraceMinutes;
+
+    /// <summary>What every late check-in takes off the attendance bonus (VND).</summary>
+    public decimal AttendanceBonusStep { get; private set; }
+
     public void Update(
         decimal fullTimeDayRate, decimal partTimeHourRate, decimal replacementHourRate,
-        int standardWorkingDays = DefaultStandardWorkingDays, decimal fullTimeAllowance = 0, bool allowanceProrated = false)
+        int standardWorkingDays = DefaultStandardWorkingDays, decimal fullTimeAllowance = 0, bool allowanceProrated = false,
+        decimal attendanceBonus = 0, int attendanceLateGraceMinutes = DefaultAttendanceLateGraceMinutes, decimal attendanceBonusStep = 0)
     {
         FullTimeDayRate = fullTimeDayRate;
         PartTimeHourRate = partTimeHourRate;
@@ -813,6 +827,9 @@ public sealed class PayRule : AuditableEntity<Guid>
         StandardWorkingDays = standardWorkingDays;
         FullTimeAllowance = fullTimeAllowance;
         AllowanceProrated = allowanceProrated;
+        AttendanceBonus = attendanceBonus;
+        AttendanceLateGraceMinutes = attendanceLateGraceMinutes;
+        AttendanceBonusStep = attendanceBonusStep;
     }
 }
 
@@ -956,12 +973,13 @@ public sealed class PayrollAdjustment : AuditableEntity<Guid>, IBranchScoped
 {
     public const int ReasonMaxLength = 300;
 
-    /// <summary>The sign of an amount that fits a category: Bonus and Allowance add, Penalty and Advance deduct, Other is either.</summary>
+    /// <summary>The sign of an amount that fits a category: Bonus, Allowance and Other add, Advance deducts. Penalty is no longer accepted (kept for old rows).</summary>
     public static bool SignFits(AdjustmentCategory category, decimal amount) => category switch
     {
         AdjustmentCategory.Bonus or AdjustmentCategory.Allowance => amount > 0,
-        AdjustmentCategory.Penalty or AdjustmentCategory.Advance => amount < 0,
-        _ => amount != 0,
+        AdjustmentCategory.Advance => amount < 0,
+        AdjustmentCategory.Penalty => false,
+        _ => amount > 0,
     };
 
     private PayrollAdjustment()
@@ -998,7 +1016,7 @@ public sealed class PayrollAdjustment : AuditableEntity<Guid>, IBranchScoped
     public string Reason { get; private set; } = string.Empty;
 }
 
-/// <summary>What an adjustment is for. Bonus and Allowance are positive amounts, Penalty and Advance negative; Other keeps either sign.</summary>
+/// <summary>What an adjustment is for. Bonus, Allowance and Other are positive amounts, Advance negative. Penalty is retired: no new one is accepted and old rows count as a deduction.</summary>
 public enum AdjustmentCategory
 {
     Other,

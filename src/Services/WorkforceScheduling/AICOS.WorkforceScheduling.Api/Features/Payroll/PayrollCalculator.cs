@@ -4,9 +4,9 @@ using AICOS.WorkforceScheduling.Api.Domain;
 namespace AICOS.WorkforceScheduling.Api.Features.Payroll;
 
 /// <summary>
-/// One employee's pay for a period. <see cref="TotalIncome"/> = base + replacement + allowance + bonus; <see cref="TotalDeductions"/> =
-/// penalty + advance; <see cref="TotalPay"/> (the net pay) is the difference, never below zero. <see cref="Adjustments"/> is the signed
-/// sum of the manual adjustments (kept for older clients); the allowance, bonus, penalty and advance columns split them by category.
+/// One employee's pay for a period. <see cref="TotalIncome"/> = base + replacement + allowance + bonus + attendance bonus; <see cref="TotalDeductions"/> =
+/// advance; <see cref="TotalPay"/> (the net pay) is the difference, never below zero. <see cref="Adjustments"/> is the signed
+/// sum of the manual adjustments (kept for older clients); the allowance, bonus and advance columns split them by category.
 /// </summary>
 public sealed record PayrollLine(
     Guid EmployeeId,
@@ -26,16 +26,17 @@ public sealed record PayrollLine(
     int PaidLeaveDays = 0,
     decimal Allowance = 0,
     decimal Bonus = 0,
-    decimal Penalty = 0,
+    decimal AttendanceBonus = 0,
     decimal Advance = 0,
     decimal TotalIncome = 0,
-    decimal TotalDeductions = 0)
+    decimal TotalDeductions = 0,
+    int LateCount = 0)
 {
     /// <summary>Income minus deductions before the floor at zero: negative when the deductions exceed the income.</summary>
     public decimal GrossPay => TotalIncome - TotalDeductions;
 
     [JsonIgnore]
-    public PayrollBreakdown Breakdown => new(PaidDays, PaidLeaveDays, Allowance, Bonus, Penalty, Advance);
+    public PayrollBreakdown Breakdown => new(PaidDays, PaidLeaveDays, Allowance, Bonus, AttendanceBonus, Advance);
 }
 
 /// <summary>
@@ -48,7 +49,8 @@ public static class PayrollCalculator
 {
     public static PayrollLine Calculate(
         Employee employee, IReadOnlyList<ShiftAssignment> records, PayRule rules, Func<ShiftAssignment, bool> hasEnded, decimal adjustments = 0,
-        IReadOnlyCollection<PayrollAdjustment>? adjustmentItems = null, IReadOnlyCollection<DateOnly>? paidLeaveDates = null)
+        IReadOnlyCollection<PayrollAdjustment>? adjustmentItems = null, IReadOnlyCollection<DateOnly>? paidLeaveDates = null,
+        Func<ShiftAssignment, DateTime>? scheduledStartUtc = null)
     {
         var payable = records.Where(a => a.CountsForPayroll && !a.IsAbsent && a.WorkedHours > 0).ToList();
         var regularByDate = payable.Where(a => !a.IsReplacement).GroupBy(a => a.WorkDate).ToDictionary(g => g.Key, g => g.Sum(a => a.WorkedHours));
@@ -78,17 +80,16 @@ public static class PayrollCalculator
         replacementPay = Money(replacementPay);
 
         var items = adjustmentItems ?? LegacyAdjustment(adjustments);
-        decimal allowanceAdj = 0, bonus = 0, penalty = 0, advance = 0;
+        decimal allowanceAdj = 0, bonus = 0, advance = 0;
         foreach (var a in items)
         {
             switch (a.Category)
             {
                 case AdjustmentCategory.Allowance: allowanceAdj += a.Amount; break;
                 case AdjustmentCategory.Bonus: bonus += a.Amount; break;
-                case AdjustmentCategory.Penalty: penalty -= a.Amount; break;
-                case AdjustmentCategory.Advance: advance -= a.Amount; break;
+                case AdjustmentCategory.Advance or AdjustmentCategory.Penalty: advance -= a.Amount; break;
                 default:
-                    if (a.Amount > 0) { bonus += a.Amount; } else { penalty -= a.Amount; }
+                    if (a.Amount > 0) { bonus += a.Amount; } else { advance -= a.Amount; }
                     break;
             }
         }
@@ -98,8 +99,18 @@ public static class PayrollCalculator
             : 0;
         var allowance = allowanceAdj + fixedAllowance;
 
-        var income = basePay + replacementPay + allowance + bonus;
-        var deductions = penalty + advance;
+        // The attendance bonus: full-time only, from the approved check-ins that came later than the grace after the shift start.
+        var lateCount = 0;
+        decimal attendanceBonus = 0;
+        if (fullTime && paidDays > 0 && rules.AttendanceBonus > 0 && scheduledStartUtc is not null)
+        {
+            lateCount = payable.Count(a => a.EffectiveCheckInUtc is { } checkIn
+                && Math.Floor((checkIn - scheduledStartUtc(a)).TotalMinutes) > rules.AttendanceLateGraceMinutes);
+            attendanceBonus = Math.Max(0, rules.AttendanceBonus - lateCount * rules.AttendanceBonusStep);
+        }
+
+        var income = basePay + replacementPay + allowance + bonus + attendanceBonus;
+        var deductions = advance;
         var signedAdjustments = items.Sum(a => a.Amount);
 
         return new PayrollLine(
@@ -120,10 +131,11 @@ public static class PayrollCalculator
             leaveDays,
             allowance,
             bonus,
-            penalty,
+            attendanceBonus,
             advance,
             income,
-            deductions);
+            deductions,
+            lateCount);
     }
 
     /// <summary>A bare signed amount from an older caller is an adjustment of category Other.</summary>

@@ -151,8 +151,8 @@ public sealed class PayrollPeriod : AuditableEntity<Guid>, IBranchScoped
     }
 }
 
-/// <summary>The salary components of a payroll line besides base and replacement pay. Every amount is positive; Penalty also holds negative "Other" adjustments.</summary>
-public sealed record PayrollBreakdown(int PaidDays, int PaidLeaveDays, decimal Allowance, decimal Bonus, decimal Penalty, decimal Advance);
+/// <summary>The salary components of a payroll line besides base and replacement pay. Every amount is positive.</summary>
+public sealed record PayrollBreakdown(int PaidDays, int PaidLeaveDays, decimal Allowance, decimal Bonus, decimal AttendanceBonus, decimal Advance);
 
 /// <summary>
 /// One employee's pay in a finalized period: the figures of the payroll summary at that moment, the salary account it goes to, and once paid,
@@ -183,12 +183,12 @@ public sealed class PayrollPeriodLine : Entity<Guid>
         Adjustments = adjustments;
         GrossPay = grossPay;
         NetPay = Math.Max(0, grossPay);
-        var b = breakdown ?? new PayrollBreakdown(workedDays, 0, 0, Math.Max(0, adjustments), Math.Max(0, -adjustments), 0);
+        var b = breakdown ?? new PayrollBreakdown(workedDays, 0, 0, Math.Max(0, adjustments), 0, Math.Max(0, -adjustments));
         PaidDays = b.PaidDays;
         PaidLeaveDays = b.PaidLeaveDays;
         Allowance = b.Allowance;
         Bonus = b.Bonus;
-        Penalty = b.Penalty;
+        AttendanceBonus = b.AttendanceBonus;
         Advance = b.Advance;
         BankName = employee.BankName;
         BankAccountNumber = employee.BankAccountNumber;
@@ -224,7 +224,7 @@ public sealed class PayrollPeriodLine : Entity<Guid>
 
     public decimal Bonus { get; private set; }
 
-    public decimal Penalty { get; private set; }
+    public decimal AttendanceBonus { get; private set; }
 
     public decimal Advance { get; private set; }
 

@@ -18,7 +18,7 @@ public static class ExcelExport
         string[] headers =
         [
             "Employee", "Contract", "Worked days", "Paid leave days", "Paid days", "Regular hours", "Replacement hours", "Absences", "Unreviewed records",
-            "Base pay", "Replacement pay", "Allowance", "Bonus", "Penalty", "Advance", "Adjustments", "Total income", "Total deductions", "Total pay",
+            "Base pay", "Replacement pay", "Allowance", "Bonus", "Attendance bonus", "Advance", "Adjustments", "Total income", "Total deductions", "Total pay",
         ];
         Header(sheet, headers);
         sheet.Column(1).Width = 28;
@@ -39,7 +39,7 @@ public static class ExcelExport
             Money(sheet, row, 11, l.ReplacementPay);
             Money(sheet, row, 12, l.Allowance);
             Money(sheet, row, 13, l.Bonus);
-            Money(sheet, row, 14, l.Penalty);
+            Money(sheet, row, 14, l.AttendanceBonus);
             Money(sheet, row, 15, l.Advance);
             Money(sheet, row, 16, l.Adjustments);
             Money(sheet, row, 17, l.TotalIncome);
@@ -55,7 +55,7 @@ public static class ExcelExport
         Money(sheet, row, 11, t.ReplacementPay);
         Money(sheet, row, 12, t.Allowance);
         Money(sheet, row, 13, t.Bonus);
-        Money(sheet, row, 14, t.Penalty);
+        Money(sheet, row, 14, t.AttendanceBonus);
         Money(sheet, row, 15, t.Advance);
         Money(sheet, row, 16, t.Adjustments);
         Money(sheet, row, 17, t.TotalIncome);
