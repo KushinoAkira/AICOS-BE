@@ -112,7 +112,7 @@ public sealed class WorkforcePayrollSalaryTests : WorkforceTestBase
         full.TotalIncome.Should().Be(7_061_538);
         byDays.Allowance.Should().Be(553_846);                 // 600,000 x 24 / 26
         byDays.TotalIncome.Should().Be(7_015_384);
-        byDays.TotalPay.Should().Be(7_015_384 - 735_000);
+        byDays.TotalPay.Should().Be(7_015_384);                    // no insurance deduction
     }
 
     [Fact]
