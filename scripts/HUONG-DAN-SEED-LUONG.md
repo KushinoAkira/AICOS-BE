@@ -59,3 +59,28 @@ Tài khoản quản lý được tìm từ danh sách người dùng (role Branc
 - Không dùng cho Railway/production. Chỉ chạy trên local.
 - Không commit `docker-compose.yml` bản sửa local (bật `CashierShifts`, chấm công 10 giây).
 - Chủ nhật hay ngày lễ: hệ thống chỉ phân biệt Chủ nhật, chưa có lịch ngày lễ.
+
+## Dữ liệu mẫu theo cấu hình lương của chủ
+
+- Mặc định script **không** thêm thưởng/phạt/tạm ứng/phụ cấp và **không** đặt lương cơ bản riêng cho nhân viên: mọi người tính theo Cấu hình lương của chủ. Muốn có khoản điều chỉnh mẫu thì thêm `-WithAdjustments`; muốn đặt lương cơ bản mẫu thì thêm `-FullTimeSalary 7000000`.
+- Đưa dữ liệu cũ về theo cấu hình của chủ (xoá kỳ đã chốt, khoản mẫu, lương riêng), rồi chốt lại:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\reset-demo-payroll-to-brand-rules.ps1           # xem
+powershell -ExecutionPolicy Bypass -File scripts\reset-demo-payroll-to-brand-rules.ps1 -Apply    # làm thật
+powershell -ExecutionPolicy Bypass -File scripts\seed-payroll-months.ps1 -Months "2026-07,2026-08,2026-09,2026-10" -Pay
+```
+
+## Chạy trên Railway (chưa thử)
+
+Hai script ghi chấm công thẳng vào DB, nên cần chuỗi kết nối Postgres của DB workforce (Railway → service Postgres → Connect → URL công khai). Cần `psql` hoặc Docker trên máy chạy.
+
+```powershell
+$db = "postgresql://USER:PASS@HOST:PORT/DB_WORKFORCE"
+$api = "https://gateway-production-1cc8bc43.up.railway.app/api/v1"
+powershell -ExecutionPolicy Bypass -File scripts\seed-payroll-months.ps1 -Api $api -DatabaseUrl $db -Months "2026-10" -Pay
+```
+
+- Tài khoản demo (`owner@demo.local`, `manager@demo.local`, mật khẩu `Demo@12345`) phải tồn tại trên Railway; nếu khác thì dùng `-Owner` / `-Password`.
+- `reset-demo-payroll-to-brand-rules.ps1 -DatabaseUrl ...` **xoá** kỳ lương, khoản điều chỉnh mẫu và lương riêng của nhân viên: chỉ chạy trên DB demo, không chạy trên dữ liệu thật. Script hỏi gõ `DA XOA` trước khi xoá.
+- Không dán chuỗi kết nối hay khoá vào file được commit.
