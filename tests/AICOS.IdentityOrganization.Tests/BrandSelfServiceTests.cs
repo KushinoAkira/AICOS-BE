@@ -194,6 +194,33 @@ public sealed class BrandSelfServiceTests : IDisposable
         free.StatusCode.Should().Be(HttpStatusCode.Accepted);
     }
 
+    [Fact]
+    public async Task An_unverified_account_left_behind_by_an_unfinished_sign_up_does_not_block_the_brand_registration()
+    {
+        var left = await _anonymous.PostAsJsonAsync($"{Base}/auth/register", new { fullName = "Chủ", email = "owner@cafesaigon.vn", password = Password, confirmPassword = Password }, Json);
+        left.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        var tenant = await RegisterOkAsync();
+
+        tenant.Code.Should().Be("cafe-sai-gon");
+        using var scope = _factory.Services.CreateScope();
+        var users = await scope.ServiceProvider.GetRequiredService<IdentityOrganizationDbContext>().Users.IgnoreQueryFilters().Where(u => u.Email == "owner@cafesaigon.vn").ToListAsync();
+        users.Should().ContainSingle().Which.TenantId.Should().Be(tenant.Id);
+    }
+
+    [Fact]
+    public async Task A_refused_registration_leaves_neither_a_brand_nor_an_account_behind()
+    {
+        await RegisterOkAsync();
+
+        var refused = await RegisterAsync(Registration("cafe-sai-gon", "second@example.com"));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var scope = _factory.Services.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<IdentityOrganizationDbContext>().Users.IgnoreQueryFilters().AnyAsync(u => u.Email == "second@example.com")).Should().BeFalse();
+        (await RegisterAsync(Registration("quan-moi", "second@example.com"))).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
     // ------------------------------------------------------------------ the decision of the super admin
     [Fact]
     public async Task The_super_admin_sees_the_pending_registrations_and_approves_one()

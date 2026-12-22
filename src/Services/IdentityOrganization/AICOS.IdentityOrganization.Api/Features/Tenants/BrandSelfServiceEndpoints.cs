@@ -149,13 +149,19 @@ public static partial class BrandSelfServiceEndpoints
             throw new ConflictException($"Mã thương hiệu '{code}' đã được sử dụng.", "tenant.duplicate_code");
         }
 
-        await AccountRules.EnsureUniqueAsync(db, r.Email!, username: null, excludeUserId: null, ct);
+        var orphan = await FindOrphanAsync(db, User.NormalizeLogin(r.Email!), ct);
+        await AccountRules.EnsureUniqueAsync(db, r.Email!, username: null, excludeUserId: orphan?.Id, ct);
         await SignUpEndpoints.ConsumeCodeAsync(db, auth.Value, clock.GetUtcNow().UtcDateTime, User.NormalizeLogin(r.Email!), OtpPurposes.BrandRegistration, r.VerificationCode!, ct);
 
         var tenant = Tenant.Register(r.BrandName!, code, r.Description);
         tenant.RequestPlan(r.PlanId, paymentReference);
         var owner = new User(r.OwnerFullName!, r.Email!, username: null, r.Phone, AicosRoles.BrandAdmin, branchId: null, tenant.Id);
         owner.SetPassword(passwords.Hash(owner, r.Password!), mustChangePassword: false);
+        if (orphan is not null)
+        {
+            db.Users.Remove(orphan);   // an account that was never verified and has no brand: replaced in the same save, so the email is not stuck
+        }
+
         db.Tenants.Add(tenant);
         db.Users.Add(owner);
         audit.Record(AuditScope.Platform, tenant.Id, "tenant.registered", "Tenant", tenant.Id, after: AuditSnapshots.Of(tenant));
@@ -166,6 +172,10 @@ public static partial class BrandSelfServiceEndpoints
         return Results.Created($"/api/v1/identity/public/brands/{code}", new RegisterBrandResponse(
             tenant.Id, tenant.Code, tenant.Status, payLater ? SavedMessage : "Registration received. You can sign in once the platform team approves it and confirms the payment."));
     }
+
+    /// <summary>An account left behind by an unfinished sign-up: never verified, belongs to no brand. Its email can be used again.</summary>
+    private static Task<User?> FindOrphanAsync(IdentityOrganizationDbContext db, string address, CancellationToken ct) =>
+        db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == address && u.DeletedAtUtc == null && u.TenantId == null && u.Status == UserStatus.PendingVerification, ct);
 
     private const string SavedMessage = "Registration saved. Pay the plan fee to finish; you can sign in once the platform team approves it.";
 
@@ -203,8 +213,9 @@ public static partial class BrandSelfServiceEndpoints
         }
         if (owner is not null)
         {
-            var resumable = owner.DeletedAtUtc is null && owner.TenantId is not null
-                && await db.Tenants.AnyAsync(t => t.Id == owner.TenantId && t.Status == TenantStatus.Pending && t.PaymentClaimReference == null && t.RequestedPlanId != null, ct);
+            var orphaned = owner.DeletedAtUtc is null && owner.TenantId is null && owner.Status == UserStatus.PendingVerification;
+            var resumable = orphaned || (owner.DeletedAtUtc is null && owner.TenantId is not null
+                && await db.Tenants.AnyAsync(t => t.Id == owner.TenantId && t.Status == TenantStatus.Pending && t.PaymentClaimReference == null && t.RequestedPlanId != null, ct));
             if (!resumable)
             {
                 throw new ConflictException($"Email '{address}' đã được đăng ký.", "user.duplicate_email");
