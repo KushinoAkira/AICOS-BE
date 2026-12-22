@@ -198,7 +198,7 @@ public static class TenantSubscriptionEndpoints
 
         var query = from s in db.TenantSubscriptions.AsNoTracking()
                     join t in db.Tenants.AsNoTracking() on s.TenantId equals t.Id
-                    where s.Status == SubscriptionStatus.Active
+                    where s.Status == SubscriptionStatus.Active && t.Status != TenantStatus.Deleted
                     select new { Sub = s, Tenant = t };
 
         if (paymentStatus is not null)

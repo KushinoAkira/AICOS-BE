@@ -17,6 +17,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddAicosServiceDefaults(CustomerEngagementService.Info);
 builder.AddAicosPostgres<CustomerEngagementDbContext>(CustomerEngagementService.Info);
 builder.AddAicosEventBus();
+builder.Services.AddTenantPurge<CustomerEngagementDbContext>();   // Identity: a brand was deleted
 builder.Services.AddAicosEmail(builder.Configuration);
 
 builder.Services.Configure<LoyaltyOptions>(builder.Configuration.GetSection("Loyalty"));

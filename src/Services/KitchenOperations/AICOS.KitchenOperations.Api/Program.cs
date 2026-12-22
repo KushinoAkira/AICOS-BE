@@ -20,6 +20,7 @@ if (OrderCancellationMachineAuth.GuardEnabled(builder.Configuration)) _ = OrderC
 builder.AddAicosServiceDefaults(KitchenOperationsService.Info);
 builder.AddAicosPostgres<KitchenOperationsDbContext>(KitchenOperationsService.Info);
 builder.AddAicosEventBus();
+builder.Services.AddTenantPurge<KitchenOperationsDbContext>();   // Identity: a brand was deleted
 builder.Services.AddAicosBranchDirectory(builder.Configuration);   // asks Identity whether a branch belongs to the brand
 
 // Real-time screens for the bar and the cashiers (NFR-22). Several instances would need a Redis backplane for SignalR.
