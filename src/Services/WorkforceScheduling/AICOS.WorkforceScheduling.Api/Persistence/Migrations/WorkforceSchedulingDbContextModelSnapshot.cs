@@ -744,6 +744,10 @@ namespace AICOS.WorkforceScheduling.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("period_id");
 
+                    b.Property<DateTime?>("ReceivedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at_utc");
+
                     b.Property<double>("RegularHours")
                         .HasColumnType("double precision")
                         .HasColumnName("regular_hours");

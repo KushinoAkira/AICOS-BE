@@ -123,6 +123,18 @@ public sealed class PayrollPeriod : AuditableEntity<Guid>, IBranchScoped
         RefreshStatus();
     }
 
+    /// <summary>The employee confirms the money arrived. Only after the payer recorded the payment, once.</summary>
+    public void ConfirmReceived(Guid employeeId, DateTime now)
+    {
+        if (Status == PayrollPeriodStatus.Reopened)
+        {
+            throw new ConflictException("The payroll period was reopened; there is nothing to confirm.", "payroll.period_reopened");
+        }
+
+        var line = _lines.FirstOrDefault(l => l.EmployeeId == employeeId) ?? throw new NotFoundException("Payroll line of employee", employeeId);
+        line.ConfirmReceived(now);
+    }
+
     /// <summary>Undoes the period so its days can be corrected. Refused once anyone was paid: that money has already left the shop.</summary>
     public void Reopen(string reason, Guid? by, DateTime now)
     {
@@ -263,8 +275,28 @@ public sealed class PayrollPeriodLine : Entity<Guid>
 
     public bool IsPaid => PaidAtUtc is not null;
 
+    /// <summary>When the employee confirmed the money arrived; null until then. <see cref="PaidAtUtc"/> is the payer's side (the transfer or cash handover).</summary>
+    public DateTime? ReceivedAtUtc { get; private set; }
+
+    public bool IsReceived => ReceivedAtUtc is not null;
+
     /// <summary>Nothing more to do: paid, or there was nothing to pay.</summary>
     public bool IsSettled => IsPaid || NetPay <= 0;
+
+    internal void ConfirmReceived(DateTime now)
+    {
+        if (!IsPaid)
+        {
+            throw new BusinessRuleException("payroll.not_paid_yet", "The payer has not confirmed the transfer yet, so there is nothing to confirm.");
+        }
+
+        if (IsReceived)
+        {
+            throw new ConflictException("You already confirmed receiving this pay.", "payroll.already_received");
+        }
+
+        ReceivedAtUtc = now;
+    }
 
     internal void MarkPaid(PayoutMethod method, string? reference, Guid? by, DateTime now)
     {

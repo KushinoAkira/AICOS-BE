@@ -30,12 +30,13 @@ public sealed record PayrollPeriodLineResponse(
     Guid EmployeeId, string EmployeeName, ContractType ContractType, int WorkedDays, double RegularHours, double OvertimeHours, double ReplacementHours,
     decimal BasePay, decimal OvertimePay, decimal ReplacementPay, decimal Adjustments, decimal GrossPay, decimal NetPay,
     string? BankName, string? BankAccountNumber, string? BankAccountName, bool IsPaid, DateTime? PaidAtUtc, PayoutMethod? PayoutMethod, string? PayoutReference,
-    int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal InsuranceDeduction = 0, decimal Penalty = 0, decimal Advance = 0)
+    int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal InsuranceDeduction = 0, decimal Penalty = 0, decimal Advance = 0,
+    DateTime? ReceivedAtUtc = null)
 {
     public static PayrollPeriodLineResponse From(PayrollPeriodLine l) => new(
         l.EmployeeId, l.EmployeeName, l.ContractType, l.WorkedDays, l.RegularHours, l.OvertimeHours, l.ReplacementHours, l.BasePay, l.OvertimePay, l.ReplacementPay,
         l.Adjustments, l.GrossPay, l.NetPay, l.BankName, l.BankAccountNumber, l.BankAccountName, l.IsPaid, l.PaidAtUtc, l.PayoutMethod, l.PayoutReference,
-        l.PaidDays, l.PaidLeaveDays, l.Allowance, l.Bonus, l.InsuranceDeduction, l.Penalty, l.Advance);
+        l.PaidDays, l.PaidLeaveDays, l.Allowance, l.Bonus, l.InsuranceDeduction, l.Penalty, l.Advance, l.ReceivedAtUtc);
 }
 
 public sealed record PayrollPeriodResponse(
@@ -73,7 +74,7 @@ public sealed record PayslipResponse(
     double ReplacementHours, decimal BasePay, decimal OvertimePay, decimal ReplacementPay, decimal Adjustments, decimal GrossPay, decimal NetPay,
     string? BankName, string? BankAccountHint, bool IsPaid, DateTime? PaidAtUtc, PayoutMethod? PayoutMethod, string? PayoutReference,
     int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal InsuranceDeduction = 0, decimal Penalty = 0, decimal Advance = 0,
-    string? PaidByName = null, ContractType ContractType = ContractType.FullTime);
+    string? PaidByName = null, ContractType ContractType = ContractType.FullTime, DateTime? ReceivedAtUtc = null);
 
 /// <summary>
 /// Paying staff after the payroll summary: finalize a period (the figures freeze and its days lock), record who was paid and how, reopen a
@@ -93,6 +94,7 @@ public static class PayrollPeriodEndpoints
         periods.MapGet("/{id:guid}/bank-transfer", BankTransferAsync).RequireAuthorization(AicosPolicies.Management);
 
         api.MapGet("/payroll/payslips/mine", MyPayslipsAsync).WithTags("Payroll periods").RequireAuthorization(AicosPolicies.Staff);
+        api.MapPost("/payroll/payslips/{periodId:guid}/received", ConfirmReceivedAsync).WithTags("Payroll periods").RequireAuthorization(AicosPolicies.Staff);
 
         var accounts = api.MapGroup("/employees").WithTags("Employees");
         accounts.MapPut("/me/bank-account", SetMyBankAccountAsync).RequireAuthorization(AicosPolicies.Staff);
@@ -266,7 +268,27 @@ public static class PayrollPeriodEndpoints
             x.Line.BankAccountNumber is { Length: >= 4 } number ? $"••••{number[^4..]}" : null, x.Line.IsPaid, x.Line.PaidAtUtc, x.Line.PayoutMethod,
             x.Line.PayoutReference, x.Line.PaidDays, x.Line.PaidLeaveDays, x.Line.Allowance, x.Line.Bonus, x.Line.InsuranceDeduction, x.Line.Penalty, x.Line.Advance,
             x.Line.PaidBy is { } payerId && payerNames.TryGetValue(payerId, out var payerName) ? payerName : null,
-            x.Line.ContractType)).ToList();
+            x.Line.ContractType, x.Line.ReceivedAtUtc)).ToList();
+    }
+
+    /// <summary>The employee confirms the money of one period arrived. Their own line only, and only after the payer recorded the payment.</summary>
+    private static async Task<IResult> ConfirmReceivedAsync(
+        Guid periodId, WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, IEventBus bus, ILoggerFactory loggers, CancellationToken ct)
+    {
+        var me = await EmployeeLookup.CurrentAsync(db, user, ct);
+        var tenantId = TenantScope.Require(user);
+        var period = await db.PayrollPeriods.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == periodId && p.TenantId == tenantId, ct)
+            ?? throw new NotFoundException("Payroll period", periodId);
+        if (period.Lines.All(l => l.EmployeeId != me.Id))
+        {
+            throw new NotFoundException("Payroll period", periodId);
+        }
+
+        var before = Snapshot(period);
+        period.ConfirmReceived(me.Id, shop.UtcNow);
+        await db.SaveChangesAsync(ct);
+        await Audit(bus, user, loggers, tenantId, "payroll_period.received", period, before);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> SetMyBankAccountAsync(BankAccountRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
