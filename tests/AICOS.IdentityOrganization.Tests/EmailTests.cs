@@ -157,6 +157,85 @@ public sealed class EmailTests
         await act.Should().ThrowAsync<HttpRequestException>();
     }
 
+    [Fact]
+    public void With_the_gmail_api_provider_and_all_credentials_mails_go_through_the_gmail_api()
+    {
+        using var ready = Services(new()
+        {
+            ["Email:Provider"] = "GmailApi", ["Email:FromAddress"] = "no-reply@example.com",
+            ["Email:Gmail:ClientId"] = "id", ["Email:Gmail:ClientSecret"] = "secret", ["Email:Gmail:RefreshToken"] = "refresh",
+        });
+        using var noToken = Services(new() { ["Email:Provider"] = "GmailApi", ["Email:FromAddress"] = "no-reply@example.com", ["Email:Gmail:ClientId"] = "id", ["Email:Gmail:ClientSecret"] = "secret" });
+
+        ready.GetRequiredService<IEmailSender>().Should().BeOfType<GmailApiEmailSender>();
+        noToken.GetRequiredService<IEmailSender>().Should().BeOfType<LoggingEmailSender>();
+    }
+
+    [Fact]
+    public async Task The_gmail_sender_refreshes_the_token_once_and_sends_a_base64url_mime_message()
+    {
+        var handler = new GmailHandler(sendStatuses: [HttpStatusCode.OK]);
+        var sender = NewGmail(handler);
+
+        await sender.SendAsync(new EmailMessage("a@example.com", "Chủ đề", "Mã 123456", "<b>Mã 123456</b>"), CancellationToken.None);
+        await sender.SendAsync(new EmailMessage("b@example.com", "Chủ đề", "Mã 654321"), CancellationToken.None);   // token is cached
+
+        handler.TokenCalls.Should().Be(1);
+        handler.SendBodies.Should().HaveCount(2);
+        var raw = System.Text.Json.JsonDocument.Parse(handler.SendBodies[0]).RootElement.GetProperty("raw").GetString()!;
+        raw.Should().NotContainAny("+", "/", "=");
+        var mime = Encoding.UTF8.GetString(Convert.FromBase64String(raw.Replace('-', '+').Replace('_', '/') + new string('=', (4 - raw.Length % 4) % 4)));
+        mime.Should().Contain("a@example.com").And.Contain("no-reply@example.com").And.Contain("multipart/alternative");
+        handler.AuthHeaders[0].Should().Be("Bearer token-1");
+    }
+
+    [Fact]
+    public async Task The_gmail_sender_retries_once_with_a_new_token_after_a_401_and_throws_when_the_api_still_refuses()
+    {
+        var retry = new GmailHandler(sendStatuses: [HttpStatusCode.Unauthorized, HttpStatusCode.OK]);
+        await NewGmail(retry).SendAsync(new EmailMessage("a@example.com", "s", "b"), CancellationToken.None);
+        retry.TokenCalls.Should().Be(2);
+        retry.AuthHeaders.Should().Equal("Bearer token-1", "Bearer token-2");
+
+        var refused = new GmailHandler(sendStatuses: [HttpStatusCode.Forbidden]);
+        var act = () => NewGmail(refused).SendAsync(new EmailMessage("a@example.com", "s", "b"), CancellationToken.None);
+        await act.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    private static GmailApiEmailSender NewGmail(GmailHandler handler)
+    {
+        var options = Options.Create(new EmailOptions
+        {
+            FromAddress = "no-reply@example.com", FromName = "AICOS", Provider = "GmailApi",
+            Gmail = new GmailOptions { ClientId = "id", ClientSecret = "secret", RefreshToken = "refresh", TokenEndpoint = "https://token.test/token", SendEndpoint = "https://gmail.test/send" },
+        });
+        return new GmailApiEmailSender(new HttpClient(handler), options, NullLogger<GmailApiEmailSender>.Instance);
+    }
+
+    private sealed class GmailHandler(HttpStatusCode[] sendStatuses) : HttpMessageHandler
+    {
+        private int sends;
+
+        public int TokenCalls { get; private set; }
+
+        public List<string> SendBodies { get; } = [];
+
+        public List<string> AuthHeaders { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.Host == "token.test")
+            {
+                TokenCalls++;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"access_token\":\"token-{TokenCalls}\",\"expires_in\":3600}}") };
+            }
+
+            SendBodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            AuthHeaders.Add(request.Headers.Authorization!.ToString());
+            return new HttpResponseMessage(sendStatuses[Math.Min(sends++, sendStatuses.Length - 1)]);
+        }
+    }
+
     private sealed class RecordingHandler(HttpStatusCode status) : HttpMessageHandler
     {
         public HttpRequestMessage? Request { get; private set; }
