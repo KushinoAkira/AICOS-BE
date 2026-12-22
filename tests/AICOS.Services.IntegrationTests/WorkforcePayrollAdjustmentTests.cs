@@ -36,7 +36,7 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
     // ------------------------------------------------------------------ full-time overtime
     [Fact]
-    public async Task A_full_time_day_longer_than_eight_hours_earns_overtime_at_the_hourly_equivalent_of_the_day_rate()
+    public async Task A_full_time_day_longer_than_eight_hours_is_still_one_day_rate_without_overtime()
     {
         var shift = await NewShiftAsync("Dài", "07:00", "17:00");
         var (user, employee) = await NewEmployeeAsync("An Toàn Thời Gian", AicosRoles.Barista, "FullTime");
@@ -47,11 +47,11 @@ public sealed class WorkforcePayrollAdjustmentTests : WorkforceTestBase
 
         var line = Line(await SummaryAsync(), "An Toàn Thời Gian");
 
-        line.GetProperty("regularHours").GetDouble().Should().Be(8);
-        line.GetProperty("overtimeHours").GetDouble().Should().Be(2);
+        line.GetProperty("regularHours").GetDouble().Should().Be(10);
+        line.GetProperty("overtimeHours").GetDouble().Should().Be(0);
         line.GetProperty("basePay").GetDecimal().Should().Be(300_000);
-        line.GetProperty("overtimePay").GetDecimal().Should().Be(112_500);        // 2 h x (300,000 / 8) x 1.5
-        line.GetProperty("totalPay").GetDecimal().Should().Be(412_500);
+        line.GetProperty("overtimePay").GetDecimal().Should().Be(0);
+        line.GetProperty("totalPay").GetDecimal().Should().Be(300_000);
     }
 
     // ------------------------------------------------------------------ adjustments

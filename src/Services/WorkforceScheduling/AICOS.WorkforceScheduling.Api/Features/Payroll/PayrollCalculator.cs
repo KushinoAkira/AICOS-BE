@@ -44,9 +44,8 @@ public sealed record PayrollLine(
 /// <summary>
 /// Pay calculation (BR-53), a pure function of the pay rules, the employee's own rates and the approved attendance records (BR-54).
 /// Full-time with a base salary: base / standard working days x paid days (attendance days plus paid leave days, at most the standard days);
-/// without one, the day rate of the pay rules per working day. Overtime is the hours beyond the daily threshold, at the hourly equivalent
-/// of the pay x the multiplier (a Sunday has its own multiplier). Part-time: hours x hourly rate. Every approved replacement hour earns the
-/// replacement rate, whatever the contract (BR-52). Insurance is a share of the base salary of a full-time employee. Unreviewed records
+/// without one, the day rate of the pay rules per working day, whatever the hours of that day. Part-time: hours x hourly rate. There is no
+/// overtime and no insurance deduction. Every approved replacement hour earns the replacement rate, whatever the contract (BR-52). Unreviewed records
 /// are not paid and are counted.
 /// </summary>
 public static class PayrollCalculator
@@ -71,22 +70,11 @@ public static class PayrollCalculator
             paidDays = Math.Min(paidDays, standardDays);
         }
 
-        // The hourly pay overtime is paid on, and the multiplier of each day.
-        var hourly = fullTime
-            ? salary is not null ? salary.Value / standardDays / 8m : rules.FullTimeDayRate / rules.OvertimeAfterHours
-            : employee.HourlyRate is > 0 ? employee.HourlyRate.Value : rules.PartTimeHourRate;
-
-        // Hours beyond the daily threshold are overtime for everyone (BR-53, "applicable overtime requirements").
-        var threshold = (double)rules.OvertimeAfterHours;
-        double regular = 0, overtime = 0;
+        // The hourly rate of a part-time employee: their own, else the brand's. Overtime is not paid: every worked hour counts at the normal rate.
+        var hourly = employee.HourlyRate is > 0 ? employee.HourlyRate.Value : rules.PartTimeHourRate;
+        var regular = regularByDate.Values.Sum();
+        double overtime = 0;
         decimal overtimePay = 0;
-        foreach (var (date, hours) in regularByDate)
-        {
-            regular += Math.Min(hours, threshold);
-            var extra = Math.Max(0, hours - threshold);
-            overtime += extra;
-            overtimePay += (decimal)extra * hourly * (date.DayOfWeek == DayOfWeek.Sunday ? rules.SundayOvertimeMultiplier : rules.OvertimeMultiplier);
-        }
 
         var basePay = fullTime
             ? salary is not null ? salary.Value * paidDays / standardDays : paidDays * rules.FullTimeDayRate
@@ -94,7 +82,6 @@ public static class PayrollCalculator
 
         var replacementPay = (decimal)replacementHours * rules.ReplacementHourRate;
         basePay = Money(basePay);
-        overtimePay = Money(overtimePay);
         replacementPay = Money(replacementPay);
 
         var items = adjustmentItems ?? LegacyAdjustment(adjustments);
@@ -117,7 +104,7 @@ public static class PayrollCalculator
             ? rules.AllowanceProrated ? Money(rules.FullTimeAllowance * paidDays / standardDays) : rules.FullTimeAllowance
             : 0;
         var allowance = allowanceAdj + fixedAllowance;
-        var insurance = salary is not null && paidDays > 0 && rules.InsuranceEnabled ? Money(salary.Value * rules.InsuranceRate) : 0;
+        decimal insurance = 0;   // no insurance deduction: the pay rules no longer configure one
 
         var income = basePay + overtimePay + replacementPay + allowance + bonus;
         var deductions = insurance + penalty + advance;
