@@ -13,7 +13,7 @@ public sealed class WorkforcePayrollPeriodTests : WorkforceTestBase
 
     public WorkforcePayrollPeriodTests()
     {
-        Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 30_000, replacementHourRate = 45_000, overtimeAfterHours = 8, overtimeMultiplier = 1.5 })
+        Admin.Put($"{Api}/pay-rules", new { fullTimeDayRate = 300_000, partTimeHourRate = 30_000, replacementHourRate = 45_000 })
             .ShouldBe(200).GetAwaiter().GetResult();
     }
 
@@ -143,7 +143,7 @@ public sealed class WorkforcePayrollPeriodTests : WorkforceTestBase
     {
         var (_, employee, _) = await WorkedAsync("An");
         SetLocal(Monday.AddDays(1), 8);
-        await Manager.PostOk(Adjustments, new { employeeId = employee, workDate = D(Monday), amount = -500_000, reason = "Làm hỏng máy" });
+        await Manager.PostOk(Adjustments, new { employeeId = employee, workDate = D(Monday), amount = -500_000, reason = "Ứng lương", category = "Advance" });
         await ApproveWeekAsync();
 
         var period = await FinalizeAsync();

@@ -12,7 +12,7 @@
           moi thang 1 ngay nghi phep co luong.
         - PartTime: ~5 ngay/tuan, ca 5.5 gio, moi ngay 1 ca, khong lam hai ca lien nhau (khong tang ca), thinh thoang vang mat.
         - Gio vao/ra lech vai phut. Tat ca da duyet (Approved). Ca mau co ghi chu "seed-payroll".
-   5. Nghi phep co luong (FullTime), thuong / phat / ung luong, bang API bang tai khoan QUAN LY chi nhanh.
+   5. Nghi phep co luong (FullTime), thuong / ung luong, bang API bang tai khoan QUAN LY chi nhanh.
    6. Chot ky luong tung chi nhanh bang tai khoan QUAN LY (Chu quan KHONG chot duoc luong nhan vien).
    7. -Pay: ghi nhan da tra (chuyen khoan cho nguoi co tai khoan, tien mat cho nguoi con lai).
    8. Luong QUAN LY: Chu quan dat luong thang cho tung quan ly, chot ky luong quan ly, ghi nhan chuyen khoan (-Pay).
@@ -33,7 +33,7 @@ param(
   [switch]$Undo,
   [switch]$FixExisting,
   [switch]$SetDefaultRules,
-  [switch]$WithAdjustments,   # them thuong/phat/ung luong/phu cap mau (mac dinh KHONG them)
+  [switch]$WithAdjustments,   # them thuong/ung luong/phu cap mau (mac dinh KHONG them)
   [decimal]$FullTimeSalary = 0,   # 0 = khong dat luong co ban rieng, tinh theo cau hinh luong cua chu
   [decimal]$ManagerSalary = 12000000,
   [string]$Api = "http://localhost:8080/api/v1",
@@ -175,17 +175,17 @@ $rules = Call GET "$Api/workforce/pay-rules" -Token $O
 if (Failed $rules) { throw $rules.__detail }
 if (-not $rules.isConfigured -or $SetDefaultRules) {
   $rules = Call PUT "$Api/workforce/pay-rules" @{
-    fullTimeDayRate = 300000; partTimeHourRate = 25000; replacementHourRate = 30000; overtimeAfterHours = 8; overtimeMultiplier = 1.5
-    standardWorkingDays = 26; sundayOvertimeMultiplier = 2.0; insuranceEnabled = $true; insuranceRate = 0.105; fullTimeAllowance = 500000; allowanceProrated = $false
+    fullTimeDayRate = 300000; partTimeHourRate = 25000; replacementHourRate = 30000
+    standardWorkingDays = 26; fullTimeAllowance = 500000; allowanceProrated = $false
   } $O
   if (Failed $rules) { throw $rules.__detail }
   Say "  Da dat quy tac mac dinh (brand chua cau hinh hoac dung -SetDefaultRules)." Green
 }
-if ($null -eq $rules.standardWorkingDays -or $null -eq $rules.sundayOvertimeMultiplier) {
-  throw "BE workforce dang chay la ban CU (chua co luong co ban / bao hiem / phu cap, PR #84). Chay: git checkout main; git pull; docker compose build workforce; docker compose up -d workforce  roi chay lai script."
+if ($null -eq $rules.standardWorkingDays) {
+  throw "BE workforce dang chay la ban CU (chua co luong co ban / phu cap). Chay: git checkout main; git pull; docker compose build workforce; docker compose up -d workforce  roi chay lai script."
 }
 Say ("  FullTime {0}/ngay (khi chua co luong co ban) | PartTime {1}/gio | Thay ca {2}/gio" -f (Money $rules.fullTimeDayRate), (Money $rules.partTimeHourRate), (Money $rules.replacementHourRate)) White
-Say ("  Tang ca sau {0} gio/ngay x{1} (Chu nhat x{2}) | Ngay cong chuan {3} | BH {4}% | Phu cap FT {5}" -f $rules.overtimeAfterHours, $rules.overtimeMultiplier, $rules.sundayOvertimeMultiplier, $rules.standardWorkingDays, ([double]$rules.insuranceRate * 100), (Money $rules.fullTimeAllowance)) White
+Say ("  Ngay cong chuan {0} | Phu cap FT {1}" -f $rules.standardWorkingDays, (Money $rules.fullTimeAllowance)) White
 
 # ------------------------------------------------------------------ 2) nhan vien
 Say "== Nhan vien (luong co ban, tai khoan ngan hang)" Cyan
@@ -333,7 +333,6 @@ ORDER BY e.id, abs(hashtext(e.id::text || d::text)::bigint);
     if ($first.AddDays(14) -gt $cut) { $mid = $cutoff }
     $plan = @(
       @{ i = 0; cat = "Bonus"; amt = 200000; why = "thuong chuyen can"; date = $cutoff },
-      @{ i = 1; cat = "Penalty"; amt = -50000; why = "di tre"; date = $mid },
       @{ i = 2; cat = "Advance"; amt = -500000; why = "ung luong"; date = $mid },
       @{ i = 0; cat = "Allowance"; amt = 100000; why = "phu cap xang xe"; date = $cutoff }
     )

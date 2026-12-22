@@ -17,8 +17,8 @@ public static class ExcelExport
         var sheet = workbook.AddWorksheet("Payroll");
         string[] headers =
         [
-            "Employee", "Contract", "Worked days", "Paid leave days", "Paid days", "Regular hours", "Overtime hours", "Replacement hours", "Absences", "Unreviewed records",
-            "Base pay", "Overtime pay", "Replacement pay", "Allowance", "Bonus", "Insurance deduction", "Penalty", "Advance", "Adjustments", "Total income", "Total deductions", "Total pay",
+            "Employee", "Contract", "Worked days", "Paid leave days", "Paid days", "Regular hours", "Replacement hours", "Absences", "Unreviewed records",
+            "Base pay", "Replacement pay", "Allowance", "Bonus", "Attendance bonus", "Advance", "Adjustments", "Total income", "Total deductions", "Total pay",
         ];
         Header(sheet, headers);
         sheet.Column(1).Width = 28;
@@ -32,40 +32,35 @@ public static class ExcelExport
             Number(sheet, row, 4, l.PaidLeaveDays);
             Number(sheet, row, 5, l.PaidDays);
             Number(sheet, row, 6, (decimal)l.RegularHours);
-            Number(sheet, row, 7, (decimal)l.OvertimeHours);
-            Number(sheet, row, 8, (decimal)l.ReplacementHours);
-            Number(sheet, row, 9, l.Absences);
-            Number(sheet, row, 10, l.UnreviewedRecords);
-            Money(sheet, row, 11, l.BasePay);
-            Money(sheet, row, 12, l.OvertimePay);
-            Money(sheet, row, 13, l.ReplacementPay);
-            Money(sheet, row, 14, l.Allowance);
-            Money(sheet, row, 15, l.Bonus);
-            Money(sheet, row, 16, l.InsuranceDeduction);
-            Money(sheet, row, 17, l.Penalty);
-            Money(sheet, row, 18, l.Advance);
-            Money(sheet, row, 19, l.Adjustments);
-            Money(sheet, row, 20, l.TotalIncome);
-            Money(sheet, row, 21, l.TotalDeductions);
-            Money(sheet, row, 22, l.TotalPay);
+            Number(sheet, row, 7, (decimal)l.ReplacementHours);
+            Number(sheet, row, 8, l.Absences);
+            Number(sheet, row, 9, l.UnreviewedRecords);
+            Money(sheet, row, 10, l.BasePay);
+            Money(sheet, row, 11, l.ReplacementPay);
+            Money(sheet, row, 12, l.Allowance);
+            Money(sheet, row, 13, l.Bonus);
+            Money(sheet, row, 14, l.AttendanceBonus);
+            Money(sheet, row, 15, l.Advance);
+            Money(sheet, row, 16, l.Adjustments);
+            Money(sheet, row, 17, l.TotalIncome);
+            Money(sheet, row, 18, l.TotalDeductions);
+            Money(sheet, row, 19, l.TotalPay);
             row++;
         }
 
         var t = summary.Totals;
         Text(sheet, row, 1, "TOTAL");
-        Number(sheet, row, 10, t.UnreviewedRecords);
-        Money(sheet, row, 11, t.BasePay);
-        Money(sheet, row, 12, t.OvertimePay);
-        Money(sheet, row, 13, t.ReplacementPay);
-        Money(sheet, row, 14, t.Allowance);
-        Money(sheet, row, 15, t.Bonus);
-        Money(sheet, row, 16, t.InsuranceDeduction);
-        Money(sheet, row, 17, t.Penalty);
-        Money(sheet, row, 18, t.Advance);
-        Money(sheet, row, 19, t.Adjustments);
-        Money(sheet, row, 20, t.TotalIncome);
-        Money(sheet, row, 21, t.TotalDeductions);
-        Money(sheet, row, 22, t.TotalPay);
+        Number(sheet, row, 9, t.UnreviewedRecords);
+        Money(sheet, row, 10, t.BasePay);
+        Money(sheet, row, 11, t.ReplacementPay);
+        Money(sheet, row, 12, t.Allowance);
+        Money(sheet, row, 13, t.Bonus);
+        Money(sheet, row, 14, t.AttendanceBonus);
+        Money(sheet, row, 15, t.Advance);
+        Money(sheet, row, 16, t.Adjustments);
+        Money(sheet, row, 17, t.TotalIncome);
+        Money(sheet, row, 18, t.TotalDeductions);
+        Money(sheet, row, 19, t.TotalPay);
         sheet.Row(row).Style.Font.Bold = true;
 
         sheet.SheetView.FreezeRows(1);

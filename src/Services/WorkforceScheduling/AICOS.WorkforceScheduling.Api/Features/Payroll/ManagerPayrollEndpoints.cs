@@ -159,7 +159,7 @@ public static class ManagerPayrollEndpoints
         {
             var salary = m.MonthlySalary!.Value;
             var adjustment = extra.GetValueOrDefault(m.Id);
-            period.AddLine(new PayrollPeriodLine(period.Id, m, 0, 0, 0, 0, salary, 0, 0, adjustment, salary + adjustment));
+            period.AddLine(new PayrollPeriodLine(period.Id, m, 0, 0, 0, salary, 0, adjustment, salary + adjustment));
         }
 
         db.PayrollPeriods.Add(period);
