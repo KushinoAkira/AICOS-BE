@@ -13,6 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddAicosServiceDefaults(ReportingAnalyticsService.Info);
 builder.AddAicosPostgres<ReportingAnalyticsDbContext>(ReportingAnalyticsService.Info);
 builder.AddAicosEventBus();
+builder.Services.AddTenantPurge<ReportingAnalyticsDbContext>();   // Identity: a brand was deleted
 builder.Services.AddAicosBranchDirectory(builder.Configuration);   // branch names, and the check that a branch belongs to the brand
 builder.Services.AddSingleton<ReportClock>();
 

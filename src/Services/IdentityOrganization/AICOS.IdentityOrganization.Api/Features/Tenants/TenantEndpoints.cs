@@ -1,4 +1,6 @@
 using AICOS.BuildingBlocks.Exceptions;
+using AICOS.BuildingBlocks.Messaging;
+using AICOS.Contracts.Events;
 using AICOS.BuildingBlocks.Persistence;
 using AICOS.BuildingBlocks.Security;
 using AICOS.IdentityOrganization.Api.Domain;
@@ -12,7 +14,7 @@ namespace AICOS.IdentityOrganization.Api.Features.Tenants;
 
 /// <summary>
 /// UC-05 Manage Tenants (Brands). Routes: /api/v1/identity/tenants. SuperAdmin only.
-/// Creating a tenant also creates its first Brand Admin (FR-02). Tenants are suspended, never deleted (BR-07).
+/// Creating a tenant also creates its first Brand Admin (FR-02). A tenant is suspended to stop it, or deleted to remove it with everything it owns.
 /// </summary>
 public static class TenantEndpoints
 {
@@ -148,11 +150,11 @@ public static class TenantEndpoints
     }
 
     /// <summary>
-    /// Soft delete: the brand disappears from lists and pickers, every session of its users ends and nobody can sign in again. Its data, its code
-    /// and its history stay. Audited.
+    /// Deletes the brand for good: its accounts, sessions, branches, plan and payments go with it, and every other service is told to drop
+    /// what it keeps for the brand. The audit history stays (it is append-only). A brand removed by the older soft delete is purged the same way.
     /// </summary>
     private static async Task<IResult> DeleteAsync(
-        Guid id, string? reason, IdentityOrganizationDbContext db, AuditLogger audit, TimeProvider clock, CancellationToken ct)
+        Guid id, string? reason, IdentityOrganizationDbContext db, AuditLogger audit, IEventBus bus, CancellationToken ct)
     {
         if (reason is { Length: > Tenant.ReviewNoteMaxLength })
         {
@@ -161,12 +163,24 @@ public static class TenantEndpoints
 
         var tenant = await FindAsync(db, id, ct);
         var before = AuditSnapshots.Of(tenant);
-        var now = clock.GetUtcNow().UtcDateTime;
-        tenant.SoftDelete(reason, now);
-        var sessions = await db.UserSessions.Where(s => s.RevokedAtUtc == null && s.User!.TenantId == id).ToListAsync(ct);
-        sessions.ForEach(s => s.Revoke(now));
-        audit.Record(AuditScope.Platform, tenant.Id, "tenant.deleted", "Tenant", tenant.Id, before, AuditSnapshots.Of(tenant));
+
+        var users = await db.Users.Where(u => u.TenantId == id).ToListAsync(ct);
+        var emails = users.Select(u => u.Email).ToList();
+        var codes = await db.OtpCodes.Where(o => emails.Contains(o.Target)).ToListAsync(ct);
+        var subscriptions = await db.TenantSubscriptions.Where(s => s.TenantId == id).ToListAsync(ct);
+        var payments = await db.SubscriptionPayments.Where(p => p.TenantId == id).ToListAsync(ct);
+        var branches = await db.Branches.Where(b => b.TenantId == id).ToListAsync(ct);
+
+        db.OtpCodes.RemoveRange(codes);
+        db.Users.RemoveRange(users);
+        db.Branches.RemoveRange(branches);
+        db.SubscriptionPayments.RemoveRange(payments);
+        db.TenantSubscriptions.RemoveRange(subscriptions);
+        db.Tenants.Remove(tenant);
+        audit.Record(AuditScope.Platform, tenant.Id, "tenant.deleted", "Tenant", tenant.Id, before, after: new { Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim() });
         await db.SaveChangesAsync(ct);
+
+        await bus.PublishAsync(new TenantDeletedEvent(tenant.Id, tenant.Name), ct);
         return Results.NoContent();
     }
 

@@ -53,8 +53,11 @@ public static class PlatformEndpoints
         var settings = options.Value;
         var now = clock.GetUtcNow().UtcDateTime;
 
-        var tenantStatuses = await db.Tenants.AsNoTracking().GroupBy(t => t.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
-        var subs = await db.TenantSubscriptions.AsNoTracking().Where(s => s.Status == SubscriptionStatus.Active).ToListAsync(ct);
+        var tenantStatuses = await db.Tenants.AsNoTracking().Where(t => t.Status != TenantStatus.Deleted).GroupBy(t => t.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
+        var subs = await (from s in db.TenantSubscriptions.AsNoTracking()
+                          join t in db.Tenants.AsNoTracking() on s.TenantId equals t.Id
+                          where s.Status == SubscriptionStatus.Active && t.Status != TenantStatus.Deleted
+                          select s).ToListAsync(ct);
 
         var health = subs.Select(s => s.HealthAt(now, settings.RenewalNoticeDays, settings.GracePeriodDays)).ToList();
         var unpaid = subs.Where(s => s.PaymentStatus == SubscriptionPaymentStatus.Unpaid).ToList();

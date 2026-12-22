@@ -24,6 +24,7 @@ if (OrderCancellationMachineAuth.GuardEnabled(builder.Configuration)) _ = OrderC
 builder.AddAicosServiceDefaults(OrderingService.Info);
 builder.AddAicosPostgres<OrderingDbContext>(OrderingService.Info);
 builder.AddAicosEventBus();
+builder.Services.AddTenantPurge<OrderingDbContext>();   // Identity: a brand was deleted
 builder.Services.AddAicosBranchDirectory(builder.Configuration);   // asks Identity whether a branch belongs to the brand
 builder.Services.AddAicosServiceClient<IDiscountActorVerifier, DiscountActorVerifier>(builder.Configuration, "Identity");
 builder.Services.AddAicosServiceClient<IKitchenCancellationClient, KitchenCancellationClient>(builder.Configuration, "Kitchen");
