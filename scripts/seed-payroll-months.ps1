@@ -8,7 +8,7 @@
       (rieng nguoi cuoi cua moi chi nhanh de trong, dung de test tra tien mat). PartTime dung gio cong cua brand.
    3. Mau ca: neu chi nhanh chua co ca 3-7 gio (Sang/Chieu/Toi) hoac ca ~8 gio (Ca Hanh Chinh) thi tao.
    4. Cham cong (ghi thang vao DB vi API khong cho xep ca ngay da qua), theo quy tac brand:
-        - FullTime: Thu 2-7 ca hanh chinh 8 gio, khong tang ca, khong lam Chu nhat,
+        - FullTime: Thu 2-7 ca hanh chinh 8 gio, vao ra dung gio ca (tron 8 gio), khong tang ca, khong lam Chu nhat,
           moi thang 1 ngay nghi phep co luong.
         - PartTime: ~5 ngay/tuan, ca 5.5 gio, moi ngay 1 ca, khong lam hai ca lien nhau (khong tang ca), thinh thoang vang mat.
         - Gio vao/ra lech vai phut. Tat ca da duyet (Approved). Ca mau co ghi chu "seed-payroll".
@@ -291,14 +291,14 @@ rows AS (
   SELECT a.*, (a.h % 40 = 0) AS absent,
          (a.work_date + a.st) - INTERVAL '7 hours' AS start_utc,
          (a.work_date + a.et) - INTERVAL '7 hours' AS end_utc,
-         CASE WHEN a.ct = 'FullTime' THEN ((a.h / 7) % 6)::int - 5 ELSE ((a.h / 7) % 21)::int - 5 END AS out_min
+         CASE WHEN a.ct = 'FullTime' THEN 0 ELSE ((a.h / 7) % 21)::int - 5 END AS out_min
   FROM allrows a)
 INSERT INTO employee_shifts (
   id, tenant_id, branch_id, employee_id, work_shift_id, work_date, start_time, end_time, status, review_status, review_note,
   is_absent, is_replacement, check_in_at_utc, check_out_at_utc, reviewed_at_utc, created_at_utc)
 SELECT gen_random_uuid(), r.tenant_id, r.branch_id, r.id, r.ws_id, r.work_date, r.st, r.et, 'Confirmed', 'Approved', '$Tag',
        r.absent, false,
-       CASE WHEN r.absent THEN NULL ELSE r.start_utc + make_interval(mins => (r.h % 11)::int) END,
+       CASE WHEN r.absent THEN NULL ELSE r.start_utc + make_interval(mins => CASE WHEN r.ct = 'FullTime' THEN 0 ELSE (r.h % 11)::int END) END,
        CASE WHEN r.absent THEN NULL ELSE r.end_utc + make_interval(mins => r.out_min) END,
        r.end_utc + INTERVAL '1 day', r.start_utc - INTERVAL '3 days'
 FROM rows r;
