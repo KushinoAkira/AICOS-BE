@@ -8,9 +8,9 @@
       (rieng nguoi cuoi cua moi chi nhanh de trong, dung de test tra tien mat). PartTime dung gio cong cua brand.
    3. Mau ca: neu chi nhanh chua co ca 3-7 gio (Sang/Chieu/Toi) hoac ca ~8 gio (Ca Hanh Chinh) thi tao.
    4. Cham cong (ghi thang vao DB vi API khong cho xep ca ngay da qua), theo quy tac brand:
-        - FullTime: Thu 2-7 ca hanh chinh 8 gio, ~1/5 ngay o lai tang ca, Chu nhat chi lam thinh thoang (tang ca he so CN),
+        - FullTime: Thu 2-7 ca hanh chinh 8 gio, vao ra dung gio ca (tron 8 gio), khong tang ca, khong lam Chu nhat,
           moi thang 1 ngay nghi phep co luong.
-        - PartTime: ~5 ngay/tuan, ca 5.5 gio, ~1/12 ngay lam ca doi (11 gio -> co tang ca), thinh thoang vang mat.
+        - PartTime: ~5 ngay/tuan, ca 5.5 gio, moi ngay 1 ca, khong lam hai ca lien nhau (khong tang ca), thinh thoang vang mat.
         - Gio vao/ra lech vai phut. Tat ca da duyet (Approved). Ca mau co ghi chu "seed-payroll".
    5. Nghi phep co luong (FullTime), thuong / phat / ung luong, bang API bang tai khoan QUAN LY chi nhanh.
    6. Chot ky luong tung chi nhanh bang tai khoan QUAN LY (Chu quan KHONG chot duoc luong nhan vien).
@@ -33,9 +33,12 @@ param(
   [switch]$Undo,
   [switch]$FixExisting,
   [switch]$SetDefaultRules,
-  [decimal]$FullTimeSalary = 7000000,
+  [switch]$WithAdjustments,   # them thuong/phat/ung luong/phu cap mau (mac dinh KHONG them)
+  [decimal]$FullTimeSalary = 0,   # 0 = khong dat luong co ban rieng, tinh theo cau hinh luong cua chu
   [decimal]$ManagerSalary = 12000000,
   [string]$Api = "http://localhost:8080/api/v1",
+  [string]$DatabaseUrl = "",   # Railway: chuoi ket noi Postgres cua DB workforce (postgresql://user:pass@host:port/db). De trong = dung docker compose local
+
   [string]$Owner = "owner@demo.local",
   [string]$Password = "Demo@12345"
 )
@@ -57,9 +60,17 @@ function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
 function Sql([string]$sql, [switch]$Rows) {
   Push-Location $root
   try {
-    $a = @("compose", "exec", "-T", "postgres", "psql", "-U", $pgUser, "-d", $pgDb, "-v", "ON_ERROR_STOP=1")
-    if ($Rows) { $a += @("-At", "-F", "|") }
-    $out = ("SET search_path TO workforce, public;`n" + $sql) | docker @a
+    $text = "SET search_path TO workforce, public;`n" + $sql
+    if ($DatabaseUrl) {
+      $a = @("-v", "ON_ERROR_STOP=1")
+      if ($Rows) { $a += @("-At", "-F", "|") }
+      if (Get-Command psql -ErrorAction SilentlyContinue) { $out = $text | psql $DatabaseUrl @a }
+      else { $out = $text | docker run --rm -i postgres:16-alpine psql $DatabaseUrl @a }
+    } else {
+      $a = @("compose", "exec", "-T", "postgres", "psql", "-U", $pgUser, "-d", $pgDb, "-v", "ON_ERROR_STOP=1")
+      if ($Rows) { $a += @("-At", "-F", "|") }
+      $out = $text | docker @a
+    }
     if ($LASTEXITCODE -ne 0) { throw "psql loi (xem thong bao o tren)." }
     $out | Where-Object { $_ -and $_ -ne "SET" }
   } finally { Pop-Location }
@@ -184,7 +195,7 @@ foreach ($b in ($emps | Group-Object branchId)) {
   $sorted = @($b.Group | Sort-Object fullName)
   for ($i = 0; $i -lt $sorted.Count; $i++) {
     $e = $sorted[$i]
-    if ($e.contractType -eq "FullTime" -and -not ($e.baseSalary -gt 0)) {
+    if ($FullTimeSalary -gt 0 -and $e.contractType -eq "FullTime" -and -not ($e.baseSalary -gt 0)) {
       $r = Call PUT "$Api/workforce/employees/$($e.id)" @{ fullName = $e.fullName; position = $e.position; hireDate = $e.hireDate; contractType = "FullTime"; baseSalary = $FullTimeSalary; hourlyRate = $e.hourlyRate } $O
       if (Failed $r) { Say "  ! Luong co ban $($e.fullName): $($r.__detail)" Yellow } else { Say ("  {0}: luong co ban {1}/thang" -f $e.fullName, (Money $FullTimeSalary)) Green }
     }
@@ -260,7 +271,7 @@ plan AS (
 works AS (
   SELECT p.* FROM plan p
   WHERE CASE WHEN p.ct = 'FullTime'
-             THEN (p.dow <= 6 AND p.work_date <> p.leave_day) OR (p.dow = 7 AND p.h % 12 = 0)
+             THEN (p.dow <= 6 AND p.work_date <> p.leave_day)
              ELSE p.h % 100 < 70 END
     AND NOT EXISTS (SELECT 1 FROM employee_shifts s WHERE s.employee_id = p.id AND s.work_date = p.work_date)
     AND NOT EXISTS (SELECT 1 FROM payroll_periods pp WHERE pp.branch_id = p.branch_id AND p.work_date BETWEEN pp."from" AND pp."to" AND pp.status <> 'Reopened')),
@@ -275,23 +286,19 @@ first AS (
     ORDER BY s.start_time
     OFFSET (CASE WHEN w.ct = 'FullTime' THEN 0 ELSE w.h % greatest((SELECT count(*) FROM work_shifts s2 WHERE s2.branch_id = w.branch_id AND s2.deleted_at_utc IS NULL AND s2.is_active AND s2.end_time - s2.start_time BETWEEN INTERVAL '3 hours' AND INTERVAL '7 hours'), 1) END)
     LIMIT 1) t ON true),
-second AS (
-  SELECT f.id, f.tenant_id, f.branch_id, f.ct, f.work_date, f.h, f.dow, t2.id AS ws_id, t2.start_time AS st, t2.end_time AS et, true AS second
-  FROM first f JOIN work_shifts t2 ON t2.branch_id = f.branch_id AND t2.deleted_at_utc IS NULL AND t2.is_active AND t2.start_time = f.et AND t2.end_time > t2.start_time
-  WHERE f.ct <> 'FullTime' AND f.h % 12 = 0 AND f.h % 40 <> 0),
-allrows AS (SELECT * FROM first UNION ALL SELECT * FROM second),
+allrows AS (SELECT * FROM first),
 rows AS (
-  SELECT a.*, (NOT a.second AND a.h % 40 = 0) AS absent,
+  SELECT a.*, (a.h % 40 = 0) AS absent,
          (a.work_date + a.st) - INTERVAL '7 hours' AS start_utc,
          (a.work_date + a.et) - INTERVAL '7 hours' AS end_utc,
-         CASE WHEN a.ct = 'FullTime' AND (a.dow = 7 OR a.h % 5 = 0) THEN 60 + ((a.h / 11) % 61)::int ELSE ((a.h / 7) % 21)::int - 5 END AS out_min
+         CASE WHEN a.ct = 'FullTime' THEN 0 ELSE ((a.h / 7) % 21)::int - 5 END AS out_min
   FROM allrows a)
 INSERT INTO employee_shifts (
   id, tenant_id, branch_id, employee_id, work_shift_id, work_date, start_time, end_time, status, review_status, review_note,
   is_absent, is_replacement, check_in_at_utc, check_out_at_utc, reviewed_at_utc, created_at_utc)
 SELECT gen_random_uuid(), r.tenant_id, r.branch_id, r.id, r.ws_id, r.work_date, r.st, r.et, 'Confirmed', 'Approved', '$Tag',
        r.absent, false,
-       CASE WHEN r.absent THEN NULL ELSE r.start_utc + make_interval(mins => (r.h % 16)::int - 5) END,
+       CASE WHEN r.absent THEN NULL ELSE r.start_utc + make_interval(mins => CASE WHEN r.ct = 'FullTime' THEN 0 ELSE (r.h % 11)::int END) END,
        CASE WHEN r.absent THEN NULL ELSE r.end_utc + make_interval(mins => r.out_min) END,
        r.end_utc + INTERVAL '1 day', r.start_utc - INTERVAL '3 days'
 FROM rows r;
@@ -319,6 +326,7 @@ ORDER BY e.id, abs(hashtext(e.id::text || d::text)::bigint);
   foreach ($bid in $mgrToken.Keys) {
     $staff = @($emps | Where-Object { "$($_.branchId)" -eq $bid } | Sort-Object fullName)
     if ($staff.Count -eq 0) { continue }
+    if (-not $WithAdjustments) { continue }
     $have = Items (Call GET "$Api/workforce/payroll/adjustments?branchId=$bid&from=$from&to=$to" -Token $mgrToken[$bid]) | Where-Object { "$($_.reason)".StartsWith($Tag) }
     if ($have) { continue }
     $mid = $first.AddDays(14).ToString("yyyy-MM-dd")

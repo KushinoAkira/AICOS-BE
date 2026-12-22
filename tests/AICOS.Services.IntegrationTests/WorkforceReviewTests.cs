@@ -213,6 +213,22 @@ public sealed class WorkforceReviewTests : WorkforceTestBase
     }
 
     [Fact]
+    public async Task A_shift_the_employee_checked_in_to_cannot_be_recorded_as_absent_and_keeps_its_hours()
+    {
+        var shift = await NewShiftAsync("Sáng", "07:00", "12:00");
+        var (userId, employee) = await NewEmployeeAsync("An");
+        var id = await AssignAsync(employee, shift, Monday);
+        await WorkAsync(Staff(userId), id, Monday, (7, 0), (12, 0));
+        SetLocal(Monday, 12, 30);
+
+        await Manager.Post($"{Attendance}/{id}/absent", new { reason = "Nghỉ không phép" }).ShouldBe(422, "attendance.checked_in");
+
+        var after = await GetAssignmentAsync(id);
+        after.GetProperty("isAbsent").GetBoolean().Should().BeFalse();
+        after.GetProperty("workedHours").GetDouble().Should().Be(5);
+    }
+
+    [Fact]
     public async Task An_employee_marked_absent_can_no_longer_check_in_to_that_shift()
     {
         var shift = await NewShiftAsync("Sáng", "07:00", "12:00");

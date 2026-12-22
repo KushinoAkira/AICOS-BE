@@ -315,7 +315,7 @@ public sealed class WorkforcePayrollTests : WorkforceTestBase
         var e = EmployeeOf(ContractType.PartTime);
         var approved = Worked(Tenant, e, Monday, 7, 12);
         var unapproved = Worked(Tenant, e, Monday.AddDays(1), 7, 12, approved: false);
-        var absent = Worked(Tenant, e, Monday.AddDays(2), 7, 12, approved: false);
+        var absent = new ShiftAssignment(Tenant, e.BranchId, e.Id, new WorkShift(Tenant, e.BranchId, "S", new TimeOnly(7, 0), new TimeOnly(12, 0)), Monday.AddDays(2));
         absent.MarkAbsent("Nghỉ", null, DateTime.UtcNow);
         var declined = new ShiftAssignment(Tenant, e.BranchId, e.Id, new WorkShift(Tenant, e.BranchId, "S", new TimeOnly(7, 0), new TimeOnly(12, 0)), Monday.AddDays(3));
         declined.Decline("Ốm");
