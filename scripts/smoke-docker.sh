@@ -580,7 +580,9 @@ r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STA
 check "an owner registers a brand" 201 "$(status_of "$r")"
 REG_ID=$(body_of "$r" | json_field tenantId)
 case "$(body_of "$r")" in *'"status":"Pending"'*) check "the new brand is Pending" yes yes ;; *) check "the new brand is Pending" yes no ;; esac
-r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"other-$REG_EMAIL\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\"}")
+r=$(call POST /api/v1/identity/auth/register-brand/code "" "{\"email\":\"other-$REG_EMAIL\"}")
+set_otp "other-$REG_EMAIL"
+r=$(call POST /api/v1/identity/auth/register-brand "" "{\"brandName\":\"Reg $STAMP\",\"code\":\"$REG_CODE\",\"ownerFullName\":\"Reg Owner\",\"email\":\"other-$REG_EMAIL\",\"verificationCode\":\"123456\",\"password\":\"$BRAND_PASSWORD\",\"confirmPassword\":\"$BRAND_PASSWORD\"}")
 check "the same brand code is refused" 409 "$(status_of "$r")"
 r=$(call POST /api/v1/identity/auth/login "" "{\"login\":\"$REG_EMAIL\",\"password\":\"$BRAND_PASSWORD\"}")
 check "the owner cannot sign in before approval" 403 "$(status_of "$r")"
