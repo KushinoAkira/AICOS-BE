@@ -445,6 +445,11 @@ public sealed class ShiftAssignment : AuditableEntity<Guid>, IBranchScoped
 
     public void MarkAbsent(string reason, Guid? managerId, DateTime nowUtc)
     {
+        if (EffectiveCheckInUtc is not null)
+        {
+            throw new BusinessRuleException("attendance.checked_in", "The employee checked in for this shift; adjust the times instead of recording an absence.");
+        }
+
         IsAbsent = true;
         AdjustedCheckInAtUtc = null;
         AdjustedCheckOutAtUtc = null;
