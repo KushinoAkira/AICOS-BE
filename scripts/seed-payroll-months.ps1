@@ -33,9 +33,12 @@ param(
   [switch]$Undo,
   [switch]$FixExisting,
   [switch]$SetDefaultRules,
-  [decimal]$FullTimeSalary = 7000000,
+  [switch]$WithAdjustments,   # them thuong/phat/ung luong/phu cap mau (mac dinh KHONG them)
+  [decimal]$FullTimeSalary = 0,   # 0 = khong dat luong co ban rieng, tinh theo cau hinh luong cua chu
   [decimal]$ManagerSalary = 12000000,
   [string]$Api = "http://localhost:8080/api/v1",
+  [string]$DatabaseUrl = "",   # Railway: chuoi ket noi Postgres cua DB workforce (postgresql://user:pass@host:port/db). De trong = dung docker compose local
+
   [string]$Owner = "owner@demo.local",
   [string]$Password = "Demo@12345"
 )
@@ -57,9 +60,17 @@ function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
 function Sql([string]$sql, [switch]$Rows) {
   Push-Location $root
   try {
-    $a = @("compose", "exec", "-T", "postgres", "psql", "-U", $pgUser, "-d", $pgDb, "-v", "ON_ERROR_STOP=1")
-    if ($Rows) { $a += @("-At", "-F", "|") }
-    $out = ("SET search_path TO workforce, public;`n" + $sql) | docker @a
+    $text = "SET search_path TO workforce, public;`n" + $sql
+    if ($DatabaseUrl) {
+      $a = @("-v", "ON_ERROR_STOP=1")
+      if ($Rows) { $a += @("-At", "-F", "|") }
+      if (Get-Command psql -ErrorAction SilentlyContinue) { $out = $text | psql $DatabaseUrl @a }
+      else { $out = $text | docker run --rm -i postgres:16-alpine psql $DatabaseUrl @a }
+    } else {
+      $a = @("compose", "exec", "-T", "postgres", "psql", "-U", $pgUser, "-d", $pgDb, "-v", "ON_ERROR_STOP=1")
+      if ($Rows) { $a += @("-At", "-F", "|") }
+      $out = $text | docker @a
+    }
     if ($LASTEXITCODE -ne 0) { throw "psql loi (xem thong bao o tren)." }
     $out | Where-Object { $_ -and $_ -ne "SET" }
   } finally { Pop-Location }
@@ -184,7 +195,7 @@ foreach ($b in ($emps | Group-Object branchId)) {
   $sorted = @($b.Group | Sort-Object fullName)
   for ($i = 0; $i -lt $sorted.Count; $i++) {
     $e = $sorted[$i]
-    if ($e.contractType -eq "FullTime" -and -not ($e.baseSalary -gt 0)) {
+    if ($FullTimeSalary -gt 0 -and $e.contractType -eq "FullTime" -and -not ($e.baseSalary -gt 0)) {
       $r = Call PUT "$Api/workforce/employees/$($e.id)" @{ fullName = $e.fullName; position = $e.position; hireDate = $e.hireDate; contractType = "FullTime"; baseSalary = $FullTimeSalary; hourlyRate = $e.hourlyRate } $O
       if (Failed $r) { Say "  ! Luong co ban $($e.fullName): $($r.__detail)" Yellow } else { Say ("  {0}: luong co ban {1}/thang" -f $e.fullName, (Money $FullTimeSalary)) Green }
     }
@@ -319,6 +330,7 @@ ORDER BY e.id, abs(hashtext(e.id::text || d::text)::bigint);
   foreach ($bid in $mgrToken.Keys) {
     $staff = @($emps | Where-Object { "$($_.branchId)" -eq $bid } | Sort-Object fullName)
     if ($staff.Count -eq 0) { continue }
+    if (-not $WithAdjustments) { continue }
     $have = Items (Call GET "$Api/workforce/payroll/adjustments?branchId=$bid&from=$from&to=$to" -Token $mgrToken[$bid]) | Where-Object { "$($_.reason)".StartsWith($Tag) }
     if ($have) { continue }
     $mid = $first.AddDays(14).ToString("yyyy-MM-dd")
