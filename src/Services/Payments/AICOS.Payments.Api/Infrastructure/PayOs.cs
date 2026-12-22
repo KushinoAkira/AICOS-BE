@@ -28,7 +28,12 @@ public sealed class PayOsOptions
     public string ResultPageUrl { get; set; } = "http://localhost:8443/thanh-toan/ket-qua";
 
     /// <summary>The page a brand owner returns to after paying a plan fee at the payOS checkout page (the registration page).</summary>
-    public string PlanResultPageUrl { get; set; } = "http://localhost:8443/register-brand";
+    public string? PlanResultPageUrl { get; set; }
+
+    /// <summary>The registration page: the configured address, otherwise the website that already shows the payment result, so a deployment never sends the owner to localhost.</summary>
+    public string PlanPageUrl => !string.IsNullOrWhiteSpace(PlanResultPageUrl)
+        ? PlanResultPageUrl
+        : new Uri(new Uri(ResultPageUrl), "/register-brand").ToString();
 
     public string? ClientId { get; set; }
 

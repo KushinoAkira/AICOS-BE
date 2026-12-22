@@ -26,7 +26,7 @@ public sealed record RegisterBrandRequest(
     Guid? PlanId = null, string? PaymentReference = null, bool PayLater = false, string? VerificationCode = null);
 
 /// <summary>POST /auth/register-brand/code: mails the 6-digit code that proves the owner reads this address.</summary>
-public sealed record BrandRegistrationCodeRequest(string? Email, string? OwnerFullName = null);
+public sealed record BrandRegistrationCodeRequest(string? Email, string? OwnerFullName = null, string? BrandCode = null);
 
 /// <summary>POST /auth/register-brand/payment: the plan fee of a saved registration was paid, so its payment reference is attached to it.</summary>
 public sealed record AttachBrandPaymentRequest(Guid? TenantId, string? Email, string? PaymentReference);
@@ -146,7 +146,7 @@ public static partial class BrandSelfServiceEndpoints
 
         if (await db.Tenants.AnyAsync(t => t.Code == code, ct))
         {
-            throw new ConflictException($"Brand code '{code}' is already used.", "tenant.duplicate_code");
+            throw new ConflictException($"Mã thương hiệu '{code}' đã được sử dụng.", "tenant.duplicate_code");
         }
 
         await AccountRules.EnsureUniqueAsync(db, r.Email!, username: null, excludeUserId: null, ct);
@@ -192,13 +192,22 @@ public static partial class BrandSelfServiceEndpoints
         errors.ThrowIfAny();
         var address = User.NormalizeLogin(r.Email!);
         var owner = await db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == address, ct);
+        if (!string.IsNullOrWhiteSpace(r.BrandCode))
+        {
+            var brandCode = Tenant.NormalizeCode(r.BrandCode);
+            var taken = await db.Tenants.Where(t => t.Code == brandCode).Select(t => new { t.Id }).FirstOrDefaultAsync(ct);
+            if (taken is not null && (owner?.TenantId is null || owner.TenantId != taken.Id))
+            {
+                throw new ConflictException($"Mã thương hiệu '{brandCode}' đã được sử dụng.", "tenant.duplicate_code");
+            }
+        }
         if (owner is not null)
         {
             var resumable = owner.DeletedAtUtc is null && owner.TenantId is not null
                 && await db.Tenants.AnyAsync(t => t.Id == owner.TenantId && t.Status == TenantStatus.Pending && t.PaymentClaimReference == null && t.RequestedPlanId != null, ct);
             if (!resumable)
             {
-                throw new ConflictException($"Email '{address}' is already registered.", "user.duplicate_email");
+                throw new ConflictException($"Email '{address}' đã được đăng ký.", "user.duplicate_email");
             }
         }
 
@@ -228,7 +237,7 @@ public static partial class BrandSelfServiceEndpoints
 
         if (tenant.PaymentClaimReference is not null)
         {
-            throw new ConflictException("This registration already has a payment.", "tenant.payment_already_attached");
+            throw new ConflictException("Đăng ký này đã có thanh toán.", "tenant.payment_already_attached");
         }
 
         var plan = tenant.RequestedPlanId is null ? null : await db.SubscriptionPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == tenant.RequestedPlanId, ct);
@@ -267,7 +276,7 @@ public static partial class BrandSelfServiceEndpoints
         var confirmed = PlanPaymentReference.Confirmed(reference);
         if (await db.Tenants.AnyAsync(t => t.PaymentClaimReference == confirmed, ct))
         {
-            throw new ConflictException("That payment was already used to register a brand.", "tenant.payment_already_used");
+            throw new ConflictException("Khoản thanh toán này đã được dùng để đăng ký một thương hiệu.", "tenant.payment_already_used");
         }
 
         var state = await planPayments.GetAsync(reference, plan.Id, ct);

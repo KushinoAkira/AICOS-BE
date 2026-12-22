@@ -64,7 +64,7 @@ public static class TenantEndpoints
         var code = Tenant.NormalizeCode(request.Code!);
         if (await db.Tenants.AnyAsync(t => t.Code == code, ct))
         {
-            throw new ConflictException($"Tenant code '{code}' is already used.", "tenant.duplicate_code");
+            throw new ConflictException($"Mã thương hiệu '{code}' đã được sử dụng.", "tenant.duplicate_code");
         }
 
         var admin = request.FirstAdmin!;

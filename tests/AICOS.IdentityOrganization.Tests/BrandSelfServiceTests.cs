@@ -180,6 +180,20 @@ public sealed class BrandSelfServiceTests : IDisposable
         (await scope.ServiceProvider.GetRequiredService<IdentityOrganizationDbContext>().Tenants.AnyAsync(t => t.Code == "another-brand")).Should().BeFalse();   // nothing half-created
     }
 
+    [Fact]
+    public async Task A_taken_brand_code_is_refused_in_Vietnamese_before_a_code_is_mailed()
+    {
+        await RegisterOkAsync();
+
+        var taken = await _anonymous.PostAsJsonAsync($"{Base}/auth/register-brand/code", new BrandRegistrationCodeRequest("other@example.com", "Chủ", "cafe-sai-gon"), Json);
+        var free = await _anonymous.PostAsJsonAsync($"{Base}/auth/register-brand/code", new BrandRegistrationCodeRequest("other@example.com", "Chủ", "quan-moi"), Json);
+
+        taken.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ErrorCodeAsync(taken)).Should().Be("tenant.duplicate_code");
+        (await taken.Content.ReadAsStringAsync()).Should().Contain("Mã thương hiệu 'cafe-sai-gon' đã được sử dụng");
+        free.StatusCode.Should().Be(HttpStatusCode.Accepted);
+    }
+
     // ------------------------------------------------------------------ the decision of the super admin
     [Fact]
     public async Task The_super_admin_sees_the_pending_registrations_and_approves_one()
