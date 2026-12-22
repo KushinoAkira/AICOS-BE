@@ -61,6 +61,9 @@ public sealed record ReplacementShiftResponse(
 /// </summary>
 public static class ReplacementEndpoints
 {
+    /// <summary>The note of a request the employee took back; any other note on a cancelled request is the manager's reason for turning it down.</summary>
+    private const string RetractedNote = "Taken back by the employee.";
+
     public static void MapReplacementEndpoints(this RouteGroupBuilder api)
     {
         var group = api.MapGroup("/replacement-shifts").WithTags("Replacement shifts");
@@ -77,9 +80,9 @@ public static class ReplacementEndpoints
     }
 
     // ------------------------------------------------------------------ list / get
-    /// <summary>Managers see every replacement shift of their scope; staff see the ones of their own branch (open ones by default).</summary>
+    /// <summary>Managers see every replacement shift of their scope; staff see the ones of their own branch (open ones by default, plus their own requests the manager turned down).</summary>
     private static async Task<List<ReplacementShiftResponse>> ListAsync(
-        WorkforceSchedulingDbContext db, ICurrentUser user, IBranchDirectory directory, Guid? branchId, ReplacementStatus? status, DateOnly? from, DateOnly? to,
+        WorkforceSchedulingDbContext db, ICurrentUser user, IBranchDirectory directory, ShopClock shop, Guid? branchId, ReplacementStatus? status, DateOnly? from, DateOnly? to,
         CancellationToken ct)
     {
         var tenantId = TenantScope.Require(user);
@@ -112,6 +115,10 @@ public static class ReplacementEndpoints
         if (!isManager && (user.IsInRole(AicosRoles.Barista) || user.IsInRole(AicosRoles.Cashier)))
         {
             items = await OnlyOfMyRoleAsync(db, user, items, ct);
+            if (status is null)
+            {
+                items.AddRange(await MyRejectedAsync(db, user, shop, tenantId, ct));
+            }
         }
         return await MapAsync(db, user, items, ct);
     }
@@ -134,6 +141,18 @@ public static class ReplacementEndpoints
                         || !roles.TryGetValue(id, out var role)
                         || string.Equals(role, me.Role, StringComparison.OrdinalIgnoreCase))
             .ToList();
+    }
+
+    /// <summary>The employee's own requests the manager turned down, so they can read the reason. Taking a request back is not a rejection.</summary>
+    private static async Task<List<ReplacementShift>> MyRejectedAsync(WorkforceSchedulingDbContext db, ICurrentUser user, ShopClock shop, Guid tenantId, CancellationToken ct)
+    {
+        var me = await EmployeeLookup.CurrentAsync(db, user, ct);
+        var since = shop.Today.AddDays(-14);
+        return await db.ReplacementShifts.AsNoTracking()
+            .Where(r => r.TenantId == tenantId && r.Status == ReplacementStatus.Cancelled && r.WorkDate >= since
+                        && r.ManagerNote != null && r.ManagerNote != RetractedNote
+                        && db.ShiftAssignments.Any(a => a.Id == r.OriginalAssignmentId && a.EmployeeId == me.Id))
+            .OrderBy(r => r.WorkDate).ThenBy(r => r.StartTime).ToListAsync(ct);
     }
 
     private static async Task<ReplacementShiftResponse> GetAsync(Guid id, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)
@@ -446,7 +465,7 @@ public static class ReplacementEndpoints
             throw new BusinessRuleException("replacement.not_open", "This replacement shift is no longer open.");
         }
 
-        replacement.Cancel("Taken back by the employee.", user.UserId, shop.UtcNow);
+        replacement.Cancel(RetractedNote, user.UserId, shop.UtcNow);
         foreach (var pending in await db.ReplacementApplications.Where(a => a.ReplacementShiftId == id && a.Status == ApplicationStatus.Pending).ToListAsync(ct))
         {
             pending.Reject();
