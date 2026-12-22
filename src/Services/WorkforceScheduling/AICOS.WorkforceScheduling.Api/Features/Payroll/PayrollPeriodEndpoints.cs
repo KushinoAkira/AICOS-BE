@@ -73,7 +73,7 @@ public sealed record PayslipResponse(
     double ReplacementHours, decimal BasePay, decimal OvertimePay, decimal ReplacementPay, decimal Adjustments, decimal GrossPay, decimal NetPay,
     string? BankName, string? BankAccountHint, bool IsPaid, DateTime? PaidAtUtc, PayoutMethod? PayoutMethod, string? PayoutReference,
     int PaidDays = 0, int PaidLeaveDays = 0, decimal Allowance = 0, decimal Bonus = 0, decimal InsuranceDeduction = 0, decimal Penalty = 0, decimal Advance = 0,
-    string? PaidByName = null);
+    string? PaidByName = null, ContractType ContractType = ContractType.FullTime);
 
 /// <summary>
 /// Paying staff after the payroll summary: finalize a period (the figures freeze and its days lock), record who was paid and how, reopen a
@@ -265,7 +265,8 @@ public static class PayrollPeriodEndpoints
             x.Line.OvertimePay, x.Line.ReplacementPay, x.Line.Adjustments, x.Line.GrossPay, x.Line.NetPay, x.Line.BankName,
             x.Line.BankAccountNumber is { Length: >= 4 } number ? $"••••{number[^4..]}" : null, x.Line.IsPaid, x.Line.PaidAtUtc, x.Line.PayoutMethod,
             x.Line.PayoutReference, x.Line.PaidDays, x.Line.PaidLeaveDays, x.Line.Allowance, x.Line.Bonus, x.Line.InsuranceDeduction, x.Line.Penalty, x.Line.Advance,
-            x.Line.PaidBy is { } payerId && payerNames.TryGetValue(payerId, out var payerName) ? payerName : null)).ToList();
+            x.Line.PaidBy is { } payerId && payerNames.TryGetValue(payerId, out var payerName) ? payerName : null,
+            x.Line.ContractType)).ToList();
     }
 
     private static async Task<IResult> SetMyBankAccountAsync(BankAccountRequest r, WorkforceSchedulingDbContext db, ICurrentUser user, CancellationToken ct)

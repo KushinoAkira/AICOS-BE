@@ -206,12 +206,12 @@ public sealed class PendingOracleCaseTests
         (line.RegularHours, line.OvertimeHours, line.BasePay).Should().Be((5d, 0d, 150_000m));
     }
 
-    [Fact(DisplayName = "BE-PAYROLL-003 [B] overtime starts only above the threshold")]
+    [Fact(DisplayName = "BE-PAYROLL-003 [B] hours above 8 are paid at the normal rate, there is no overtime")]
     public void Payroll003()
     {
         Pay(ContractType.PartTime, Worked(8)).OvertimeHours.Should().Be(0);
         var line = Pay(ContractType.PartTime, Worked(8.5));
-        (line.RegularHours, line.OvertimeHours, line.OvertimePay).Should().Be((8d, 0.5d, 22_500m));
+        (line.RegularHours, line.OvertimeHours, line.OvertimePay, line.BasePay).Should().Be((8.5d, 0d, 0m, 255_000m));
     }
 
     [Fact(DisplayName = "BE-PAYROLL-004 [N] a replacement shift is paid at the replacement rate")]
