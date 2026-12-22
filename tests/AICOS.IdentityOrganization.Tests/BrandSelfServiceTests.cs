@@ -395,6 +395,23 @@ public sealed class BrandSelfServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Approving_a_brand_whose_fee_was_paid_through_payos_records_the_payment_and_opens_it()
+    {
+        var plan = await NewPlanAsync();
+        const string reference = "9007199254000003";
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Paid);
+        (await RegisterOnPlanAsync(plan.Id, reference)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var tenant = (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Base}/tenants?status=Pending", Json))!.Items.Single(t => t.Code == "quan-x");
+
+        var approved = (await (await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenant.Id}/approve", new { })).Content.ReadFromJsonAsync<TenantResponse>(Json))!;
+
+        approved.Status.Should().Be(TenantStatus.Active);
+        var history = (await _superAdmin.GetFromJsonAsync<PagedResponse<SubscriptionPaymentResponse>>($"{Base}/tenants/{tenant.Id}/subscription/payments", Json))!;
+        history.Items.Should().ContainSingle().Which.Should().Match<SubscriptionPaymentResponse>(p => p.Method == "payOS" && p.Amount == 490_000 && p.Reference == "payos:" + reference);
+        (await LoginAsync("x@example.com")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task One_plan_payment_registers_only_one_brand()
     {
         var plan = await NewPlanAsync();
