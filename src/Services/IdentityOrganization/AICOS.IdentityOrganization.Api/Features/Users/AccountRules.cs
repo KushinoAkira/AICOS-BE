@@ -43,12 +43,12 @@ internal static class AccountRules
         var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == branchId && b.TenantId == tenantId, ct);
         if (branch is null)
         {
-            throw new ValidationFailedException("BranchId", $"Branch '{branchId}' does not exist.");
+            throw new ValidationFailedException("BranchId", $"Chi nhánh '{branchId}' không tồn tại.");
         }
 
         if (branch.Status != BranchStatus.Active)
         {
-            throw new ValidationFailedException("BranchId", $"Branch '{branch.Name}' is suspended; staff cannot be assigned to it.");
+            throw new ValidationFailedException("BranchId", $"Chi nhánh '{branch.Name}' đang tạm ngưng nên không gán nhân viên vào được.");
         }
     }
 

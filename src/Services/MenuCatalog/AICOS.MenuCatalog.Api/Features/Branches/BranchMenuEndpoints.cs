@@ -104,7 +104,7 @@ public static class BranchMenuEndpoints
         // A BranchManager only sees the settings of their own branch (BR-05).
         if (user.IsInRole(AicosRoles.BranchManager))
         {
-            var own = user.BranchId ?? throw new ForbiddenException("Your account is not assigned to a branch.");
+            var own = user.BranchId ?? throw new ForbiddenException("Tài khoản của bạn chưa được gán chi nhánh.");
             query = query.Where(b => b.BranchId == own);
         }
 

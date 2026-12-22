@@ -434,7 +434,7 @@ public sealed class AuthEndpointsTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         problem.GetProperty("errorCode").GetString().Should().Be("auth.invalid_credentials");
-        problem.GetProperty("detail").GetString().Should().Contain("4 attempt(s) left");
+        problem.GetProperty("detail").GetString().Should().Contain("Còn 4 lần thử");
     }
 
     [Fact]

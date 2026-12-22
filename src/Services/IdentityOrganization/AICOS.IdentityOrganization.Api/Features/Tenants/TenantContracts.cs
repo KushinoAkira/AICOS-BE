@@ -76,12 +76,12 @@ internal static partial class TenantRequestValidator
 
         if (string.IsNullOrWhiteSpace(r.Code) || !CodeRegex().IsMatch(r.Code.Trim().ToLowerInvariant()))
         {
-            errors.Add(nameof(r.Code), "Code must be 3-50 characters of letters, digits or '-', starting with a letter.");
+            errors.Add(nameof(r.Code), "Mã thương hiệu gồm 3-50 ký tự: chữ thường, số hoặc dấu gạch ngang, bắt đầu bằng chữ.");
         }
 
         if (r.FirstAdmin is null)
         {
-            errors.Add(nameof(r.FirstAdmin), "The first Brand Admin account is required.");
+            errors.Add(nameof(r.FirstAdmin), "Thiếu tài khoản Brand Admin đầu tiên.");
         }
         else
         {

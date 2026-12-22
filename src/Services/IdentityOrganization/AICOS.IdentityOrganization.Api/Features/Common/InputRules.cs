@@ -14,7 +14,7 @@ internal static partial class InputRules
     {
         if (!string.IsNullOrWhiteSpace(value) && !UsernameRegex().IsMatch(value.Trim()))
         {
-            errors.Add(field, "Username must be 3-50 characters, start with a letter and contain only letters, digits, '.' or '_'.");
+            errors.Add(field, "Tên đăng nhập gồm 3-50 ký tự, bắt đầu bằng chữ cái và chỉ có chữ cái, chữ số, dấu '.' hoặc '_'.");
         }
     }
 
@@ -23,24 +23,24 @@ internal static partial class InputRules
     {
         if (string.IsNullOrEmpty(password))
         {
-            errors.Add(field, "Password is required.");
+            errors.Add(field, "Nhập mật khẩu.");
         }
         else
         {
             if (password.Length is < PasswordMinLength or > PasswordMaxLength)
             {
-                errors.Add(field, $"Password must be {PasswordMinLength}-{PasswordMaxLength} characters.");
+                errors.Add(field, $"Mật khẩu gồm {PasswordMinLength}-{PasswordMaxLength} ký tự.");
             }
 
             if (!password.Any(char.IsLetter) || !password.Any(char.IsDigit))
             {
-                errors.Add(field, "Password must contain at least one letter and one digit.");
+                errors.Add(field, "Mật khẩu cần có cả chữ cái và chữ số.");
             }
         }
 
         if (password != confirmation)
         {
-            errors.Add(confirmField, "Password confirmation does not match.");
+            errors.Add(confirmField, "Mật khẩu nhập lại chưa khớp.");
         }
     }
 

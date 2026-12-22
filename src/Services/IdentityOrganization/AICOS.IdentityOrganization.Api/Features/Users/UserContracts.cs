@@ -74,15 +74,15 @@ internal static class UserRequestValidator
         var canonicalRole = CanonicalRole(role);
         if (canonicalRole is null)
         {
-            errors.Add("Role", $"Role must be one of: {string.Join(", ", User.AssignableRoles)}.");
+            errors.Add("Role", $"Vai trò phải là một trong: {string.Join(", ", User.AssignableRoles)}.");
         }
         else if (User.BranchRoles.Contains(canonicalRole) && branchId is null)
         {
-            errors.Add("BranchId", $"BranchId is required for role {canonicalRole}.");
+            errors.Add("BranchId", $"Vai trò {canonicalRole} cần chọn chi nhánh.");
         }
         else if (!User.BranchRoles.Contains(canonicalRole) && branchId is not null)
         {
-            errors.Add("BranchId", $"Role {canonicalRole} must not be assigned to a branch.");
+            errors.Add("BranchId", $"Vai trò {canonicalRole} không gán vào chi nhánh.");
         }
 
         return errors;

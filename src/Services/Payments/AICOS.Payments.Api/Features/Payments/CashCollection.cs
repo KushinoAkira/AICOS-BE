@@ -25,7 +25,7 @@ internal static class CashCollection
         var isCash = method == Payment.CashMethod;
         var tenant = TenantScope.Require(user);
         var branch = await BranchScope.ResolveAsync(user, directory, request.BranchId, requireActive: true, ct);
-        var cashier = user.UserId ?? throw new UnauthorizedException("Not signed in.");
+        var cashier = user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
         var key = http.Request.Headers["Idempotency-Key"].FirstOrDefault()?.Trim();
         var errors = new ValidationErrors();
         CommonRules.MaxLength(errors, "Idempotency-Key", key, "Request key", 80);

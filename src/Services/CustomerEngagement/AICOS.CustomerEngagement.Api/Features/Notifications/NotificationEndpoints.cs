@@ -81,7 +81,7 @@ public static class NotificationEndpoints
     }
 
     private static (Guid TenantId, Guid UserId) Who(ICurrentUser user) =>
-        (TenantScope.Require(user), user.UserId ?? throw new UnauthorizedException("Not signed in."));
+        (TenantScope.Require(user), user.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập."));
 }
 
 /// <summary>Order -> Customer: something happened to an order of a member; keep it as a notification. Safe to repeat: one per order and kind.</summary>

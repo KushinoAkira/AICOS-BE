@@ -81,7 +81,7 @@ public static class BranchEndpoints
         Guid? ownTenant = string.IsNullOrWhiteSpace(tenantCode) ? currentUser.TenantId : null;
         if (string.IsNullOrWhiteSpace(tenantCode) && ownTenant is null)
         {
-            throw new ValidationFailedException(nameof(tenantCode), "tenantCode (the brand identifier) is required.");
+            throw new ValidationFailedException(nameof(tenantCode), "Thiếu mã thương hiệu.");
         }
 
         var code = string.IsNullOrWhiteSpace(tenantCode) ? null : Tenant.NormalizeCode(tenantCode);
@@ -99,7 +99,7 @@ public static class BranchEndpoints
     {
         if (currentUser.IsInRole(AicosRoles.BranchManager) && currentUser.BranchId != id)
         {
-            throw new ForbiddenException("Branch managers can only view the branch they are assigned to.");
+            throw new ForbiddenException("Quản lý chi nhánh chỉ xem được chi nhánh được giao.");
         }
 
         var tenantId = Tenancy.Require(currentUser);
@@ -149,7 +149,7 @@ public static class BranchEndpoints
     {
         if (request.Status is null)
         {
-            throw new ValidationFailedException(nameof(request.Status), "Status is required (Active or Suspended).");
+            throw new ValidationFailedException(nameof(request.Status), "Cần chọn trạng thái (Active hoặc Suspended).");
         }
 
         var tenantId = Tenancy.Require(currentUser);
@@ -175,7 +175,7 @@ public static class BranchEndpoints
         var exists = await db.Branches.AnyAsync(b => b.TenantId == tenantId && b.Name.ToLower() == normalized && b.Id != excludeId, ct);
         if (exists)
         {
-            throw new ConflictException($"A branch named '{name.Trim()}' already exists.", "branch.duplicate_name");
+            throw new ConflictException($"Đã có chi nhánh tên '{name.Trim()}'.", "branch.duplicate_name");
         }
     }
 }

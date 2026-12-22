@@ -41,18 +41,18 @@ internal static class BranchRequestValidator
 
         if (request.Address?.Trim().Length > Branch.AddressMaxLength)
         {
-            errors.Add(nameof(request.Address), $"Address must be at most {Branch.AddressMaxLength} characters.");
+            errors.Add(nameof(request.Address), $"Địa chỉ tối đa {Branch.AddressMaxLength} ký tự.");
         }
 
         CommonRules.Phone(errors, nameof(request.Phone), request.Phone);
 
         if (request.OpeningTime is null != request.ClosingTime is null)
         {
-            errors.Add(nameof(request.OpeningTime), "Opening time and closing time must be provided together.");
+            errors.Add(nameof(request.OpeningTime), "Giờ mở cửa và giờ đóng cửa phải nhập cùng nhau.");
         }
         else if (request.OpeningTime == request.ClosingTime && request.OpeningTime is not null)
         {
-            errors.Add(nameof(request.ClosingTime), "Closing time must differ from opening time.");
+            errors.Add(nameof(request.ClosingTime), "Giờ đóng cửa phải khác giờ mở cửa.");
         }
 
         errors.ThrowIfAny();

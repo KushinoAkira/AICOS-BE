@@ -76,7 +76,7 @@ public static class AuditEndpoints
     {
         if (from is not null && to is not null && from > to)
         {
-            throw new ValidationFailedException(nameof(from), "'from' must not be later than 'to'.");
+            throw new ValidationFailedException(nameof(from), "Ngày bắt đầu không được sau ngày kết thúc.");
         }
 
         var query = Visible(db, currentUser).AsNoTracking();

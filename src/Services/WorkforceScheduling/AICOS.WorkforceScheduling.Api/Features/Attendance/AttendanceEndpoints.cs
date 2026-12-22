@@ -166,7 +166,7 @@ public static class AttendanceEndpoints
         var end = to ?? shop.Today;
         if (start > end)
         {
-            throw new ValidationFailedException("from", "'from' must not be later than 'to'.");
+            throw new ValidationFailedException("from", "Ngày bắt đầu không được sau ngày kết thúc.");
         }
 
         if (end.DayNumber - start.DayNumber >= MaxReportDays)

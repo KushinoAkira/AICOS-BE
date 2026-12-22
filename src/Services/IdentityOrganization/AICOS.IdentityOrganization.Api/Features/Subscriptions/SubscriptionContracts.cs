@@ -80,27 +80,27 @@ internal static class SubscriptionRequestValidator
 
         if (r.Fee is null or < 0 or > MaxFee)
         {
-            errors.Add(nameof(r.Fee), $"Fee must be between 0 and {MaxFee:N0} VND.");
+            errors.Add(nameof(r.Fee), $"Phí phải từ 0 đến {MaxFee:N0} đồng.");
         }
 
         if (r.BillingPeriod is null || !Enum.IsDefined(r.BillingPeriod.Value))
         {
-            errors.Add(nameof(r.BillingPeriod), "Billing period must be Monthly, Quarterly or Yearly.");
+            errors.Add(nameof(r.BillingPeriod), "Chu kỳ thanh toán phải là Monthly, Quarterly hoặc Yearly.");
         }
 
         if (r.MaxBranches is < 1 or > 1000)
         {
-            errors.Add(nameof(r.MaxBranches), "Branch limit must be between 1 and 1000, or empty for unlimited.");
+            errors.Add(nameof(r.MaxBranches), "Số chi nhánh tối đa từ 1 đến 1000, hoặc để trống nếu không giới hạn.");
         }
 
         if (r.MaxStaffAccounts is < 1 or > 10000)
         {
-            errors.Add(nameof(r.MaxStaffAccounts), "Staff account limit must be between 1 and 10000, or empty for unlimited.");
+            errors.Add(nameof(r.MaxStaffAccounts), "Số tài khoản nhân viên tối đa từ 1 đến 10000, hoặc để trống nếu không giới hạn.");
         }
 
         if (r.MaxTablesPerBranch is < 1 or > 5000)
         {
-            errors.Add(nameof(r.MaxTablesPerBranch), "Table limit must be between 1 and 5000, or empty for unlimited.");
+            errors.Add(nameof(r.MaxTablesPerBranch), "Số bàn tối đa từ 1 đến 5000, hoặc để trống nếu không giới hạn.");
         }
 
         CommonRules.MaxLength(errors, nameof(r.Description), r.Description, "Description", SubscriptionPlan.DescriptionMaxLength);
@@ -112,7 +112,7 @@ internal static class SubscriptionRequestValidator
         var errors = new ValidationErrors();
         if (r.Amount is null or <= 0 or > MaxFee)
         {
-            errors.Add(nameof(r.Amount), $"Amount must be greater than 0 and at most {MaxFee:N0} VND.");
+            errors.Add(nameof(r.Amount), $"Số tiền phải lớn hơn 0 và tối đa {MaxFee:N0} đồng.");
         }
 
         CommonRules.Required(errors, nameof(r.Method), r.Method, "Payment method", SubscriptionPayment.MethodMaxLength);

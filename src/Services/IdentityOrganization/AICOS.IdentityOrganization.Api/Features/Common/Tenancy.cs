@@ -7,5 +7,5 @@ namespace AICOS.IdentityOrganization.Api.Features.Common;
 internal static class Tenancy
 {
     public static Guid Require(ICurrentUser user) =>
-        user.TenantId ?? throw new ForbiddenException("Your account does not belong to a tenant.", "tenant.required");
+        user.TenantId ?? throw new ForbiddenException("Tài khoản của bạn chưa thuộc thương hiệu nào.", "tenant.required");
 }

@@ -77,13 +77,13 @@ public static class AuthEndpoints
 
             var remaining = settings.MaxFailedLoginAttempts - user.FailedLoginCount;
             throw new UnauthorizedException(
-                $"Invalid email/username or password. {remaining} attempt(s) left before the account is locked.",
+                $"Email/tên đăng nhập hoặc mật khẩu chưa đúng. Còn {remaining} lần thử trước khi tài khoản bị khóa.",
                 "auth.invalid_credentials");
         }
 
         if (user.Status == UserStatus.PendingVerification)
         {
-            throw new ForbiddenException("Verify your email with the code we sent before signing in.", "auth.email_not_verified");
+            throw new ForbiddenException("Hãy xác thực email bằng mã đã gửi trước khi đăng nhập.", "auth.email_not_verified");
         }
 
         await EnsureTenantActiveAsync(db, user, ct);
@@ -120,7 +120,7 @@ public static class AuthEndpoints
         var session = await db.UserSessions.Include(s => s.User).FirstOrDefaultAsync(s => s.RefreshTokenHash == hash, ct);
         if (session?.User is null || !session.IsActive(now))
         {
-            throw new UnauthorizedException("Refresh token is invalid, expired or revoked. Please log in again.", "auth.invalid_refresh_token");
+            throw new UnauthorizedException("Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Hãy đăng nhập lại.", "auth.invalid_refresh_token");
         }
 
         var user = session.User;
@@ -214,7 +214,7 @@ public static class AuthEndpoints
 
         if (!passwords.Verify(user, request.CurrentPassword!).Verified)
         {
-            throw new ValidationFailedException(nameof(request.CurrentPassword), "Current password is incorrect.");
+            throw new ValidationFailedException(nameof(request.CurrentPassword), "Mật khẩu hiện tại không đúng.");
         }
 
         user.SetPassword(passwords.Hash(user, request.NewPassword!), mustChangePassword: false);
@@ -401,11 +401,11 @@ public static class AuthEndpoints
     /// <summary>Why a brand cannot be used: waiting for approval, refused, or suspended.</summary>
     internal static ForbiddenException NotActive(TenantStatus? status) => status switch
     {
-        TenantStatus.Pending => new ForbiddenException("The registration of your brand is waiting for approval. You can sign in once it is approved.", "tenant.pending_approval"),
-        TenantStatus.Rejected => new ForbiddenException("The registration of your brand was refused. Contact the platform administrator.", "tenant.rejected"),
-        TenantStatus.AwaitingPayment => new ForbiddenException("Your brand opens once its plan is paid. The platform team confirms the payment, then you can sign in.", "tenant.awaiting_payment"),
-        TenantStatus.Deleted => new ForbiddenException("This brand was removed from the platform. Contact the platform administrator.", "tenant.deleted"),
-        _ => new ForbiddenException("Your brand is suspended. Contact the platform administrator.", "tenant.suspended"),
+        TenantStatus.Pending => new ForbiddenException("Đăng ký thương hiệu của bạn đang chờ duyệt. Bạn đăng nhập được sau khi được duyệt.", "tenant.pending_approval"),
+        TenantStatus.Rejected => new ForbiddenException("Đăng ký thương hiệu của bạn đã bị từ chối. Hãy liên hệ quản trị AICOS.", "tenant.rejected"),
+        TenantStatus.AwaitingPayment => new ForbiddenException("Thương hiệu sẽ mở sau khi phí gói được thanh toán. AICOS xác nhận thanh toán xong là bạn đăng nhập được.", "tenant.awaiting_payment"),
+        TenantStatus.Deleted => new ForbiddenException("Thương hiệu này đã bị gỡ khỏi hệ thống. Hãy liên hệ quản trị AICOS.", "tenant.deleted"),
+        _ => new ForbiddenException("Thương hiệu của bạn đang bị tạm ngưng. Hãy liên hệ quản trị AICOS.", "tenant.suspended"),
     };
 
     /// <summary>BR-38: staff of a suspended branch cannot sign in.</summary>
@@ -419,13 +419,13 @@ public static class AuthEndpoints
         var status = await db.Branches.Where(b => b.Id == user.BranchId).Select(b => (BranchStatus?)b.Status).FirstOrDefaultAsync(ct);
         if (status != BranchStatus.Active)
         {
-            throw new ForbiddenException("Your branch is suspended. Contact the system administrator.", "branch.suspended");
+            throw new ForbiddenException("Chi nhánh của bạn đang tạm ngưng. Hãy liên hệ quản trị hệ thống.", "branch.suspended");
         }
     }
 
     private static async Task<User> GetCurrentUserAsync(ICurrentUser currentUser, IdentityOrganizationDbContext db, CancellationToken ct)
     {
-        var id = currentUser.UserId ?? throw new UnauthorizedException("Not signed in.");
+        var id = currentUser.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
         return await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct)
             ?? throw new NotFoundException("User", id); // e.g. a /dev/token token, which has no real account
     }

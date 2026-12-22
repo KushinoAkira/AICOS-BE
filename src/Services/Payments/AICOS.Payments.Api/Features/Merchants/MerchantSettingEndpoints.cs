@@ -53,7 +53,7 @@ public static class MerchantSettingEndpoints
         var query = db.MerchantSettings.AsNoTracking().Where(s => s.TenantId == tenantId);
         if (user.IsInRole(AicosRoles.BranchManager))
         {
-            var own = user.BranchId ?? throw new ForbiddenException("Your account is not assigned to a branch.");
+            var own = user.BranchId ?? throw new ForbiddenException("Tài khoản của bạn chưa được gán chi nhánh.");
             query = query.Where(s => s.BranchId == null || s.BranchId == own);
         }
         else if (branchId is not null)

@@ -104,7 +104,7 @@ public static partial class BrandSelfServiceEndpoints
         CommonRules.Required(errors, nameof(r.BrandName), r.BrandName, "Brand name", Tenant.NameMaxLength);
         if (string.IsNullOrWhiteSpace(r.Code) || !CodeRegex().IsMatch(r.Code.Trim().ToLowerInvariant()))
         {
-            errors.Add(nameof(r.Code), "Code must be 3-50 characters of letters, digits or '-', starting with a letter.");
+            errors.Add(nameof(r.Code), "Mã thương hiệu gồm 3-50 ký tự: chữ thường, số hoặc dấu gạch ngang, bắt đầu bằng chữ.");
         }
 
         CommonRules.Required(errors, nameof(r.OwnerFullName), r.OwnerFullName, "Owner name", User.FullNameMaxLength);
@@ -115,14 +115,14 @@ public static partial class BrandSelfServiceEndpoints
         CommonRules.MaxLength(errors, nameof(r.PaymentReference), r.PaymentReference, "Payment reference", 80);
         if (string.IsNullOrWhiteSpace(r.VerificationCode))
         {
-            errors.Add(nameof(r.VerificationCode), "Enter the code mailed to the owner's email.");
+            errors.Add(nameof(r.VerificationCode), "Nhập mã đã gửi tới email của chủ quán.");
         }
 
         errors.ThrowIfAny();
         var plan = r.PlanId is null ? null : await db.SubscriptionPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == r.PlanId && p.IsActive && p.DeletedAtUtc == null, ct);
         if (r.PlanId is not null && plan is null)
         {
-            throw new ValidationFailedException(nameof(r.PlanId), "That plan is not on sale.");
+            throw new ValidationFailedException(nameof(r.PlanId), "Gói này hiện không bán.");
         }
 
         var code = Tenant.NormalizeCode(r.Code!);
@@ -234,7 +234,7 @@ public static partial class BrandSelfServiceEndpoints
         CommonRules.Email(errors, nameof(r.Email), r.Email);
         if (r.TenantId is null)
         {
-            errors.Add(nameof(r.TenantId), "The registration is required.");
+            errors.Add(nameof(r.TenantId), "Thiếu mã đăng ký.");
         }
 
         errors.ThrowIfAny();
@@ -273,7 +273,7 @@ public static partial class BrandSelfServiceEndpoints
         {
             if (options.RequirePlanPayment && needsPayment)
             {
-                throw new ValidationFailedException(nameof(r.PaymentReference), "Pay the plan fee by bank transfer before registering.");
+                throw new ValidationFailedException(nameof(r.PaymentReference), "Hãy chuyển khoản phí gói trước khi đăng ký.");
             }
 
             return reference;
@@ -281,7 +281,7 @@ public static partial class BrandSelfServiceEndpoints
 
         if (plan is null || !needsPayment)
         {
-            throw new ValidationFailedException(nameof(r.PaymentReference), "That plan has no fee to pay.");
+            throw new ValidationFailedException(nameof(r.PaymentReference), "Gói này không có phí cần thanh toán.");
         }
 
         var confirmed = PlanPaymentReference.Confirmed(reference);
@@ -295,9 +295,9 @@ public static partial class BrandSelfServiceEndpoints
         {
             throw new ValidationFailedException(nameof(r.PaymentReference), state switch
             {
-                PlanPaymentState.Failed => "That payment link was cancelled or expired. Pay again.",
-                PlanPaymentState.Pending => "The plan fee has not arrived yet. Finish the bank transfer and try again.",
-                _ => "That payment reference is not valid for this plan.",
+                PlanPaymentState.Failed => "Liên kết thanh toán đã bị hủy hoặc hết hạn. Hãy thanh toán lại.",
+                PlanPaymentState.Pending => "Phí gói chưa về. Hãy hoàn tất chuyển khoản rồi thử lại.",
+                _ => "Mã thanh toán không hợp lệ cho gói này.",
             });
         }
 
@@ -417,7 +417,7 @@ public static partial class BrandSelfServiceEndpoints
     {
         if (!string.IsNullOrWhiteSpace(value) && !ColorRegex().IsMatch(value.Trim()))
         {
-            errors.Add(field, "A color is written as #RRGGBB, for example #6F4E37.");
+            errors.Add(field, "Màu viết dạng #RRGGBB, ví dụ #6F4E37.");
         }
     }
 
@@ -483,7 +483,7 @@ public static partial class BrandSelfServiceEndpoints
     {
         if (r?.Note is { Length: > ContactMessage.NoteMaxLength })
         {
-            throw new ValidationFailedException("Note", $"The note has at most {ContactMessage.NoteMaxLength} characters.");
+            throw new ValidationFailedException("Note", $"Ghi chú tối đa {ContactMessage.NoteMaxLength} ký tự.");
         }
 
         var message = await db.ContactMessages.FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw new NotFoundException("Contact message", id);

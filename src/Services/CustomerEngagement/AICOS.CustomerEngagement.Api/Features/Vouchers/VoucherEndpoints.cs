@@ -96,7 +96,7 @@ public static partial class VoucherEndpoints
         var query = db.Vouchers.Where(v => v.TenantId == tenantId);
         if (user.IsInRole(AicosRoles.BranchManager))
         {
-            var own = user.BranchId ?? throw new ForbiddenException("Your account is not assigned to a branch.");
+            var own = user.BranchId ?? throw new ForbiddenException("Tài khoản của bạn chưa được gán chi nhánh.");
             query = query.Where(v => v.BranchId == null || v.BranchId == own);
         }
 

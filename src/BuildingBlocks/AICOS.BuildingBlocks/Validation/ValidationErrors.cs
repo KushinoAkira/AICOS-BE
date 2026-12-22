@@ -38,7 +38,7 @@ public static partial class CommonRules
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            errors.Add(field, $"{label} is required.");
+            errors.Add(field, $"{CommonRules.Vi(label)} là bắt buộc.");
         }
         else
         {
@@ -50,7 +50,7 @@ public static partial class CommonRules
     {
         if (value?.Trim().Length > maxLength)
         {
-            errors.Add(field, $"{label} must be at most {maxLength} characters.");
+            errors.Add(field, $"{CommonRules.Vi(label)} tối đa {maxLength} ký tự.");
         }
     }
 
@@ -58,7 +58,7 @@ public static partial class CommonRules
     {
         if (value is null || value == Guid.Empty)
         {
-            errors.Add(field, $"{label} is required.");
+            errors.Add(field, $"{CommonRules.Vi(label)} là bắt buộc.");
         }
     }
 
@@ -67,7 +67,7 @@ public static partial class CommonRules
     {
         if (!string.IsNullOrWhiteSpace(value) && !PhoneRegex().IsMatch(value.Trim()))
         {
-            errors.Add(field, "Phone must contain 8-15 digits and may start with '+'.");
+            errors.Add(field, "Số điện thoại gồm 8-15 chữ số, có thể bắt đầu bằng '+'.");
         }
     }
 
@@ -81,7 +81,7 @@ public static partial class CommonRules
         MaxLength(errors, field, value, "Email", 255);
         if (!EmailRegex().IsMatch(value.Trim()))
         {
-            errors.Add(field, "Email is not a valid email address.");
+            errors.Add(field, "Email chưa hợp lệ.");
         }
     }
 
@@ -90,7 +90,7 @@ public static partial class CommonRules
         Required(errors, field, value, "Email", 255);
         if (!errors.Has(field) && !EmailRegex().IsMatch(value!.Trim()))
         {
-            errors.Add(field, "Email is not a valid email address.");
+            errors.Add(field, "Email chưa hợp lệ.");
         }
     }
 
@@ -104,7 +104,7 @@ public static partial class CommonRules
         MaxLength(errors, field, value, label, 1000);
         if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
         {
-            errors.Add(field, $"{label} must be an absolute http(s) URL.");
+            errors.Add(field, $"{CommonRules.Vi(label)} phải là đường dẫn http(s) đầy đủ.");
         }
     }
 
@@ -112,11 +112,11 @@ public static partial class CommonRules
     {
         if (value is null)
         {
-            errors.Add(field, $"{label} is required.");
+            errors.Add(field, $"{CommonRules.Vi(label)} là bắt buộc.");
         }
         else if (value <= 0 || value > max)
         {
-            errors.Add(field, $"{label} must be greater than 0 and at most {max:0.##}.");
+            errors.Add(field, $"{CommonRules.Vi(label)} phải lớn hơn 0 và tối đa {max:0.##}.");
         }
     }
 
@@ -124,11 +124,11 @@ public static partial class CommonRules
     {
         if (value is null)
         {
-            errors.Add(field, $"{label} is required.");
+            errors.Add(field, $"{CommonRules.Vi(label)} là bắt buộc.");
         }
         else if (value < 0 || value > max)
         {
-            errors.Add(field, $"{label} must be between 0 and {max:0.##}.");
+            errors.Add(field, $"{CommonRules.Vi(label)} phải từ 0 đến {max:0.##}.");
         }
     }
 
@@ -136,11 +136,11 @@ public static partial class CommonRules
     {
         if (value is null)
         {
-            errors.Add(field, $"{label} is required.");
+            errors.Add(field, $"{CommonRules.Vi(label)} là bắt buộc.");
         }
         else if (value < min || value > max)
         {
-            errors.Add(field, $"{label} must be between {min} and {max}.");
+            errors.Add(field, $"{CommonRules.Vi(label)} phải từ {min} đến {max}.");
         }
     }
 
@@ -150,9 +150,24 @@ public static partial class CommonRules
     {
         if (value is null || !Enum.IsDefined(value.Value))
         {
-            errors.Add(field, $"{label} is required ({string.Join(", ", Enum.GetNames<TEnum>())}).");
+            errors.Add(field, $"{CommonRules.Vi(label)} là bắt buộc ({string.Join(", ", Enum.GetNames<TEnum>())}).");
         }
     }
+
+    private static readonly Dictionary<string, string> ViLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Full name"] = "Họ tên", ["FullName"] = "Họ tên", ["Name"] = "Tên", ["Email"] = "Email", ["Reason"] = "Lý do",
+        ["Note"] = "Ghi chú", ["Notes"] = "Ghi chú", ["Description"] = "Mô tả", ["Status"] = "Trạng thái", ["Amount"] = "Số tiền",
+        ["Reference"] = "Mã tham chiếu", ["Payment reference"] = "Mã thanh toán", ["Position"] = "Vị trí", ["Type"] = "Loại",
+        ["Employee"] = "Nhân viên", ["Shift"] = "Ca làm", ["Work shift"] = "Ca làm", ["Order"] = "Đơn hàng", ["Product"] = "Sản phẩm",
+        ["Bank"] = "Ngân hàng", ["Item note"] = "Ghi chú món", ["Value"] = "Giá trị", ["Tenant name"] = "Tên thương hiệu",
+        ["Table number"] = "Số bàn", ["Request key"] = "Mã yêu cầu", ["Reply"] = "Phản hồi", ["Comment"] = "Nhận xét",
+        ["Code"] = "Mã", ["Capacity"] = "Sức chứa", ["Area"] = "Khu vực", ["Kind"] = "Loại", ["Contract type"] = "Loại hợp đồng",
+        ["Promotion code"] = "Mã khuyến mãi", ["Order type"] = "Loại đơn", ["Delivery address"] = "Địa chỉ giao hàng",
+        ["Required order amount"] = "Giá trị đơn tối thiểu", ["Bank transaction reference"] = "Mã giao dịch ngân hàng",
+    };
+
+    public static string Vi(string label) => ViLabels.TryGetValue(label, out var vi) ? vi : label;
 
     [GeneratedRegex(@"^\+?[0-9]{8,15}$")]
     private static partial Regex PhoneRegex();

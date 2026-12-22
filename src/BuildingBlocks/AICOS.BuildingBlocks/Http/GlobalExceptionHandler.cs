@@ -34,7 +34,7 @@ internal sealed class GlobalExceptionHandler(
             {
                 Status = StatusCodes.Status409Conflict,
                 Title = "Concurrency conflict",
-                Detail = "The record was modified by someone else. Reload and try again.",
+                Detail = "Dữ liệu vừa được người khác thay đổi. Hãy tải lại rồi thử lại.",
                 Extensions = { ["errorCode"] = "concurrency_conflict" },
             },
             _ => new ProblemDetails

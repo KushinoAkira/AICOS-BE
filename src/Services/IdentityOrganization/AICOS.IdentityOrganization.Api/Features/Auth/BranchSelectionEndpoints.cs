@@ -47,8 +47,8 @@ public static class BranchSelectionEndpoints
         IWorkforceDirectory workforce,
         CancellationToken ct)
     {
-        var userId = currentUser.UserId ?? throw new UnauthorizedException("Not signed in.");
-        var tenantId = currentUser.TenantId ?? throw new ForbiddenException("Your account does not belong to a brand.", "tenant.required");
+        var userId = currentUser.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
+        var tenantId = currentUser.TenantId ?? throw new ForbiddenException("Tài khoản của bạn chưa thuộc thương hiệu nào.", "tenant.required");
 
         var scheduled = await GetScheduleAsync(workforce, ct);
         var home = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.BranchId).FirstOrDefaultAsync(ct);
@@ -121,9 +121,9 @@ public static class BranchSelectionEndpoints
         TimeProvider clock,
         CancellationToken ct)
     {
-        var userId = currentUser.UserId ?? throw new UnauthorizedException("Not signed in.");
+        var userId = currentUser.UserId ?? throw new UnauthorizedException("Bạn chưa đăng nhập.");
         var sessionId = currentUser.SessionId
-            ?? throw new ForbiddenException("This sign-in has no session to change.", "session.required");
+            ?? throw new ForbiddenException("Phiên đăng nhập này không có gì để đổi.", "session.required");
 
         var session = await db.UserSessions.FirstOrDefaultAsync(s => s.Id == sessionId && s.UserId == userId, ct)
             ?? throw new NotFoundException("Session", sessionId);
@@ -131,14 +131,14 @@ public static class BranchSelectionEndpoints
         var now = clock.GetUtcNow().UtcDateTime;
         if (!session.IsActive(now))
         {
-            throw new UnauthorizedException("This sign-in has expired. Please sign in again.", "auth.session_expired");
+            throw new UnauthorizedException("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.", "auth.session_expired");
         }
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct)
             ?? throw new NotFoundException("User", userId);
 
         var branchId = request.BranchId ?? user.BranchId
-            ?? throw new ValidationFailedException(nameof(request.BranchId), "Choose the branch you work at.");
+            ?? throw new ValidationFailedException(nameof(request.BranchId), "Hãy chọn chi nhánh bạn làm việc.");
 
         // The shift plan decides: a branch counts only while the person is scheduled there.
         var scheduled = await GetScheduleAsync(workforce, ct);
@@ -151,7 +151,7 @@ public static class BranchSelectionEndpoints
         if (!allowed.Contains(branchId))
         {
             throw new ForbiddenException(
-                "You are not scheduled at this branch, so you cannot work there. Ask the branch manager to assign you a shift.",
+                "Bạn chưa được xếp ca ở chi nhánh này nên chưa làm việc tại đó được. Hãy nhờ quản lý chi nhánh xếp ca cho bạn.",
                 "branch.not_assigned");
         }
 
@@ -165,7 +165,7 @@ public static class BranchSelectionEndpoints
 
         if (branch.Status != BranchStatus.Active)
         {
-            throw new ForbiddenException("This branch is suspended.", "branch.suspended");
+            throw new ForbiddenException("Chi nhánh này đang tạm ngưng.", "branch.suspended");
         }
 
         session.SetActiveBranch(branchId);
