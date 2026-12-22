@@ -12,7 +12,7 @@
           moi thang 1 ngay nghi phep co luong.
         - PartTime: ~5 ngay/tuan, ca 5.5 gio, moi ngay 1 ca, khong lam hai ca lien nhau (khong tang ca), thinh thoang vang mat.
         - Gio vao/ra lech vai phut. Tat ca da duyet (Approved). Ca mau co ghi chu "seed-payroll".
-   5. Nghi phep co luong (FullTime), thuong / phat / ung luong, bang API bang tai khoan QUAN LY chi nhanh.
+   5. Nghi phep co luong (FullTime), thuong / ung luong, bang API bang tai khoan QUAN LY chi nhanh.
    6. Chot ky luong tung chi nhanh bang tai khoan QUAN LY (Chu quan KHONG chot duoc luong nhan vien).
    7. -Pay: ghi nhan da tra (chuyen khoan cho nguoi co tai khoan, tien mat cho nguoi con lai).
    8. Luong QUAN LY: Chu quan dat luong thang cho tung quan ly, chot ky luong quan ly, ghi nhan chuyen khoan (-Pay).
@@ -33,7 +33,7 @@ param(
   [switch]$Undo,
   [switch]$FixExisting,
   [switch]$SetDefaultRules,
-  [switch]$WithAdjustments,   # them thuong/phat/ung luong/phu cap mau (mac dinh KHONG them)
+  [switch]$WithAdjustments,   # them thuong/ung luong/phu cap mau (mac dinh KHONG them)
   [decimal]$FullTimeSalary = 0,   # 0 = khong dat luong co ban rieng, tinh theo cau hinh luong cua chu
   [decimal]$ManagerSalary = 12000000,
   [string]$Api = "http://localhost:8080/api/v1",
@@ -333,7 +333,6 @@ ORDER BY e.id, abs(hashtext(e.id::text || d::text)::bigint);
     if ($first.AddDays(14) -gt $cut) { $mid = $cutoff }
     $plan = @(
       @{ i = 0; cat = "Bonus"; amt = 200000; why = "thuong chuyen can"; date = $cutoff },
-      @{ i = 1; cat = "Penalty"; amt = -50000; why = "di tre"; date = $mid },
       @{ i = 2; cat = "Advance"; amt = -500000; why = "ung luong"; date = $mid },
       @{ i = 0; cat = "Allowance"; amt = 100000; why = "phu cap xang xe"; date = $cutoff }
     )

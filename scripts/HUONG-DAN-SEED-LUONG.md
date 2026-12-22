@@ -32,7 +32,7 @@ Quy tắc lương lấy từ `Cài đặt → Quy tắc lương` của brand (n�
 
 - **Full-time**: được đặt lương cơ bản (mặc định 7.000.000). Làm thứ 2 - thứ 7 ca hành chính 8 giờ, khoảng 1/5 số ngày ở lại tăng ca, Chủ nhật chỉ làm thỉnh thoảng (tăng ca hệ số Chủ nhật), mỗi tháng 1 ngày nghỉ phép có lương. Có bảo hiểm và phụ cấp.
 - **Part-time**: lương theo giờ của brand, khoảng 5 ngày/tuần ca 5,5 giờ, thỉnh thoảng ca đôi 11 giờ (có tăng ca), thỉnh thoảng vắng mặt.
-- Mỗi chi nhánh có thưởng chuyên cần, phạt đi trễ, ứng lương, phụ cấp xăng xe (qua API, bằng tài khoản quản lý chi nhánh).
+- Mỗi chi nhánh có thưởng, ứng lương, phụ cấp xăng xe (qua API, bằng tài khoản quản lý chi nhánh).
 - Tài khoản ngân hàng cho nhân viên (VCB, số giả), trừ người cuối mỗi chi nhánh để test trả tiền mặt.
 - Lương quản lý: Chủ quán đặt lương tháng từng quản lý (mặc định 12.000.000), chốt kỳ lương quản lý, có thưởng +500.000 cho người đầu và trừ 200.000 người thứ hai.
 
@@ -48,7 +48,7 @@ Tài khoản quản lý được tìm từ danh sách người dùng (role Branc
 
 ## Checklist test
 
-1. Quản lý → Bảng lương → tháng 8: thấy full-time có lương cơ bản, bảo hiểm, phụ cấp, nghỉ phép; part-time có giờ tăng ca; thưởng/phạt/ứng lương hiện đúng cột.
+1. Quản lý → Bảng lương → tháng 8: thấy full-time có lương cơ bản, bảo hiểm, phụ cấp, nghỉ phép; part-time có giờ tăng ca; thưởng/ứng lương hiện đúng cột.
 2. Ghi nhận đã trả: chuyển khoản (bắt buộc mã giao dịch, người chưa có tài khoản không chọn được), tiền mặt cho người còn lại. Sau khi có người đã trả thì nút "Mở lại kỳ" bị khoá.
 3. Chủ quán → Lương quản lý: tháng 8, 9 đã chốt; ghi nhận chuyển khoản; mở lại kỳ (khi chưa trả) và chốt lại.
 4. Nhân viên → Phiếu lương: thấy kỳ, trạng thái đã nhận, mã giao dịch.
