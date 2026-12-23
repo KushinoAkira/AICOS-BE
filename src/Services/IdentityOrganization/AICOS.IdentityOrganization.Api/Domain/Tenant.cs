@@ -78,6 +78,13 @@ public sealed class Tenant : AuditableEntity<Guid>
     /// <summary>The payment reference the owner got from the (simulated) checkout; the Super Admin checks it before recording the payment.</summary>
     public string? PaymentClaimReference { get; private set; }
 
+    /// <summary>What payOS reported for the plan fee paid while registering: the time of the bank transaction, the money received and its reference. Null while unknown.</summary>
+    public DateTime? PaymentPaidAtUtc { get; private set; }
+
+    public decimal? PaymentReceivedAmount { get; private set; }
+
+    public string? PaymentTransactionRef { get; private set; }
+
     public DateTime? DeletedAtUtc { get; private set; }
 
     public string? DeleteReason { get; private set; }
@@ -86,6 +93,13 @@ public sealed class Tenant : AuditableEntity<Guid>
     {
         RequestedPlanId = planId;
         PaymentClaimReference = string.IsNullOrWhiteSpace(paymentReference) ? null : paymentReference.Trim();
+    }
+
+    public void RecordPaymentDetails(DateTime? paidAtUtc, decimal? receivedAmount, string? transactionRef)
+    {
+        PaymentPaidAtUtc = paidAtUtc ?? PaymentPaidAtUtc;
+        PaymentReceivedAmount = receivedAmount ?? PaymentReceivedAmount;
+        PaymentTransactionRef = string.IsNullOrWhiteSpace(transactionRef) ? PaymentTransactionRef : transactionRef.Trim();
     }
 
     /// <summary>A new brand waits for its first payment before anyone can use it.</summary>

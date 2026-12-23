@@ -502,6 +502,20 @@ namespace AICOS.IdentityOrganization.Api.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("payment_claim_reference");
 
+                    b.Property<DateTime?>("PaymentPaidAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("payment_paid_at_utc");
+
+                    b.Property<decimal?>("PaymentReceivedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("payment_received_amount");
+
+                    b.Property<string>("PaymentTransactionRef")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("payment_transaction_ref");
+
                     b.Property<string>("PrimaryColor")
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)")
