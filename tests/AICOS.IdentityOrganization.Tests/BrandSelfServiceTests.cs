@@ -394,6 +394,38 @@ public sealed class BrandSelfServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_bank_transaction_code_is_refused_for_reconcile_and_never_stored_as_a_payment()
+    {
+        var plan = await NewPlanAsync();
+        var saved = await RegisterWithCodeAsync(_anonymous, _factory,
+            new RegisterBrandRequest("Quán X", "quan-x", "Chủ", "x@example.com", "0901234567", "Brand1234", "Brand1234", null, plan.Id, null, PayLater: true));
+        var tenantId = (await saved.Content.ReadFromJsonAsync<RegisterBrandResponse>(Json))!.TenantId;
+
+        var response = await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenantId}/payment/reconcile", new ReconcilePaymentRequest("FT26357813175406"), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("mã giao dịch ngân hàng");
+        (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{tenantId}", Json))!.PaymentClaimReference.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_typed_reference_that_was_never_verified_is_replaced_by_a_verified_payOS_payment()
+    {
+        var plan = await NewPlanAsync();
+        // The older simulated payment: any text is kept as typed.
+        (await RegisterWithCodeAsync(_anonymous, _factory, new RegisterBrandRequest("Quán X", "quan-x", "Chủ", "x@example.com", null, "Brand1234", "Brand1234", null, plan.Id, "FT26357813175406"))).StatusCode.Should().Be(HttpStatusCode.Created);
+        var tenant = (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Base}/tenants?status=Pending", Json))!.Items.Single(t => t.Code == "quan-x");
+        tenant.PaymentClaimReference.Should().Be("FT26357813175406");
+        const string reference = "9007199254000031";
+        _factory.PlanPayments.SetPaid(reference, 490_000, new DateTime(2026, 12, 23, 15, 45, 36, DateTimeKind.Utc), "FT26357813175406");
+
+        var done = await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenant.Id}/payment/reconcile", new ReconcilePaymentRequest(reference), Json);
+
+        done.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await done.Content.ReadFromJsonAsync<TenantResponse>(Json))!.PaymentClaimReference.Should().Be("payos:" + reference);
+    }
+
+    [Fact]
     public async Task A_payment_already_used_by_another_registration_cannot_be_linked_again()
     {
         var plan = await NewPlanAsync();

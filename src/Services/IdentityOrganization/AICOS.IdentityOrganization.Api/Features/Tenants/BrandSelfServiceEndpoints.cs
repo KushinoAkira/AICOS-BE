@@ -269,18 +269,27 @@ public static partial class BrandSelfServiceEndpoints
         var errors = new ValidationErrors();
         CommonRules.Required(errors, nameof(r.PaymentReference), r.PaymentReference, "Mã đơn payOS", 80);
         errors.ThrowIfAny();
+        var typed = r.PaymentReference!.Trim();
+        if (!PlanPaymentReference.IsPlanPaymentReference(typed))
+        {
+            throw new ValidationFailedException(nameof(r.PaymentReference), typed.Any(char.IsAsciiLetter)
+                ? "Đây là mã giao dịch ngân hàng, không phải mã đơn payOS. Hãy nhập mã đơn payOS gồm 10-16 chữ số."
+                : "Mã đơn payOS gồm 10-16 chữ số.");
+        }
+
         var tenant = await FindAsync(db, id, ct);
         if (tenant.Status != TenantStatus.Pending)
         {
             throw new ConflictException("Chỉ đối soát được đăng ký đang chờ duyệt.", "tenant.reconcile_not_pending");
         }
 
-        if (tenant.PaymentClaimReference is not null)
+        if (tenant.PaymentClaimReference is { } claim && claim.StartsWith(PlanPaymentReference.Prefix, StringComparison.Ordinal))
         {
-            throw new ConflictException("Đăng ký này đã có thanh toán.", "tenant.payment_already_attached");
+            throw new ConflictException("Đăng ký này đã có thanh toán payOS đã xác minh.", "tenant.payment_already_attached");
         }
 
-        await AttachVerifiedPaymentAsync(tenant, r.PaymentReference!, db, planPayments, subscriptions.Value, ct);
+        // A reference that was typed and never checked with payOS does not count as a payment: the verified one replaces it.
+        await AttachVerifiedPaymentAsync(tenant, typed, db, planPayments, subscriptions.Value, ct);
         return await TenantResponse.FromAsync(tenant, db, ct);
     }
 
@@ -334,7 +343,7 @@ public static partial class BrandSelfServiceEndpoints
             {
                 PlanPaymentState.Failed => "Liên kết thanh toán đã bị hủy hoặc hết hạn. Hãy thanh toán lại.",
                 PlanPaymentState.Pending => "Phí gói chưa về. Hãy hoàn tất chuyển khoản rồi thử lại.",
-                _ => "Mã thanh toán không hợp lệ cho gói này.",
+                _ => "Không tìm thấy đơn payOS này, hoặc số tiền không đúng gói của đăng ký.",
             });
         }
 
