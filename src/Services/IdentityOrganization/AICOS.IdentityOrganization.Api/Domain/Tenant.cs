@@ -79,6 +79,9 @@ public sealed class Tenant : AuditableEntity<Guid>
     public string? PaymentClaimReference { get; private set; }
 
     /// <summary>What payOS reported for the plan fee paid while registering: the time of the bank transaction, the money received and its reference. Null while unknown.</summary>
+    /// <summary>The payOS order code the registration page opened for this registration. Not proof of payment: the background check asks payOS and only then links it.</summary>
+    public string? PendingPaymentCode { get; private set; }
+
     public DateTime? PaymentPaidAtUtc { get; private set; }
 
     public decimal? PaymentReceivedAmount { get; private set; }
@@ -94,6 +97,8 @@ public sealed class Tenant : AuditableEntity<Guid>
         RequestedPlanId = planId;
         PaymentClaimReference = string.IsNullOrWhiteSpace(paymentReference) ? null : paymentReference.Trim();
     }
+
+    public void SetPendingPaymentCode(string? code) => PendingPaymentCode = string.IsNullOrWhiteSpace(code) ? null : code.Trim();
 
     public void RecordPaymentDetails(DateTime? paidAtUtc, decimal? receivedAmount, string? transactionRef)
     {

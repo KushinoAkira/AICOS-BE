@@ -394,6 +394,85 @@ public sealed class BrandSelfServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task The_server_links_a_payment_by_itself_once_payOS_says_it_was_paid_even_when_nobody_comes_back_to_the_tab()
+    {
+        var plan = await NewPlanAsync();
+        var saved = await RegisterWithCodeAsync(_anonymous, _factory,
+            new RegisterBrandRequest("Quán X", "quan-x", "Chủ", "x@example.com", "0901234567", "Brand1234", "Brand1234", null, plan.Id, null, PayLater: true));
+        var tenantId = (await saved.Content.ReadFromJsonAsync<RegisterBrandResponse>(Json))!.TenantId;
+        const string reference = "9007199254000041";
+        Task<HttpResponseMessage> Note(string email, string code) => _anonymous.PostAsJsonAsync($"{Base}/auth/register-brand/payment-link", new PaymentLinkRequest(tenantId, email, code), Json);
+        async Task<int> RunJobAsync() { await using var scope = _factory.Services.CreateAsyncScope(); return await scope.ServiceProvider.GetRequiredService<PlanPaymentReconcileJob>().RunAsync(CancellationToken.None); }
+
+        (await Note("someone@else.com", reference)).StatusCode.Should().Be(HttpStatusCode.NotFound);      // not the owner
+        (await Note("x@example.com", "FT26357813175406")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Note("x@example.com", reference)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await RunJobAsync()).Should().Be(0);                                                              // payOS does not know it yet
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Pending);
+        (await RunJobAsync()).Should().Be(0);
+        (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{tenantId}", Json))!.PaymentClaimReference.Should().BeNull();
+
+        _factory.PlanPayments.SetPaid(reference, 490_000, new DateTime(2026, 12, 23, 15, 45, 36, DateTimeKind.Utc), "FT1");
+        (await RunJobAsync()).Should().Be(1);
+        (await RunJobAsync()).Should().Be(0);                                                              // linked once
+        var tenant = (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{tenantId}", Json))!;
+        (tenant.PaymentClaimReference, tenant.PaymentReceivedAmount).Should().Be(("payos:" + reference, 490_000m));
+    }
+
+    [Fact]
+    public async Task Reconcile_without_a_typed_code_uses_the_code_the_registration_page_opened_and_says_why_when_there_is_none()
+    {
+        var plan = await NewPlanAsync();
+        var saved = await RegisterWithCodeAsync(_anonymous, _factory,
+            new RegisterBrandRequest("Quán X", "quan-x", "Chủ", "x@example.com", "0901234567", "Brand1234", "Brand1234", null, plan.Id, null, PayLater: true));
+        var tenantId = (await saved.Content.ReadFromJsonAsync<RegisterBrandResponse>(Json))!.TenantId;
+        Task<HttpResponseMessage> Auto() => _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenantId}/payment/reconcile", new ReconcilePaymentRequest(null), Json);
+
+        var none = await Auto();
+        none.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await none.Content.ReadAsStringAsync()).Should().Contain("chưa có mã đơn payOS");
+
+        const string reference = "9007199254000042";
+        (await _anonymous.PostAsJsonAsync($"{Base}/auth/register-brand/payment-link", new PaymentLinkRequest(tenantId, "x@example.com", reference), Json)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        _factory.PlanPayments.SetPaid(reference, 490_000, new DateTime(2026, 12, 23, 15, 45, 36, DateTimeKind.Utc), "FT2");
+        var done = await Auto();
+        done.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await done.Content.ReadFromJsonAsync<TenantResponse>(Json))!.PaymentClaimReference.Should().Be("payos:" + reference);
+    }
+
+    [Fact]
+    public async Task A_bank_transaction_code_is_refused_for_reconcile_and_never_stored_as_a_payment()
+    {
+        var plan = await NewPlanAsync();
+        var saved = await RegisterWithCodeAsync(_anonymous, _factory,
+            new RegisterBrandRequest("Quán X", "quan-x", "Chủ", "x@example.com", "0901234567", "Brand1234", "Brand1234", null, plan.Id, null, PayLater: true));
+        var tenantId = (await saved.Content.ReadFromJsonAsync<RegisterBrandResponse>(Json))!.TenantId;
+
+        var response = await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenantId}/payment/reconcile", new ReconcilePaymentRequest("FT26357813175406"), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("mã giao dịch ngân hàng");
+        (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{tenantId}", Json))!.PaymentClaimReference.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_typed_reference_that_was_never_verified_is_replaced_by_a_verified_payOS_payment()
+    {
+        var plan = await NewPlanAsync();
+        // The older simulated payment: any text is kept as typed.
+        (await RegisterWithCodeAsync(_anonymous, _factory, new RegisterBrandRequest("Quán X", "quan-x", "Chủ", "x@example.com", null, "Brand1234", "Brand1234", null, plan.Id, "FT26357813175406"))).StatusCode.Should().Be(HttpStatusCode.Created);
+        var tenant = (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Base}/tenants?status=Pending", Json))!.Items.Single(t => t.Code == "quan-x");
+        tenant.PaymentClaimReference.Should().Be("FT26357813175406");
+        const string reference = "9007199254000031";
+        _factory.PlanPayments.SetPaid(reference, 490_000, new DateTime(2026, 12, 23, 15, 45, 36, DateTimeKind.Utc), "FT26357813175406");
+
+        var done = await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenant.Id}/payment/reconcile", new ReconcilePaymentRequest(reference), Json);
+
+        done.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await done.Content.ReadFromJsonAsync<TenantResponse>(Json))!.PaymentClaimReference.Should().Be("payos:" + reference);
+    }
+
+    [Fact]
     public async Task A_payment_already_used_by_another_registration_cannot_be_linked_again()
     {
         var plan = await NewPlanAsync();

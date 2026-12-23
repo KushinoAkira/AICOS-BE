@@ -516,6 +516,11 @@ namespace AICOS.IdentityOrganization.Api.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("payment_transaction_ref");
 
+                    b.Property<string>("PendingPaymentCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("pending_payment_code");
+
                     b.Property<string>("PrimaryColor")
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)")

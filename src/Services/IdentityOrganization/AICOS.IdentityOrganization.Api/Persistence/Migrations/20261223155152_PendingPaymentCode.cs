@@ -1,0 +1,31 @@
+﻿using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace AICOS.IdentityOrganization.Api.Persistence.Migrations
+{
+    /// <inheritdoc />
+    public partial class PendingPaymentCode : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.AddColumn<string>(
+                name: "pending_payment_code",
+                schema: "identity",
+                table: "tenants",
+                type: "character varying(80)",
+                maxLength: 80,
+                nullable: true);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropColumn(
+                name: "pending_payment_code",
+                schema: "identity",
+                table: "tenants");
+        }
+    }
+}
