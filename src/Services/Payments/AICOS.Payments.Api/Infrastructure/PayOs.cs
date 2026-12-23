@@ -382,10 +382,12 @@ public sealed class PayOsGateway(
         switch (Text(data, "status"))
         {
             case "PAID" when data.TryGetProperty("amountPaid", out var paid) && paid.TryGetInt64(out var amountPaid) && amountPaid >= decimal.ToInt64(expectedAmount):
-                var reference = data.TryGetProperty("transactions", out var transactions) && transactions.ValueKind == JsonValueKind.Array && transactions.GetArrayLength() > 0
-                    ? Text(transactions[transactions.GetArrayLength() - 1], "reference")
-                    : null;
-                return new GatewayStatus(ProviderState.Succeeded, string.IsNullOrEmpty(reference) ? Text(data, "id") : reference, null, amountPaid);
+                var last = data.TryGetProperty("transactions", out var transactions) && transactions.ValueKind == JsonValueKind.Array && transactions.GetArrayLength() > 0
+                    ? transactions[transactions.GetArrayLength() - 1]
+                    : (JsonElement?)null;
+                var reference = last is { } tx ? Text(tx, "reference") : null;
+                var paidAt = last is { } tx2 ? ParseTransactionTime(Text(tx2, "transactionDateTime")) : null;
+                return new GatewayStatus(ProviderState.Succeeded, string.IsNullOrEmpty(reference) ? Text(data, "id") : reference, null, amountPaid, paidAt);
             case "CANCELLED":
                 return new GatewayStatus(ProviderState.Failed, null, "The customer cancelled the payment on payOS.");
             case "EXPIRED":
@@ -396,6 +398,27 @@ public sealed class PayOsGateway(
                 return pending;   // PENDING, PROCESSING, UNDERPAID (the customer sent less: reconciliation shows it)
         }
     }
+
+    /// <summary>payOS writes the bank transaction time in Vietnam time, usually without an offset ("2026-12-22 23:25:01"): such a value is read as UTC+7.</summary>
+    public static DateTime? ParseTransactionTime(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var styles = System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal;
+        if (DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var withOffset) && HasOffset(text))
+        {
+            return withOffset.UtcDateTime;
+        }
+
+        return DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, styles, out var local)
+            ? DateTime.SpecifyKind(local.AddHours(-7), DateTimeKind.Utc)
+            : null;
+    }
+
+    private static bool HasOffset(string text) => text.EndsWith('Z') || text.LastIndexOfAny(['+', '-']) > 9;
 
     public Task<GatewayRefundResult> RefundAsync(Payment payment, decimal amount, string reason, CancellationToken ct) =>
         Task.FromResult(new GatewayRefundResult(

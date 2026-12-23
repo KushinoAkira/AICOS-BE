@@ -296,6 +296,37 @@ public sealed class PayOsTests : PaymentTestBase
     }
 
     [Fact]
+    public async Task A_paid_plan_link_reports_the_amount_the_bank_transaction_time_and_its_reference()
+    {
+        var payment = await StartAsync(Guid.NewGuid(), 74_000);
+        var code = OrderCodeOf(payment);
+        Api.Answer = _ => new
+        {
+            code = "00", desc = "success",
+            data = new { orderCode = code, id = "plink1", status = "PAID", amount = 74_000, amountPaid = 74_000, transactions = new[] { new { reference = "FT999", amount = 74_000, transactionDateTime = "2026-12-22 23:25:01" } } },
+        };
+
+        var status = await F.Services.GetRequiredService<AICOS.Payments.Api.Infrastructure.PayOsGateway>().QueryPlanAsync(code, 74_000, CancellationToken.None);
+
+        status.State.Should().Be(AICOS.Payments.Api.Domain.ProviderState.Succeeded);
+        (status.ProviderReference, status.ReceivedAmount, status.PaidAtUtc).Should().Be(("FT999", 74_000m, new DateTime(2026, 12, 22, 16, 25, 1, DateTimeKind.Utc)));
+    }
+
+    [Theory]
+    [InlineData("2026-12-22 23:25:01", "2026-12-22T16:25:01Z")]
+    [InlineData("2026-12-22T23:25:01+07:00", "2026-12-22T16:25:01Z")]
+    [InlineData("2026-12-22T16:25:01Z", "2026-12-22T16:25:01Z")]
+    public void The_transaction_time_of_payOS_is_read_as_vietnam_time_unless_it_carries_an_offset(string text, string utc) =>
+        AICOS.Payments.Api.Infrastructure.PayOsGateway.ParseTransactionTime(text).Should().Be(DateTime.Parse(utc, null, System.Globalization.DateTimeStyles.AdjustToUniversal));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not a time")]
+    public void An_unreadable_transaction_time_is_unknown_not_guessed(string? text) =>
+        AICOS.Payments.Api.Infrastructure.PayOsGateway.ParseTransactionTime(text).Should().BeNull();
+
+    [Fact]
     public async Task A_return_that_payOS_does_not_confirm_stays_pending_and_a_cancelled_one_fails()
     {
         var payment = await StartAsync(amount: 74_000);

@@ -31,6 +31,8 @@ public sealed record BrandRegistrationCodeRequest(string? Email, string? OwnerFu
 /// <summary>POST /auth/register-brand/payment: the plan fee of a saved registration was paid, so its payment reference is attached to it.</summary>
 public sealed record AttachBrandPaymentRequest(Guid? TenantId, string? Email, string? PaymentReference);
 
+public sealed record ReconcilePaymentRequest(string? PaymentReference);
+
 public sealed record RegisterBrandResponse(Guid TenantId, string Code, TenantStatus Status, string Message);
 
 public sealed record RejectTenantRequest(string? Reason);
@@ -78,6 +80,7 @@ public static partial class BrandSelfServiceEndpoints
         api.MapPost("/auth/register-brand/code", SendRegistrationCodeAsync).WithTags("Brand registration").AllowAnonymous();
         api.MapPost("/auth/register-brand/payment", AttachPaymentAsync).WithTags("Brand registration").AllowAnonymous();
 
+        api.MapPost("/tenants/{id:guid}/payment/reconcile", ReconcilePaymentAsync).WithTags("Tenants").RequireAuthorization(AicosPolicies.PlatformAdmin);
         api.MapPost("/tenants/{id:guid}/approve", ApproveAsync).WithTags("Tenants").RequireAuthorization(AicosPolicies.PlatformAdmin);
         api.MapPost("/tenants/{id:guid}/reject", RejectAsync).WithTags("Tenants").RequireAuthorization(AicosPolicies.PlatformAdmin);
 
@@ -127,7 +130,7 @@ public static partial class BrandSelfServiceEndpoints
 
         var code = Tenant.NormalizeCode(r.Code!);
         var payLater = r.PayLater && string.IsNullOrWhiteSpace(r.PaymentReference) && plan is { Fee: > 0 };
-        var paymentReference = payLater ? null : await ConfirmPlanPaymentAsync(r, plan, db, planPayments, subscriptions.Value, ct);
+        var (paymentReference, paymentDetails) = payLater ? (null, null) : await ConfirmPlanPaymentAsync(r, plan, db, planPayments, subscriptions.Value, ct);
 
         var existing = payLater ? await FindUnpaidRegistrationAsync(db, code, r.Email!, ct) : null;
         if (existing is not null)
@@ -155,6 +158,7 @@ public static partial class BrandSelfServiceEndpoints
 
         var tenant = Tenant.Register(r.BrandName!, code, r.Description);
         tenant.RequestPlan(r.PlanId, paymentReference);
+        tenant.RecordPaymentDetails(paymentDetails?.PaidAtUtc, paymentDetails?.PaidAmount, paymentDetails?.TransactionReference);
         var owner = new User(r.OwnerFullName!, r.Email!, username: null, r.Phone, AicosRoles.BrandAdmin, branchId: null, tenant.Id);
         owner.SetPassword(passwords.Hash(owner, r.Password!), mustChangePassword: false);
         if (orphan is not null)
@@ -251,12 +255,44 @@ public static partial class BrandSelfServiceEndpoints
             throw new ConflictException("Đăng ký này đã có thanh toán.", "tenant.payment_already_attached");
         }
 
-        var plan = tenant.RequestedPlanId is null ? null : await db.SubscriptionPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == tenant.RequestedPlanId, ct);
-        var reference = await ConfirmPlanPaymentAsync(
-            new RegisterBrandRequest(null, null, null, null, null, null, null, null, tenant.RequestedPlanId, r.PaymentReference), plan, db, planPayments, subscriptions.Value, ct);
-        tenant.RequestPlan(tenant.RequestedPlanId, reference);
-        await db.SaveChangesAsync(ct);
+        await AttachVerifiedPaymentAsync(tenant, r.PaymentReference!, db, planPayments, subscriptions.Value, ct);
         return Results.Ok(new RegisterBrandResponse(tenant.Id, tenant.Code, tenant.Status, "Payment recorded. You can sign in once the platform team approves the brand."));
+    }
+
+    /// <summary>
+    /// The platform owner links a plan payment to a registration that never got it (for example the payer left the registration tab). Nothing is trusted:
+    /// the reference is checked with payOS for this tenant's plan, and a payment already used by another registration is refused.
+    /// </summary>
+    private static async Task<TenantResponse> ReconcilePaymentAsync(
+        Guid id, ReconcilePaymentRequest r, IdentityOrganizationDbContext db, IPlanPaymentDirectory planPayments, IOptions<SubscriptionOptions> subscriptions, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.Required(errors, nameof(r.PaymentReference), r.PaymentReference, "Mã đơn payOS", 80);
+        errors.ThrowIfAny();
+        var tenant = await FindAsync(db, id, ct);
+        if (tenant.Status != TenantStatus.Pending)
+        {
+            throw new ConflictException("Chỉ đối soát được đăng ký đang chờ duyệt.", "tenant.reconcile_not_pending");
+        }
+
+        if (tenant.PaymentClaimReference is not null)
+        {
+            throw new ConflictException("Đăng ký này đã có thanh toán.", "tenant.payment_already_attached");
+        }
+
+        await AttachVerifiedPaymentAsync(tenant, r.PaymentReference!, db, planPayments, subscriptions.Value, ct);
+        return await TenantResponse.FromAsync(tenant, db, ct);
+    }
+
+    private static async Task AttachVerifiedPaymentAsync(
+        Tenant tenant, string paymentReference, IdentityOrganizationDbContext db, IPlanPaymentDirectory planPayments, SubscriptionOptions options, CancellationToken ct)
+    {
+        var plan = tenant.RequestedPlanId is null ? null : await db.SubscriptionPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == tenant.RequestedPlanId, ct);
+        var (reference, details) = await ConfirmPlanPaymentAsync(
+            new RegisterBrandRequest(null, null, null, null, null, null, null, null, tenant.RequestedPlanId, paymentReference), plan, db, planPayments, options, ct);
+        tenant.RequestPlan(tenant.RequestedPlanId, reference);
+        tenant.RecordPaymentDetails(details?.PaidAtUtc, details?.PaidAmount, details?.TransactionReference);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -264,7 +300,7 @@ public static partial class BrandSelfServiceEndpoints
     /// this plan (Payments asks payOS) and may be used by one registration only; with <c>Subscriptions:RequirePlanPayment</c> a paid plan
     /// cannot be registered without one. Any other reference is the older simulated payment and is kept as typed.
     /// </summary>
-    private static async Task<string?> ConfirmPlanPaymentAsync(
+    private static async Task<(string? Reference, PlanPaymentDetails? Details)> ConfirmPlanPaymentAsync(
         RegisterBrandRequest r, SubscriptionPlan? plan, IdentityOrganizationDbContext db, IPlanPaymentDirectory planPayments, SubscriptionOptions options, CancellationToken ct)
     {
         var reference = string.IsNullOrWhiteSpace(r.PaymentReference) ? null : r.PaymentReference.Trim();
@@ -276,7 +312,7 @@ public static partial class BrandSelfServiceEndpoints
                 throw new ValidationFailedException(nameof(r.PaymentReference), "Hãy chuyển khoản phí gói trước khi đăng ký.");
             }
 
-            return reference;
+            return (reference, null);
         }
 
         if (plan is null || !needsPayment)
@@ -290,7 +326,8 @@ public static partial class BrandSelfServiceEndpoints
             throw new ConflictException("Khoản thanh toán này đã được dùng để đăng ký một thương hiệu.", "tenant.payment_already_used");
         }
 
-        var state = await planPayments.GetAsync(reference, plan.Id, ct);
+        var details = await planPayments.GetDetailsAsync(reference, plan.Id, ct);
+        var state = details.State;
         if (state != PlanPaymentState.Paid)
         {
             throw new ValidationFailedException(nameof(r.PaymentReference), state switch
@@ -301,7 +338,7 @@ public static partial class BrandSelfServiceEndpoints
             });
         }
 
-        return confirmed;
+        return (confirmed, details);
     }
 
     private static async Task<TenantResponse> ApproveAsync(

@@ -368,6 +368,62 @@ public sealed class BrandSelfServiceTests : IDisposable
         (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{registration.TenantId}", Json))!.PaymentClaimReference.Should().Be("payos:" + reference);
     }
 
+    [Fact]
+    public async Task The_platform_owner_links_a_verified_payment_to_a_registration_that_never_got_it()
+    {
+        var plan = await NewPlanAsync();
+        var saved = await RegisterWithCodeAsync(_anonymous, _factory,
+            new RegisterBrandRequest("Quán X", "quan-x", "Chủ", "x@example.com", "0901234567", "Brand1234", "Brand1234", null, plan.Id, null, PayLater: true));
+        var tenantId = (await saved.Content.ReadFromJsonAsync<RegisterBrandResponse>(Json))!.TenantId;
+        const string reference = "9007199254000021";
+        Task<HttpResponseMessage> Reconcile(string value, HttpClient? client = null) => (client ?? _superAdmin).PostAsJsonAsync($"{Base}/tenants/{tenantId}/payment/reconcile", new ReconcilePaymentRequest(value), Json);
+
+        (await Reconcile(reference, _anonymous)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await Reconcile(reference)).StatusCode.Should().Be(HttpStatusCode.BadRequest);                     // payOS does not know it: nothing is marked paid
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Pending);
+        (await Reconcile(reference)).StatusCode.Should().Be(HttpStatusCode.BadRequest);                     // not paid
+        (await _superAdmin.GetFromJsonAsync<TenantResponse>($"{Base}/tenants/{tenantId}", Json))!.PaymentClaimReference.Should().BeNull();
+
+        var paidAt = new DateTime(2026, 12, 23, 15, 5, 40, DateTimeKind.Utc);
+        _factory.PlanPayments.SetPaid(reference, 490_000, paidAt, "FT2612");
+        var done = await Reconcile(reference);
+        done.StatusCode.Should().Be(HttpStatusCode.OK);
+        var tenant = (await done.Content.ReadFromJsonAsync<TenantResponse>(Json))!;
+        (tenant.PaymentClaimReference, tenant.PaymentReceivedAmount, tenant.PaymentPaidAtUtc, tenant.PaymentTransactionRef).Should().Be(("payos:" + reference, 490_000m, paidAt, "FT2612"));
+        (await Reconcile(reference)).StatusCode.Should().Be(HttpStatusCode.Conflict);                       // linked once
+    }
+
+    [Fact]
+    public async Task A_payment_already_used_by_another_registration_cannot_be_linked_again()
+    {
+        var plan = await NewPlanAsync();
+        const string reference = "9007199254000022";
+        _factory.PlanPayments.Set(reference, PlanPaymentState.Paid);
+        (await RegisterOnPlanAsync(plan.Id, reference)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var saved = await RegisterWithCodeAsync(_anonymous, _factory,
+            new RegisterBrandRequest("Quán Y", "quan-y", "Chủ", "y@example.com", "0901234567", "Brand1234", "Brand1234", null, plan.Id, null, PayLater: true));
+        var tenantId = (await saved.Content.ReadFromJsonAsync<RegisterBrandResponse>(Json))!.TenantId;
+
+        var response = await _superAdmin.PostAsJsonAsync($"{Base}/tenants/{tenantId}/payment/reconcile", new ReconcilePaymentRequest(reference), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ErrorCodeAsync(response)).Should().Be("tenant.payment_already_used");
+    }
+
+    [Fact]
+    public async Task A_registration_that_pays_while_registering_keeps_what_payOS_reported()
+    {
+        var plan = await NewPlanAsync();
+        const string reference = "9007199254000023";
+        var paidAt = new DateTime(2026, 12, 23, 15, 5, 40, DateTimeKind.Utc);
+        _factory.PlanPayments.SetPaid(reference, 490_000, paidAt, "FT777");
+        (await RegisterOnPlanAsync(plan.Id, reference)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var tenant = (await _superAdmin.GetFromJsonAsync<PagedResponse<TenantResponse>>($"{Base}/tenants?status=Pending", Json))!.Items.Single(t => t.Code == "quan-x");
+
+        (tenant.PaymentReceivedAmount, tenant.PaymentPaidAtUtc, tenant.PaymentTransactionRef).Should().Be((490_000m, paidAt, "FT777"));
+    }
+
     private async Task<PlanResponse> NewPlanAsync(decimal fee = 490_000) =>
         (await (await _superAdmin.PostAsJsonAsync($"{Base}/subscription-plans", new PlanRequest("Gói Quán", "Basic", fee, BillingPeriod.Monthly, 1, 10, null), Json)).Content.ReadFromJsonAsync<PlanResponse>(Json))!;
 

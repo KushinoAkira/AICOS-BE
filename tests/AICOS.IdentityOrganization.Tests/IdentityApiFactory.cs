@@ -162,7 +162,19 @@ public sealed class FakePlanPayments : IPlanPaymentDirectory
 {
     private readonly ConcurrentDictionary<string, PlanPaymentState> _states = new();
 
+    private readonly ConcurrentDictionary<string, PlanPaymentDetails> _details = new();
+
     public void Set(string reference, PlanPaymentState state) => _states[reference] = state;
+
+    /// <summary>A paid reference with what payOS reported about the money.</summary>
+    public void SetPaid(string reference, decimal amount, DateTime paidAtUtc, string transaction)
+    {
+        _states[reference] = PlanPaymentState.Paid;
+        _details[reference] = new PlanPaymentDetails(PlanPaymentState.Paid, amount, paidAtUtc, transaction);
+    }
+
+    public Task<PlanPaymentDetails> GetDetailsAsync(string reference, Guid planId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_details.TryGetValue(reference, out var d) ? d : new PlanPaymentDetails(_states.TryGetValue(reference, out var state) ? state : PlanPaymentState.Unknown));
 
     public Task<PlanPaymentState> GetAsync(string reference, Guid planId, CancellationToken cancellationToken = default) =>
         Task.FromResult(_states.TryGetValue(reference, out var state) ? state : PlanPaymentState.Unknown);

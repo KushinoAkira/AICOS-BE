@@ -30,7 +30,11 @@ public sealed class DemoPlanPayments
 }
 
 /// <summary><c>Status</c>: <c>pending</c>, <c>paid</c> (payOS holds the full plan fee) or <c>failed</c> (the link was cancelled or expired).</summary>
-public sealed record PlanPaymentStatusResponse(string Reference, string Status, decimal Amount);
+/// <summary>
+/// <c>PaidAmount</c>, <c>PaidAtUtc</c> and <c>TransactionReference</c> are what payOS reports for a paid link (the money received, the bank transaction
+/// time and its reference); they are null while unpaid, for a demo payment and when payOS does not say.
+/// </summary>
+public sealed record PlanPaymentStatusResponse(string Reference, string Status, decimal Amount, decimal? PaidAmount = null, DateTime? PaidAtUtc = null, string? TransactionReference = null);
 
 /// <summary>
 /// The fee of a subscription plan, paid by bank transfer through payOS while a brand registers (no account exists yet, so both endpoints
@@ -93,7 +97,9 @@ public static class PlanPaymentEndpoints
 
         var status = await gateway.QueryPlanAsync(orderCode, plan.Fee, ct);
         var text = status.State switch { ProviderState.Succeeded => "paid", ProviderState.Failed => "failed", _ => "pending" };
-        return new PlanPaymentStatusResponse(reference, text, plan.Fee);
+        return status.State == ProviderState.Succeeded
+            ? new PlanPaymentStatusResponse(reference, text, plan.Fee, status.ReceivedAmount, status.PaidAtUtc, status.ProviderReference)
+            : new PlanPaymentStatusResponse(reference, text, plan.Fee);
     }
 
     /// <summary>The "I have transferred" button of a demo payment. Refused for a real payOS link and wherever simulation is off.</summary>

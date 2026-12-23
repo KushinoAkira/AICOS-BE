@@ -15,10 +15,17 @@ public enum PlanPaymentState
     Failed,
 }
 
+/// <summary>The state of a plan payment with what payOS reported about the money: the amount received, the bank transaction time and its reference (null when unknown).</summary>
+public sealed record PlanPaymentDetails(PlanPaymentState State, decimal? PaidAmount = null, DateTime? PaidAtUtc = null, string? TransactionReference = null);
+
 /// <summary>Asks the Payments service whether the payOS link behind a plan payment reference was paid in full for that plan.</summary>
 public interface IPlanPaymentDirectory
 {
     Task<PlanPaymentState> GetAsync(string reference, Guid planId, CancellationToken cancellationToken = default);
+
+    /// <summary>The state plus what payOS reported about the money. A directory that only knows the state returns no details.</summary>
+    async Task<PlanPaymentDetails> GetDetailsAsync(string reference, Guid planId, CancellationToken cancellationToken = default) =>
+        new(await GetAsync(reference, planId, cancellationToken));
 }
 
 /// <summary>A plan payment reference is the payOS order code: digits only.</summary>
@@ -37,7 +44,10 @@ internal sealed class HttpPlanPaymentDirectory(HttpClient http) : IPlanPaymentDi
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public async Task<PlanPaymentState> GetAsync(string reference, Guid planId, CancellationToken cancellationToken = default)
+    public async Task<PlanPaymentState> GetAsync(string reference, Guid planId, CancellationToken cancellationToken = default) =>
+        (await GetDetailsAsync(reference, planId, cancellationToken)).State;
+
+    public async Task<PlanPaymentDetails> GetDetailsAsync(string reference, Guid planId, CancellationToken cancellationToken = default)
     {
         HttpResponseMessage response;
         try
@@ -54,7 +64,7 @@ internal sealed class HttpPlanPaymentDirectory(HttpClient http) : IPlanPaymentDi
         {
             if ((int)response.StatusCode is 400 or 404 or 422)
             {
-                return PlanPaymentState.Unknown;
+                return new PlanPaymentDetails(PlanPaymentState.Unknown);
             }
 
             if (!response.IsSuccessStatusCode)
@@ -64,13 +74,22 @@ internal sealed class HttpPlanPaymentDirectory(HttpClient http) : IPlanPaymentDi
 
             var body = await response.Content.ReadFromJsonAsync<JsonElement>(Json, cancellationToken);
             var status = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("status", out var value) ? value.GetString() : null;
-            return status switch
+            var state = status switch
             {
                 "paid" => PlanPaymentState.Paid,
                 "failed" => PlanPaymentState.Failed,
                 "pending" => PlanPaymentState.Pending,
                 _ => PlanPaymentState.Unknown,
             };
+            if (state != PlanPaymentState.Paid)
+            {
+                return new PlanPaymentDetails(state);
+            }
+
+            decimal? amount = body.TryGetProperty("paidAmount", out var a) && a.ValueKind == JsonValueKind.Number && a.TryGetDecimal(out var parsed) ? parsed : null;
+            DateTime? paidAt = body.TryGetProperty("paidAtUtc", out var t) && t.ValueKind == JsonValueKind.String && t.TryGetDateTime(out var time) ? time.ToUniversalTime() : null;
+            var transaction = body.TryGetProperty("transactionReference", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+            return new PlanPaymentDetails(state, amount, paidAt, transaction);
         }
     }
 }
