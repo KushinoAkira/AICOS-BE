@@ -36,6 +36,7 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.Property(t => t.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(t => t.PaymentClaimReference).HasMaxLength(80);
         builder.Property(t => t.PaymentTransactionRef).HasMaxLength(80);
+        builder.Property(t => t.PendingPaymentCode).HasMaxLength(80);
         builder.Property(t => t.PaymentReceivedAmount).HasPrecision(18, 2);
         builder.Property(t => t.DeleteReason).HasMaxLength(300);
 

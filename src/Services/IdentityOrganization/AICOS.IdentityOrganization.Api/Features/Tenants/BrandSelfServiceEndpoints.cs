@@ -33,6 +33,8 @@ public sealed record AttachBrandPaymentRequest(Guid? TenantId, string? Email, st
 
 public sealed record ReconcilePaymentRequest(string? PaymentReference);
 
+public sealed record PaymentLinkRequest(Guid? TenantId, string? Email, string? PaymentReference);
+
 public sealed record RegisterBrandResponse(Guid TenantId, string Code, TenantStatus Status, string Message);
 
 public sealed record RejectTenantRequest(string? Reason);
@@ -79,6 +81,7 @@ public static partial class BrandSelfServiceEndpoints
         api.MapPost("/auth/register-brand", RegisterBrandAsync).WithTags("Brand registration").AllowAnonymous();
         api.MapPost("/auth/register-brand/code", SendRegistrationCodeAsync).WithTags("Brand registration").AllowAnonymous();
         api.MapPost("/auth/register-brand/payment", AttachPaymentAsync).WithTags("Brand registration").AllowAnonymous();
+        api.MapPost("/auth/register-brand/payment-link", NotePaymentLinkAsync).WithTags("Brand registration").AllowAnonymous();
 
         api.MapPost("/tenants/{id:guid}/payment/reconcile", ReconcilePaymentAsync).WithTags("Tenants").RequireAuthorization(AicosPolicies.PlatformAdmin);
         api.MapPost("/tenants/{id:guid}/approve", ApproveAsync).WithTags("Tenants").RequireAuthorization(AicosPolicies.PlatformAdmin);
@@ -266,11 +269,8 @@ public static partial class BrandSelfServiceEndpoints
     private static async Task<TenantResponse> ReconcilePaymentAsync(
         Guid id, ReconcilePaymentRequest r, IdentityOrganizationDbContext db, IPlanPaymentDirectory planPayments, IOptions<SubscriptionOptions> subscriptions, CancellationToken ct)
     {
-        var errors = new ValidationErrors();
-        CommonRules.Required(errors, nameof(r.PaymentReference), r.PaymentReference, "Mã đơn payOS", 80);
-        errors.ThrowIfAny();
-        var typed = r.PaymentReference!.Trim();
-        if (!PlanPaymentReference.IsPlanPaymentReference(typed))
+        var typed = r.PaymentReference?.Trim() ?? string.Empty;
+        if (typed.Length > 0 && !PlanPaymentReference.IsPlanPaymentReference(typed))
         {
             throw new ValidationFailedException(nameof(r.PaymentReference), typed.Any(char.IsAsciiLetter)
                 ? "Đây là mã giao dịch ngân hàng, không phải mã đơn payOS. Hãy nhập mã đơn payOS gồm 10-16 chữ số."
@@ -288,12 +288,53 @@ public static partial class BrandSelfServiceEndpoints
             throw new ConflictException("Đăng ký này đã có thanh toán payOS đã xác minh.", "tenant.payment_already_attached");
         }
 
+        // Nothing typed: use the order code the registration page opened for this registration ("tự tìm").
+        typed = typed.Length > 0 ? typed : tenant.PendingPaymentCode ?? string.Empty;
+        if (typed.Length == 0)
+        {
+            throw new ValidationFailedException(nameof(r.PaymentReference), "Đăng ký này chưa có mã đơn payOS để tự tìm. Hãy nhập mã đơn payOS gồm 10-16 chữ số.");
+        }
+
         // A reference that was typed and never checked with payOS does not count as a payment: the verified one replaces it.
         await AttachVerifiedPaymentAsync(tenant, typed, db, planPayments, subscriptions.Value, ct);
         return await TenantResponse.FromAsync(tenant, db, ct);
     }
 
-    private static async Task AttachVerifiedPaymentAsync(
+    /// <summary>The registration page tells which payOS order it opened, so the payment is linked even when the payer never comes back to the tab.</summary>
+    private static async Task<IResult> NotePaymentLinkAsync(PaymentLinkRequest r, IdentityOrganizationDbContext db, CancellationToken ct)
+    {
+        var errors = new ValidationErrors();
+        CommonRules.Email(errors, nameof(r.Email), r.Email);
+        if (r.TenantId is null)
+        {
+            errors.Add(nameof(r.TenantId), "Thiếu mã đăng ký.");
+        }
+
+        if (!PlanPaymentReference.IsPlanPaymentReference(r.PaymentReference?.Trim()))
+        {
+            errors.Add(nameof(r.PaymentReference), "Mã đơn payOS gồm 10-16 chữ số.");
+        }
+
+        errors.ThrowIfAny();
+        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == r.TenantId && t.Status == TenantStatus.Pending, ct);
+        var email = r.Email!.Trim().ToLowerInvariant();
+        var known = tenant is not null && await db.Users.AnyAsync(u => u.TenantId == tenant.Id && u.Role == AicosRoles.BrandAdmin && u.Email.ToLower() == email, ct);
+        if (tenant is null || !known)
+        {
+            throw new NotFoundException("Registration", r.TenantId!);
+        }
+
+        if (tenant.PaymentClaimReference is { } claim && claim.StartsWith(PlanPaymentReference.Prefix, StringComparison.Ordinal))
+        {
+            return Results.NoContent();
+        }
+
+        tenant.SetPendingPaymentCode(r.PaymentReference);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    internal static async Task AttachVerifiedPaymentAsync(
         Tenant tenant, string paymentReference, IdentityOrganizationDbContext db, IPlanPaymentDirectory planPayments, SubscriptionOptions options, CancellationToken ct)
     {
         var plan = tenant.RequestedPlanId is null ? null : await db.SubscriptionPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == tenant.RequestedPlanId, ct);

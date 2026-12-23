@@ -35,6 +35,8 @@ builder.Services.AddOptions<SubscriptionOptions>()
     .ValidateOnStart();
 builder.Services.AddScoped<SubscriptionReminderJob>();
 builder.Services.AddHostedService<SubscriptionReminderService>();
+builder.Services.AddScoped<PlanPaymentReconcileJob>();
+builder.Services.AddHostedService<PlanPaymentReconcileService>();
 builder.Services.AddIntegrationEventHandler<AuditRecordedEvent, AuditRecordedHandler>(); // other services: sensitive changes for the audit history
 builder.Services.AddIntegrationEventHandler<OrderReceiptRequestedIntegrationEvent, OrderReceiptHandler>(); // Order service: mail the receipt of an order a member paid online
 // Mail: a real SMTP server when Email:Smtp:Host and Email:FromAddress are set (see .env.example), otherwise the mails are only logged.
